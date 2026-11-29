@@ -224,5 +224,17 @@ void SDL_BindGPUGraphicsPipeline(SDL_GPURenderPass *, SDL_GPUGraphicsPipeline *)
 void SDL_BindGPUFragmentSamplers(SDL_GPURenderPass *, Uint32, const SDL_GPUTextureSamplerBinding *, Uint32);
 void SDL_PushGPUFragmentUniformData(SDL_GPUCommandBuffer *, Uint32, const void *, Uint32);
 void SDL_DrawGPUPrimitives(SDL_GPURenderPass *, Uint32, Uint32, Uint32, Uint32); void SDL_EndGPURenderPass(SDL_GPURenderPass *);
+/* (Session 82) The frames in flight, and the power read on a thread of its own (follow_power). */
+bool SDL_SetGPUAllowedFramesInFlight(SDL_GPUDevice *, Uint32);
+typedef enum { SDL_POWERSTATE_ERROR = -1, SDL_POWERSTATE_UNKNOWN, SDL_POWERSTATE_ON_BATTERY,
+  SDL_POWERSTATE_NO_BATTERY, SDL_POWERSTATE_CHARGING, SDL_POWERSTATE_CHARGED } SDL_PowerState;
+SDL_PowerState SDL_GetPowerInfo(int *, int *);
+typedef struct SDL_Thread SDL_Thread; typedef struct SDL_Semaphore SDL_Semaphore;
+typedef int (SDLCALL *SDL_ThreadFunction)(void *);
+SDL_Thread *SDL_CreateThread(SDL_ThreadFunction, const char *, void *); void SDL_WaitThread(SDL_Thread *, int *);
+SDL_Semaphore *SDL_CreateSemaphore(Uint32); void SDL_DestroySemaphore(SDL_Semaphore *);
+void SDL_SignalSemaphore(SDL_Semaphore *); bool SDL_WaitSemaphoreTimeout(SDL_Semaphore *, Sint32);
+typedef struct { int value; } SDL_AtomicInt;
+int SDL_SetAtomicInt(SDL_AtomicInt *, int); int SDL_GetAtomicInt(SDL_AtomicInt *);
 
 #endif /* SDL_STUB_H */

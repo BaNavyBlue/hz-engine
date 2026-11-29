@@ -48,7 +48,13 @@
  * (Session 54) A gamepad's motors are the rumble's (platform_rumble,
  * game/rumble.h): SDL_RumbleGamepad (SDL_RumbleJoystick for a mapless
  * one), on any pad SDL can shake (a DualShock 3 or 4, a DualSense, an
- * Xbox pad), stopped when the pad goes or the program ends. */
+ * Xbox pad), stopped when the pad goes or the program ends.
+ *
+ * (Session 82) On battery the SDL_GPU chain lets a frame more be in
+ * flight (follow_power, as PS2's build 194): the picture's slack for a GPU
+ * that sleeps between the game's light frames and wakes late for some.
+ * The music needs nothing: the driver runs on the audio's own clock
+ * (core/audio.h), not the game's frames. */
 
 #include "platform.h"
 #include "crt_gpu.h"
@@ -132,6 +138,14 @@ struct Platform {
     Pace          pace;         /* (session 63) */
     bool          pace_log;     /* HZ_PACE */
     bool          vsync;
+    /* (Session 82) The frames SDL_GPU may have in flight (follow_power):
+     * as set (SDL's 2 until changed); HZ_FRAMES_IN_FLIGHT's, 0 to follow
+     * the power; the power as the watch last read it. */
+    int            in_flight;
+    int            in_flight_fixed;
+    SDL_Thread    *power_thread;
+    SDL_Semaphore *power_stop;
+    SDL_AtomicInt  on_battery;      /* -1 not read yet, else 0 or 1 */
     PadSlot       slot[PLATFORM_PADS];  /* in the order they came */
     Buttons       latched_keys;         /* presses since the last pump */
     Buttons       latched_keys_nav;     /* the same, the fixed keys */
@@ -369,6 +383,104 @@ static bool gpu_start(Platform *p)
     p->composition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
     p->comp_known  = false;
     return true;
+}
+
+/* (Session 82) The picture's slack on battery, as PS2's build 194. There
+ * the game's light frames leave the GPU at its lowest clock and asleep
+ * between them, and a frame it wakes late for misses its refresh (the
+ * Linux laptop: a game "a little choppy" on battery, smooth plugged in).
+ * A frame more in flight lets the game draw that much ahead, so a late
+ * wake still lands in time; it costs a frame of latency, so only on
+ * battery. SDL_GetPowerInfo can be slow (SDL's advice: every minute or
+ * so) and is not thread safe, so a thread of its own reads it every
+ * POWER_POLL_MS and the present takes what it read.
+ * HZ_FRAMES_IN_FLIGHT=1, 2 or 3 fixes the number instead. */
+#define POWER_POLL_MS     5000
+#define IN_FLIGHT_MAINS   2     /* SDL's default */
+#define IN_FLIGHT_BATTERY 3     /* SDL's most */
+
+static int SDLCALL power_watch(void *data)
+{
+    Platform *p = (Platform *)data;
+    do {
+        SDL_PowerState s = SDL_GetPowerInfo(NULL, NULL);
+        SDL_SetAtomicInt(&p->on_battery,
+                         (s == SDL_POWERSTATE_ON_BATTERY) ? 1 : 0);
+    } while (!SDL_WaitSemaphoreTimeout(p->power_stop, POWER_POLL_MS));
+    return 0;
+}
+
+static void power_start(Platform *p)
+{
+    p->in_flight = IN_FLIGHT_MAINS;
+    SDL_SetAtomicInt(&p->on_battery, -1);
+    const char *env = SDL_getenv("HZ_FRAMES_IN_FLIGHT");
+    if (env != NULL) {
+        if (env[0] >= '1' && env[0] <= '3' && env[1] == '\0') {
+            p->in_flight_fixed = env[0] - '0';
+            return;
+        }
+        fprintf(stderr, "display: HZ_FRAMES_IN_FLIGHT=%s is not 1, 2 or 3, "
+                        "so the power decides\n", env);
+    }
+    p->power_stop = SDL_CreateSemaphore(0);
+    if (p->power_stop != NULL) {
+        p->power_thread = SDL_CreateThread(power_watch, "power", p);
+    }
+    if (p->power_thread == NULL) {
+        fprintf(stderr, "display: the power can't be watched (%s), so %d "
+                        "frames in flight\n", SDL_GetError(),
+                IN_FLIGHT_MAINS);
+        if (p->power_stop != NULL) {
+            SDL_DestroySemaphore(p->power_stop);
+            p->power_stop = NULL;
+        }
+    }
+}
+
+static void power_end(Platform *p)
+{
+    if (p->power_thread != NULL) {
+        SDL_SignalSemaphore(p->power_stop);
+        SDL_WaitThread(p->power_thread, NULL);
+        p->power_thread = NULL;
+    }
+    if (p->power_stop != NULL) {
+        SDL_DestroySemaphore(p->power_stop);
+        p->power_stop = NULL;
+    }
+}
+
+/* Before each frame: the number the power (or HZ_FRAMES_IN_FLIGHT) asks
+ * for, set when it changes -- SDL stalls and flushes the queue to set
+ * it -- and a line saying so. */
+static void follow_power(Platform *p)
+{
+    int want    = p->in_flight_fixed;
+    int battery = SDL_GetAtomicInt(&p->on_battery);
+    if (want == 0) {
+        if (battery < 0) {
+            return;             /* not read yet: SDL's default */
+        }
+        want = (battery != 0) ? IN_FLIGHT_BATTERY : IN_FLIGHT_MAINS;
+    }
+    if (want == p->in_flight) {
+        return;
+    }
+    if (!SDL_SetGPUAllowedFramesInFlight(p->gpu, (Uint32)want)) {
+        fprintf(stderr, "display: %d frames in flight refused (%s), so %d\n",
+                want, SDL_GetError(), p->in_flight);
+        p->in_flight_fixed = p->in_flight;      /* not asked again */
+        return;
+    }
+    const char *why = "on mains";
+    if (p->in_flight_fixed != 0) {
+        why = "HZ_FRAMES_IN_FLIGHT";
+    } else if (battery != 0) {
+        why = "on battery";
+    }
+    p->in_flight = want;
+    fprintf(stderr, "display: %d frames in flight (%s)\n", want, why);
 }
 
 static const char *composition_name(SDL_GPUSwapchainComposition c)
@@ -669,6 +781,9 @@ Platform *platform_create(const char *title, int scale)
         SDL_Quit();
         return NULL;
     }
+    if (p->gpu != NULL) {
+        power_start(p);                         /* (session 82) */
+    }
     p->aspect = ASPECT_TV;
     p->hdr_said = -1;
     crt_settings_default(&p->crt);
@@ -756,6 +871,7 @@ void platform_destroy(Platform *p)
     for (int i = 0; i < PLATFORM_PADS; i++) {
         slot_close(&p->slot[i]);
     }
+    power_end(p);                               /* (session 82) */
     if (p->gpu != NULL) {
         SDL_WaitForGPUIdle(p->gpu);
         crt_gpu_destroy(p->crt_gpu);
@@ -1338,6 +1454,7 @@ static bool present_gpu(Platform *p, const u8 *indices, const u16 *cram,
         p->frame[i] = (v < FB_INDICES) ? v : (u8)(v & (VIDEO_COLOURS - 1));
     }
     gpu_follow_hdr(p);
+    follow_power(p);                            /* (session 82) */
     SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(p->gpu);
     if (cmd == NULL) {
         return false;
@@ -1472,7 +1589,9 @@ void platform_present(Platform *p, const u8 *indices, const u16 *cram,
     }
     char line[256];
     if (p->pace_log && pace_report(&p->pace, line, sizeof line)) {
-        fprintf(stderr, "%s\n", line);
+        /* (session 82) The display's queue: 0 with SDL_Renderer. */
+        fprintf(stderr, "%s; in flight %d\n", line,
+                (p->gpu != NULL) ? p->in_flight : 0);
     }
 }
 

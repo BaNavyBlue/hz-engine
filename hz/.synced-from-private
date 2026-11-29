@@ -1,2 +1,2 @@
-hz/ is the private port's, as of: Step 2 of the hackable plan: the frame model; step 1's rest (every sprite drawn, NET_GAME_CODE 14); the nightmare AI keeps off a ring of launchers
+hz/ is the private port's, as of: On battery, a frame more in flight (session 82, with PS2's build 194)
 Made by tools/sync_private.py; it empties this folder each time.

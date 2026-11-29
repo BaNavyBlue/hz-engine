@@ -205,6 +205,28 @@ nightmare AI no longer lands to fight under a ring of SAM-42s and GRM-34As
   Kept.
 * **Identity:** as before. Only this repository's own name is found.
 
+### The sync of 2026-11-29 (not tagged)
+
+From the private tree's commit "On battery, a frame more in flight
+(session 82, with PS2's build 194)", for the owner's Linux laptop, where
+the game was "a little choppy" on battery and smooth plugged in. On
+battery SDL_GPU lets 3 frames be in flight, 2 plugged in
+(`HZ_FRAMES_IN_FLIGHT` fixes it), and `HZ_PACE`'s line ends `in flight N`
+(`hz/docs/netplay.md`, "The pace"). Only the window's platform changed, so
+`NET_GAME_CODE` stays 14.
+
+* **The sync:** 284 files, the author's name put as "the owner" 214
+  times. `hz/hz.sym` shows as changed only by its line endings (the
+  private working copy's CRLF); its content is the same.
+* **The files:** `hz_assets IMAGE` made 144; 149 of 149 as proved. The
+  network id `923A9F53585E4FF3`, the private tree's.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` with no
+  warnings. In the private tree: the window here with
+  `HZ_FRAMES_IN_FLIGHT=3` and without; on the server (glibc, GCC 13.3)
+  `make sdl-syntax` and platform_sdl3.c against SDL3's own headers.
+* **The leak check:** the changed files, the same hits as before the sync
+  (none).
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
