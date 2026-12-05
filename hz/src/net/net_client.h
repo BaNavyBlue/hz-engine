@@ -60,8 +60,9 @@
  * cap, no flicker, the divider the layer's), so the frames and the
  * sprites a split-screen game hashes differ. 15 (session 83): with PATHS
  * a unit run into by its own side's units goes round those standing
- * about (paths_round). */
-#define NET_GAME_CODE 15
+ * about (paths_round). 16 (session 84): the CAPTURES patch, the fixes'
+ * bit 12. */
+#define NET_GAME_CODE 16
 
 #define NET_RING       256      /* frames of pads kept a side */
 #define NET_HASH_EVERY 60       /* a state hash a second */

@@ -736,7 +736,7 @@ def cases(tmp):
     # PATCHES: down to it (seven rows, GAMEPAD's since session 54), in, down
     # to JET GUNS, Start turns it off; the others stay as they were (FIRE
     # RATE and, since session 60, TURRETS off; UNITS, PATHS, session 72's
-    # REPAIR and session 75's PIXELS off too).
+    # REPAIR, session 75's PIXELS and session 84's CAPTURES off too).
     d = os.path.join(tmp, 'patches')
     run(d, 220, keys=presses(120, 6, 'E', 'D', 'D', 'D', 'D', 'D', 'D', 'D',
                              'S', 'D', 'S'))
@@ -746,7 +746,8 @@ def cases(tmp):
               'supply': True, 'jet_guns': False, 'unit_aim': True,
               'fire_rate': False, 'guard_chase': True,
               'cpu_hits': True, 'turrets': False, 'units': False,
-              'paths': False, 'repair': False, 'pixels': False},
+              'paths': False, 'repair': False, 'pixels': False,
+              'captures': False},
           str(s and s.get('patches')))
     # Read back: session 32's "fixes": false turns every patch off; then
     # UNIT AIM turned on (left on its row) writes the file.
@@ -760,14 +761,15 @@ def cases(tmp):
               'supply': False, 'jet_guns': False, 'unit_aim': True,
               'fire_rate': False, 'guard_chase': False,
               'cpu_hits': False, 'turrets': False, 'units': False,
-              'paths': False, 'repair': False, 'pixels': False},
+              'paths': False, 'repair': False, 'pixels': False,
+              'captures': False},
           str(s and s.get('patches')))
     # (Session 61) UNITS, the eighth row: up from SUPPLY round to it (past
-    # PIXELS, REPAIR and PATHS, the eleventh to ninth), Start turns it on;
-    # read back, kept.
+    # CAPTURES, PIXELS, REPAIR and PATHS, the twelfth to ninth), Start
+    # turns it on; read back, kept.
     d = os.path.join(tmp, 'patches_units')
     run(d, 220, keys=presses(120, 6, 'E', 'D', 'D', 'D', 'D', 'D', 'D', 'D',
-                             'S', 'U', 'U', 'U', 'U', 'S'))
+                             'S', 'U', 'U', 'U', 'U', 'U', 'S'))
     s = settings(d)
     check('patches: UNITS on, the eighth row',
           s is not None and (s.get('patches') or {}).get('units') is True
@@ -778,32 +780,54 @@ def cases(tmp):
     check('patches: UNITS read back',
           s is not None and (s.get('patches') or {}).get('units') is True,
           str(s and s.get('patches')))
-    # (Session 72) REPAIR, the tenth row: up from SUPPLY past PIXELS,
-    # Start turns it on and nothing else.
+    # (Session 72) REPAIR, the tenth row: up from SUPPLY past CAPTURES and
+    # PIXELS, Start turns it on and nothing else.
     d = os.path.join(tmp, 'patches_repair')
     run(d, 220, keys=presses(120, 6, 'E', 'D', 'D', 'D', 'D', 'D', 'D', 'D',
-                             'S', 'U', 'U', 'S'))
+                             'S', 'U', 'U', 'U', 'S'))
     s = settings(d)
     check('patches: REPAIR on, the tenth row',
           s is not None and s.get('patches') == {
               'supply': True, 'jet_guns': True, 'unit_aim': True,
               'fire_rate': False, 'guard_chase': True,
               'cpu_hits': True, 'turrets': False, 'units': False,
-              'paths': False, 'repair': True, 'pixels': False},
+              'paths': False, 'repair': True, 'pixels': False,
+              'captures': False},
           str(s and s.get('patches')))
     # (Session 75) PIXELS, the eleventh row, one past the ten the page
-    # shows: up from SUPPLY (the page scrolled to it), Start turns it on
-    # and nothing else.
+    # shows: up from SUPPLY past CAPTURES (the page scrolled to them),
+    # Start turns it on and nothing else.
     d = os.path.join(tmp, 'patches_pixels')
     run(d, 220, keys=presses(120, 6, 'E', 'D', 'D', 'D', 'D', 'D', 'D', 'D',
-                             'S', 'U', 'S'))
+                             'S', 'U', 'U', 'S'))
     s = settings(d)
     check('patches: PIXELS on, the eleventh row (scrolled)',
           s is not None and s.get('patches') == {
               'supply': True, 'jet_guns': True, 'unit_aim': True,
               'fire_rate': False, 'guard_chase': True,
               'cpu_hits': True, 'turrets': False, 'units': False,
-              'paths': False, 'repair': False, 'pixels': True},
+              'paths': False, 'repair': False, 'pixels': True,
+              'captures': False},
+          str(s and s.get('patches')))
+    # (Session 84) CAPTURES, the twelfth row: up from SUPPLY, Start turns
+    # it on and nothing else; read back, kept.
+    d = os.path.join(tmp, 'patches_captures')
+    run(d, 220, keys=presses(120, 6, 'E', 'D', 'D', 'D', 'D', 'D', 'D', 'D',
+                             'S', 'U', 'S'))
+    s = settings(d)
+    check('patches: CAPTURES on, the twelfth row (scrolled)',
+          s is not None and s.get('patches') == {
+              'supply': True, 'jet_guns': True, 'unit_aim': True,
+              'fire_rate': False, 'guard_chase': True,
+              'cpu_hits': True, 'turrets': False, 'units': False,
+              'paths': False, 'repair': False, 'pixels': False,
+              'captures': True},
+          str(s and s.get('patches')))
+    run(d, 180, keys=presses(120, 6, 'E', 'D', 'D', 'D', 'D', 'D', 'D', 'D',
+                             'S', 'D', 'S', 'S'))
+    s = settings(d)
+    check('patches: CAPTURES read back',
+          s is not None and (s.get('patches') or {}).get('captures') is True,
           str(s and s.get('patches')))
 
     # (Session 54) GAMEPAD: down to it (six rows), in, down twice to

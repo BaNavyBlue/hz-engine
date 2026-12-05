@@ -391,7 +391,8 @@ choice. `NET_GAME_CODE` went to 2 for it: older builds would ignore the
 byte. (Session 60: 3, for the TURRETS patch, docs/turrets.md. Session 61:
 4, for the UNITS patch, docs/units.md. Session 71: 9, for PATHS,
 docs/paths.md. Session 72: 10, for REPAIR, docs/repair.md. Session 75: 11,
-for PIXELS, docs/pixels.md. The whole list
+for PIXELS, docs/pixels.md. Session 84: 16, for CAPTURES,
+docs/captures.md. The whole list
 is at `NET_GAME_CODE` in `src/net/net_client.h`.)
 
 **The game.** Both machines play it as a wide game (`v_split_screen` 0),

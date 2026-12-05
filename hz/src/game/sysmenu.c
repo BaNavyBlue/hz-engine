@@ -70,16 +70,16 @@ static const char *const ACTION_NAME[CONTROL_ACTIONS] = {
     "UP", "DOWN", "LEFT", "RIGHT", "A", "B", "C", "START", "TURBO"
 };
 /* The PATCHES page: a row per HZ_FIX_* bit, in bit order -- its bit
- * (HZ_FIX_DRAW's, 8, is none: PATHS has 9, REPAIR 10, PIXELS 11), name,
- * what it does, its key in settings.json's "patches". */
+ * (HZ_FIX_DRAW's, 8, is none: PATHS has 9, REPAIR 10, PIXELS 11, CAPTURES
+ * 12), name, what it does, its key in settings.json's "patches". */
 static const u32 PATCH_BIT[HZ_FIX_COUNT] = {
     HZ_FIX_SUPPLY, HZ_FIX_JET_GUN, HZ_FIX_UNIT_AIM, HZ_FIX_FIRE_RATE,
     HZ_FIX_GUARD_CHASE, HZ_FIX_CPU_HITS, HZ_FIX_TURRETS, HZ_FIX_UNITS,
-    HZ_FIX_PATHS, HZ_FIX_REPAIR, HZ_FIX_PIXELS
+    HZ_FIX_PATHS, HZ_FIX_REPAIR, HZ_FIX_PIXELS, HZ_FIX_CAPTURES
 };
 static const char *const PATCH_NAME[HZ_FIX_COUNT] = {
     "SUPPLY", "JET GUNS", "UNIT AIM", "FIRE RATE", "GUARDS", "CPU HITS",
-    "TURRETS", "UNITS", "PATHS", "REPAIR", "PIXELS"
+    "TURRETS", "UNITS", "PATHS", "REPAIR", "PIXELS", "CAPTURES"
 };
 static const char *const PATCH_WHAT[HZ_FIX_COUNT] = {
     "TRUCKS REACH UNITS IN GROUPS",
@@ -92,11 +92,12 @@ static const char *const PATCH_WHAT[HZ_FIX_COUNT] = {
     "NO LIMIT ON UNITS PER SIDE",
     "UNITS FIND A WAY ROUND CLIFFS",
     "THE SHOP SELLS A REPAIR TRUCK",
-    "ONLY DRAWN PIXELS COLLIDE"
+    "ONLY DRAWN PIXELS COLLIDE",
+    "ONLY OUTPOST ORDERS CAPTURE"
 };
 static const char *const PATCH_KEY[HZ_FIX_COUNT] = {
     "supply", "jet_guns", "unit_aim", "fire_rate", "guard_chase", "cpu_hits",
-    "turrets", "units", "paths", "repair", "pixels"
+    "turrets", "units", "paths", "repair", "pixels", "captures"
 };
 static const char *const ACTION_KEY[CONTROL_ACTIONS] = {
     "up", "down", "left", "right", "a", "b", "c", "start", "turbo"

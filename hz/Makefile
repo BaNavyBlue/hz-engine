@@ -234,7 +234,7 @@ TOOLS := hz_audiolog hz_shot hz_unpack hz_headless hz_loop hz_mech hz_hud hz_ani
          hz_shots hz_unitmove hz_roundtrip hz_sound hz_ymchan hz_unitai \
          hz_ordermenu hz_mechai hz_front hz_gameend hz_demo hz_netcheck \
          hz_rumble hz_controls hz_server hz_netbot hz_netai hz_arena \
-         hz_replay hz_pacecheck hz_repair hz_assets hz_gameid
+         hz_replay hz_pacecheck hz_repair hz_captures hz_assets hz_gameid
 
 all: hz
 tools: $(TOOLS)
@@ -543,6 +543,17 @@ hz_repair: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_repair.c $(HDRS)
 
 repair: hz_repair
 	./hz_repair "$(ASSETS)"
+
+# (Session 84) The CAPTURES patch (tools/hz_captures.c, docs/captures.md):
+# an INFANTRY of each order and side stood on every outpost of every map,
+# held five ways, under six sets of PATCHES, through the game's own move;
+# used up as the original does without the patch, only ordered to an
+# outpost with it. No ROM; a few seconds.
+hz_captures: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_captures.c $(HDRS)
+	$(CC) $(CFLAGS) -o $@ $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_captures.c $(LDLIBS)
+
+captures: hz_captures
+	./hz_captures "$(ASSETS)"
 
 # (Session 57) hz_arena with a second nightmare AI for the code's A/B: OLD=
 # another nightmare.c (git show REV:src/game/nightmare.c > old.c), its
@@ -1157,7 +1168,7 @@ clean:
 	rm -rf shots pans units loop mech hud anim combat crt_reference build \
 	    *.dSYM    # (macOS) clang's -g symbols
 
-.PHONY: rom_map assets_check repair tree nightmare atlas unitcap cpuhits pacecheck netpace ahead controls crt_frames crt_check crt_sim_check shaders shaders_dxc menu mods_check sdl-syntax sound songs all tools rom assets views roundtrip shots units loop mech hud anim combat unitmove unitai \
+.PHONY: rom_map assets_check repair captures tree nightmare atlas unitcap cpuhits pacecheck netpace ahead controls crt_frames crt_check crt_sim_check shaders shaders_dxc menu mods_check sdl-syntax sound songs all tools rom assets views roundtrip shots units loop mech hud anim combat unitmove unitai \
         ordermenu mechai gameend rumble \
         pans \
         check-shots netcheck netbot_check netplay_check rumble dist \

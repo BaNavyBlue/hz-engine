@@ -1,2 +1,2 @@
-hz/ is the private port's, as of: PATHS: a unit run into by its own side's units goes round those standing about (NET_GAME_CODE 15); the nightmare AI drops by his HQ against a human: one way, at his HQ, in his missiles' reach, a place left once a drop there did nothing (session 83)
+hz/ is the private port's, as of: CAPTURES: only INFANTRY ordered to an outpost (AT-101, AT-101H) take one they walk onto, the rest walk through; a PATCHES row, off by default (NET_GAME_CODE 16); make captures checks every outpost, order and hold (session 84)
 Made by tools/sync_private.py; it empties this folder each time.

@@ -319,10 +319,18 @@ static void unit_service(HzGame *g, HzUnit *u, int index)
  * 0). Still below 4: the hold's sound. At 4, unless the outpost is
  * already its side's: the owner flags, v_outpost_count moved over (from
  * neutral, or from the other side) and Outpost_ShowOwner. At a hold of 4
- * already the INFANTRY stays as it is. */
+ * already the INFANTRY stays as it is. The original never looks at the
+ * order: an INFANTRY sent at the enemy HQ, on patrol or told to stand is
+ * used up on any outpost it steps onto. FIX (HZ_FIX_CAPTURES, session 84,
+ * docs/captures.md): only one ordered to an outpost (AT-101, AT-101H) is;
+ * the rest walk on through. */
 static void unit_capture(HzGame *g, HzUnit *u, int index)
 {
     if (u->type != UNIT_INFANTRY || (u->flags & (UNIT_DYING | UNIT_CARRIED))) {
+        return;
+    }
+    if ((g->fixes & HZ_FIX_CAPTURES) && u->order != ORDER_OUTPOST
+        && u->order != ORDER_CAPTURE) {
         return;
     }
     HzPost *post = &g->posts[index];

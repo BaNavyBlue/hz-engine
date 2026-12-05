@@ -250,6 +250,30 @@ missiles' reach, and leaves a place once a drop there did nothing
 * **The leak check:** the 14 changed files, none with the game's data.
 * **Identity:** as before. Only this repository's own name is found.
 
+### The sync of 2026-12-05 (v0.1.4)
+
+From the private tree's commit "CAPTURES: only INFANTRY ordered to an
+outpost (AT-101, AT-101H) take one they walk onto, the rest walk through;
+a PATCHES row, off by default (NET_GAME_CODE 16) ...". In the original
+any INFANTRY that steps onto an outpost's middle is used up raising its
+side's hold there, whatever its order (attack HQ, patrol, stand-by); the
+new CAPTURES patch, the PATCHES page's twelfth row and off by default,
+lets only those ordered to an outpost take one (`hz/docs/captures.md`,
+which also sets AT-101 and AT-101H side by side). `make captures` checks
+it on every outpost of every map. `NET_GAME_CODE` is 16.
+
+* **The sync:** 286 files, the author's name put as "the owner" 221
+  times, and nothing left for its checks to refuse; 10 files changed or
+  new.
+* **The files:** `hz_assets IMAGE` made 144; 149 of 149 as proved. The
+  network id is `DFAE7776C330B955`, the same as the private commit's own
+  assets give.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` build
+  with no warnings (MSYS2 UCRT64, Q v1.5.4). The private commit built on
+  Linux (gcc, glibc) with no warnings.
+* **The leak check:** the 10 changed files, none with the game's data.
+* **Identity:** as before; none of the owner's words in the changed files.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -266,7 +290,8 @@ missiles' reach, and leaves a place once a drop there did nothing
    downloads and its notes).
 3. Each push of the private tree: sync from it, prove again (this file's
    list), then the next tag. `v0.1.1` was the first (2026-11-27), `v0.1.2`
-   the next (the same day), `v0.1.3` on 2026-12-04 (`NET_GAME_CODE` 15).
+   the next (the same day), `v0.1.3` on 2026-12-04 (`NET_GAME_CODE` 15),
+   `v0.1.4` on 2026-12-05 (`NET_GAME_CODE` 16).
 
 ## Open
 

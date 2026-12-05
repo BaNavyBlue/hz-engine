@@ -967,8 +967,13 @@ typedef struct {
                                    hit, only where their drawn pixels
                                    touch (hitmask.c), not anywhere in
                                    their boxes; off by default */
-#define HZ_FIX_COUNT     11
-#define HZ_FIX_ALL       0xEFFu
+#define HZ_FIX_CAPTURES  0x1000u /* (session 84) only an INFANTRY ordered
+                                   to an outpost (AT-101, AT-101H) takes
+                                   one it walks onto; others walk through
+                                   (terrain.c's unit_capture,
+                                   docs/captures.md); off by default */
+#define HZ_FIX_COUNT     12
+#define HZ_FIX_ALL       0x1EFFu
 /* (Session 66) Not a PATCHES row: a network game's own rule, set for it
  * alone (main.c's run_net_game, hz_netai), on a bit no PATCHES row has
  * (sysmenu.c's PATCH_BIT) so no page or settings file ever holds it: both
