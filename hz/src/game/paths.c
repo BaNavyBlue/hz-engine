@@ -522,10 +522,97 @@ void paths_prepare_repair(const HzGame *g)
     }
 }
 
+/* (Session 83) paths_round's places: what its search knows of each, the
+ * fields good for one search (`seen`, `near`, `core` = round_gen). A
+ * standing unit's core is the places where the one looking, at the
+ * place's middle (where it is driven), would run into it; near it, where
+ * it would at some pixel of the place. */
+typedef struct {
+    u32 seen;                   /* g, from and ground set */
+    u32 near;                   /* by a standing unit, or its core */
+    u32 core;                   /* a standing unit's core */
+    u32 g;                      /* the cost of the way to it from the unit */
+    u16 ground;                 /* round_grounds' index */
+    u8  from;                   /* the step it came by (DX, DY's index) */
+} RoundPlace;
+
+static RoundPlace round_at[PATHS_SIDE][PATHS_SIDE];
+static u32 round_gen;
+
+/* The standing units of a search, their boxes (and grid cells), for the
+ * straight lines: clear_line tests the box of the one looking at every
+ * pixel against those by the line. */
+#define ROUND_WALLS 2048
+typedef struct {
+    s16 x, y;
+    u16 size;
+} RoundWall;
+
+static RoundWall round_wall_at[ROUND_WALLS];
+static int round_wall_n;
+static bool round_walls;        /* clear_line: test them */
+static bool round_cells;        /* ... by their grid cells too (no UNITS) */
+
+/* Would a box of `s` at (x, y) run into wall w: overlap its box (crowd.c's
+ * test), or (round_cells) have its centre in w's 32 px grid cell? */
+static bool round_hits(const RoundWall *w, long x, long y, int s)
+{
+    if (w->x < x + s && x < w->x + w->size && w->y < y + s
+        && y < w->y + w->size) {
+        return true;
+    }
+    return round_cells
+        && ((x + (s >> 1)) >> 5) == ((w->x + (w->size >> 1)) >> 5)
+        && ((y + (s >> 1)) >> 5) == ((w->y + (w->size >> 1)) >> 5);
+}
+
+/* (Session 83) While paths_round looks: does unit u's box keep clear of
+ * the standing units from (x0, y0) to (x1, y1), pixel by pixel? One it
+ * runs into where it starts (pressed against it: with PIXELS the boxes of
+ * units touching overlap) it may drive off, but not into again. */
+static bool round_line_clear(const HzUnit *u, long x0, long y0, long x1,
+                             long y1)
+{
+    static int by[ROUND_WALLS];
+    static bool leaving[ROUND_WALLS];
+    int s = u->size;
+    long lx = (x0 < x1) ? x0 : x1;
+    long hx = (x0 < x1) ? x1 : x0;
+    long ly = (y0 < y1) ? y0 : y1;
+    long hy = (y0 < y1) ? y1 : y0;
+    int n = 0;
+    for (int i = 0; i < round_wall_n; i++) {
+        const RoundWall *w = &round_wall_at[i];
+        if (w->x + w->size + 32 > lx && w->x < hx + s + 32
+            && w->y + w->size + 32 > ly && w->y < hy + s + 32) {
+            by[n] = i;
+            leaving[n] = round_hits(w, x0, y0, s);
+            n++;
+        }
+    }
+    long dx = x1 - x0;
+    long dy = y1 - y0;
+    long len = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+    for (long t = 1; t <= len; t++) {
+        long x = x0 + dx * t / len;
+        long y = y0 + dy * t / len;
+        for (int k = 0; k < n; k++) {
+            bool hit = round_hits(&round_wall_at[by[k]], x, y, s);
+            if (hit && !leaving[k]) {
+                return false;
+            }
+            leaving[k] = leaving[k] && hit;
+        }
+    }
+    return true;
+}
+
 /* Can unit u drive from (x0, y0) to (x1, y1) (its x, y) in a straight
  * line: every place it crosses, or would 1 px to a side of it, on the
  * field's ground, no current there in its way, and no damaging floor but
- * the way's own (the n places path_x, path_y; and where it is)? */
+ * the way's own (the n places path_x, path_y; and where it is)? (Session
+ * 83) While paths_round looks, no standing unit in its way either
+ * (round_line_clear). */
 static bool clear_line(const HzGame *g, const Field *f, const HzUnit *u,
                        s16 x0, s16 y0, s16 x1, s16 y1, const int *path_x,
                        const int *path_y, int n)
@@ -539,6 +626,9 @@ static bool clear_line(const HzGame *g, const Field *f, const HzUnit *u,
     int seen[8];                        /* the last 8 places tested */
     int seen_n = 0;
     int seen_at = 0;
+    if (round_walls && !round_line_clear(u, x0, y0, x1, y1)) {
+        return false;
+    }
     for (long t = 0; t <= len; t++) {
         long x = x0 + (len ? dx * t / len : 0);
         long y = y0 + (len ? dy * t / len : 0);
@@ -704,4 +794,312 @@ bool paths_next(const HzGame *g, const HzUnit *u, int post, s16 *wx,
     *wx = place_mid(path_x[pick]);
     *wy = place_mid(path_y[pick]);
     return true;
+}
+
+/* -- (Session 83) A way round the units standing in the way ------------
+ *
+ * The owner, of their own TAX-52s held minutes in the ring of SAM-42s
+ * and GRM-34As they stood by OASE's northern strip: "The tanks getting
+ * stuck in the ring was not intentional". A field is the map's alone, so
+ * it leads every unit into the strip whatever stands there; and run into a
+ * unit, the original's attack HQ turns a step aside and drives on blind
+ * for 8 updates (1.6 s) before it steers again: among a dozen standing
+ * units one went round the same 28-second loop till chance let it
+ * through. Now a unit on its way that runs into a unit looks for the
+ * ground's shortest way to its goal with the units standing about as
+ * walls -- an A* over the places, the field's cost to the goal what is
+ * left -- and drives it in straight lines. docs/paths.md. */
+
+#define ROUND_POPS  32768       /* places looked from at most: no way */
+#define ROUND_HEAP  (ROUND_POPS * 8 + 1)
+#define ROUND_AHEAD 48          /* steps down the way a straight line may
+                                   skip */
+
+static Ground round_grounds[PATHS_GROUNDS];
+static int round_n_grounds;
+static u64 round_heap[ROUND_HEAP];      /* (cost + left) << 16 | place */
+static int round_heap_n;
+static int round_path_x[PATHS_SIDE * PATHS_SIDE];
+static int round_path_y[PATHS_SIDE * PATHS_SIDE];
+
+bool paths_standing(const HzUnit *o)
+{
+    return o->max_speed == 0 || (o->flags & UNIT_HELD)
+        || o->ai.still >= PATHS_STILL;
+}
+
+static int floor8(int v)
+{
+    return (v + 0x10000) / 8 - 0x2000;
+}
+
+/* Mark the places from (x0, y0) to (x1, y1), as far as they are on the
+ * map: near a standing unit, and with `core` its core. */
+static void round_wall(int x0, int y0, int x1, int y1, bool core)
+{
+    x0 = (x0 < 0) ? 0 : x0;
+    y0 = (y0 < 0) ? 0 : y0;
+    x1 = (x1 >= PATHS_SIDE) ? PATHS_SIDE - 1 : x1;
+    y1 = (y1 >= PATHS_SIDE) ? PATHS_SIDE - 1 : y1;
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+            round_at[y][x].near = round_gen;
+            if (core) {
+                round_at[y][x].core = round_gen;
+            }
+        }
+    }
+}
+
+/* Unit u's side's standing units marked, for u, as units collide with
+ * UNITS (crowd.c): the places where u, at a place's middle (8t each way),
+ * would overlap one's box (its core), and those where it would at some
+ * pixel of the place (8t - 4 .. 8t + 3: near it); without UNITS, where
+ * u's centre would be in its grid cell (32 px, one object a cell) too.
+ * And their list, for the straight lines. The other side's are to be
+ * shot, not gone round: their HQ's turrets would wall it off. */
+static void round_mark(const HzGame *g, const HzUnit *u)
+{
+    int s = u->size;
+    int side = (u->flags & UNIT_TEAM2) ? 1 : 0;
+    u32 slots = side_slots(g, side);
+    round_wall_n = 0;
+    round_cells = !g->crowd;
+    for (u32 k = 0; k < slots; k++) {
+        const HzUnit *o = unit_at_c(g, side, k);
+        if (o == u || !(o->flags & UNIT_ACTIVE)
+            || (o->flags & (UNIT_DYING | UNIT_CARRIED))
+            || !paths_standing(o)) {
+            continue;
+        }
+        if (round_wall_n < ROUND_WALLS) {
+            RoundWall *w = &round_wall_at[round_wall_n++];
+            w->x = o->x;
+            w->y = o->y;
+            w->size = o->size;
+        }
+        /* some pixel: 8t - 4 < o->x + o->size and o->x < 8t + 3 + s;
+         * the middle: 8t < o->x + o->size and o->x < 8t + s */
+        round_wall(floor8(o->x - s - 3) + 1, floor8(o->y - s - 3) + 1,
+                   floor8(o->x + o->size + 3), floor8(o->y + o->size + 3),
+                   false);
+        round_wall(floor8(o->x - s) + 1, floor8(o->y - s) + 1,
+                   floor8(o->x + o->size - 1), floor8(o->y + o->size - 1),
+                   true);
+        if (!g->crowd) {
+            /* u's centre (x + s / 2) in the cell, its x from cx to
+             * cx + 31: from some pixel of the place, and its middle */
+            int cx = ((o->x + (o->size >> 1)) >> 5) * 32 - (s >> 1);
+            int cy = ((o->y + (o->size >> 1)) >> 5) * 32 - (s >> 1);
+            round_wall(floor8(cx + 4), floor8(cy + 4), floor8(cx + 35),
+                       floor8(cy + 35), false);
+            round_wall(floor8(cx + 7), floor8(cy + 7), floor8(cx + 31),
+                       floor8(cy + 31), true);
+        }
+    }
+}
+
+/* Place (tx, ty) known to this search: its ground's index (the grounds
+ * gathered as the search meets them, each one's steps worked out once). */
+static RoundPlace *round_place(const HzGame *g, int kind, long v, int tx,
+                               int ty)
+{
+    RoundPlace *p = &round_at[ty][tx];
+    if (p->seen == round_gen) {
+        return p;
+    }
+    p->seen = round_gen;
+    p->g = 0xFFFFFFFFu;
+    p->from = 0;
+    long event = ground(g, kind, tx, ty);
+    int i = 0;
+    while (i < round_n_grounds && round_grounds[i].event != event) {
+        i++;
+    }
+    if (i == round_n_grounds) {
+        /* (a map's blocks' terrains and none: never past the end) */
+        ground_steps(&round_grounds[round_n_grounds++], event, v, kind);
+    }
+    p->ground = (u16)i;
+    return p;
+}
+
+static void round_push(u64 key)
+{
+    int i = round_heap_n++;
+    while (i > 0 && round_heap[(i - 1) / 2] > key) {
+        round_heap[i] = round_heap[(i - 1) / 2];
+        i = (i - 1) / 2;
+    }
+    round_heap[i] = key;
+}
+
+static u64 round_pop(void)
+{
+    u64 top = round_heap[0];
+    u64 last = round_heap[--round_heap_n];
+    int i = 0;
+    for (;;) {
+        int c = i * 2 + 1;
+        if (c >= round_heap_n) {
+            break;
+        }
+        if (c + 1 < round_heap_n && round_heap[c + 1] < round_heap[c]) {
+            c++;
+        }
+        if (round_heap[c] >= last) {
+            break;
+        }
+        round_heap[i] = round_heap[c];
+        i = c;
+    }
+    round_heap[i] = last;
+    return top;
+}
+
+static const int ROUND_DX[8] = { 1, -1, 0, 0, 1, 1, -1, -1 };
+static const int ROUND_DY[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+
+/* The search: from u's place (x, y) to the goal (a place the field costs
+ * 0), each place's cost so far plus the field's from there first; a step
+ * as the field's (its ground's cost, no cutting a corner). Never onto a
+ * standing unit's core nor past its corner, but the first step (u pressed
+ * against one may be in its core: it drives off it); a place near one
+ * ROUND_NEAR more (the middle of a gap the cheapest way through). The
+ * field's cost has the edges' extra (PATHS_EDGE1, 2) that a step here
+ * hasn't, so a place may be reached more cheaply after it was looked
+ * from: it is looked from again. The goal's place (y << 8 | x), -1 none
+ * within ROUND_POPS. */
+#define ROUND_NEAR 20
+
+static int round_search(const HzGame *g, const Field *f, int kind, long v,
+                        int x, int y)
+{
+    round_heap_n = 0;
+    round_place(g, kind, v, x, y)->g = 0;
+    round_push((u64)f->cost[y][x] << 16 | (u64)(y << 8 | x));
+    u32 pops = 0;
+    while (round_heap_n > 0 && pops < ROUND_POPS) {
+        u64 key = round_pop();
+        int tx = (int)(key & 0xFF);
+        int ty = (int)((key >> 8) & 0xFF);
+        RoundPlace *p = &round_at[ty][tx];
+        if ((key >> 16) != (u64)p->g + f->cost[ty][tx]) {
+            continue;                   /* (cheaper since) */
+        }
+        if (f->cost[ty][tx] == 0) {
+            return ty << 8 | tx;
+        }
+        pops++;
+        bool first = tx == x && ty == y;
+        const Ground *here = &round_grounds[p->ground];
+        for (int d = 0; d < 8; d++) {
+            int nx = tx + ROUND_DX[d];
+            int ny = ty + ROUND_DY[d];
+            if (nx < 0 || ny < 0 || nx >= PATHS_SIDE || ny >= PATHS_SIDE
+                || f->cost[ny][nx] == PATHS_NONE
+                || (round_at[ny][nx].core == round_gen && !first)) {
+                continue;
+            }
+            int dir = dir_of(ROUND_DX[d], ROUND_DY[d]);
+            u32 step = here->step[dir];
+            if (step == 0) {
+                continue;               /* no way that way */
+            }
+            if (d >= 4) {
+                const RoundPlace *a = round_place(g, kind, v, nx, ty);
+                const RoundPlace *b = round_place(g, kind, v, tx, ny);
+                if (!round_grounds[a->ground].corner[dir]
+                    || !round_grounds[b->ground].corner[dir]
+                    || (!first && (a->core == round_gen
+                                   || b->core == round_gen))) {
+                    continue;           /* no cutting a corner */
+                }
+            }
+            RoundPlace *q = round_place(g, kind, v, nx, ny);
+            u32 next = p->g + step
+                       + ((q->near == round_gen) ? ROUND_NEAR : 0);
+            if (next < q->g && round_heap_n < ROUND_HEAP) {
+                q->g = next;
+                q->from = (u8)d;
+                round_push((u64)(next + f->cost[ny][nx]) << 16
+                           | (u64)(ny << 8 | nx));
+            }
+        }
+    }
+    return -1;
+}
+
+bool paths_round_on = true;
+
+int paths_round(const HzGame *g, const HzUnit *u, int post, u8 *xs, u8 *ys,
+                int max, bool *more)
+{
+    int x;
+    int y;
+    bool off;
+    *more = false;
+    if (!paths_round_on || g->paths_round_off) {
+        return 0;
+    }
+    const Field *f = field_at(g, u, post, &x, &y, &off);
+    if (f == NULL || off || x >= PATHS_SIDE || y >= PATHS_SIDE
+        || f->cost[y][x] == PATHS_NONE || f->cost[y][x] == 0 || max <= 0) {
+        return 0;
+    }
+    if (++round_gen == 0) {
+        memset(round_at, 0, sizeof round_at);   /* (stale marks: none) */
+        round_gen = 1;
+    }
+    round_n_grounds = 0;
+    int kind = unit_kind(u);
+    long v = top_speed(u);
+    round_mark(g, u);
+    int goal = round_search(g, f, kind, v, x, y);
+    if (goal < 0) {
+        return 0;
+    }
+    /* The way, from u's place (0) to the goal's (n - 1). */
+    int n = 1;
+    for (int at = goal; at != (y << 8 | x); n++) {
+        int d = round_at[at >> 8][at & 0xFF].from;
+        at = ((at >> 8) - ROUND_DY[d]) << 8 | ((at & 0xFF) - ROUND_DX[d]);
+    }
+    for (int i = n - 1, at = goal; i >= 0; i--) {
+        round_path_x[i] = at & 0xFF;
+        round_path_y[i] = at >> 8;
+        int d = round_at[at >> 8][at & 0xFF].from;
+        at = ((at >> 8) - ROUND_DY[d]) << 8 | ((at & 0xFF) - ROUND_DX[d]);
+    }
+    /* The places to drive at: from where it is, the farthest of the next
+     * ROUND_AHEAD it can reach in a straight line (by halving: the line to
+     * a nearer one is all but always clear too), else the next. */
+    round_walls = true;
+    int count = 0;
+    int at = 0;
+    s16 fx = u->x;
+    s16 fy = u->y;
+    while (at < n - 1 && count < max) {
+        int lo = at + 1;
+        int hi = (at + ROUND_AHEAD < n - 1) ? at + ROUND_AHEAD : n - 1;
+        while (lo < hi) {
+            int mid = (lo + hi + 1) / 2;
+            if (clear_line(g, f, u, fx, fy, place_mid(round_path_x[mid]),
+                           place_mid(round_path_y[mid]), round_path_x + at,
+                           round_path_y + at, mid - at + 1)) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        xs[count] = (u8)round_path_x[lo];
+        ys[count] = (u8)round_path_y[lo];
+        count++;
+        fx = place_mid(round_path_x[lo]);
+        fy = place_mid(round_path_y[lo]);
+        at = lo;
+    }
+    round_walls = false;
+    *more = at < n - 1;
+    return count;
 }

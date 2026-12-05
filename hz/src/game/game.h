@@ -586,6 +586,14 @@ enum {
     ORDER_SUPPLY     = 0xF    /* PW-SS10: SUPPLY */
 };
 
+/* (Session 83) PATHS: the places a unit keeps of a way round the units
+ * standing in its way (HzUnitAI.round_x, paths_round). */
+#define HZ_ROUND_MAX 12
+/* (Session 83) The NET_GAME_CODE (net_client.h) of the first build whose
+ * units go round them: a recording made before plays without
+ * (HzGame.paths_round_off). */
+#define HZ_ROUND_CODE 15
+
 /* What the unit AI (unit_ai.c) keeps for a unit. On the 68k these are
  * the record's bytes +$38-$4F, where several orders reuse the same bytes
  * for different things (noted per field); here each use has its own
@@ -655,6 +663,21 @@ typedef struct {
     u8    mend_wait;        /* any unit's: updates left in which no
                                mechanic or truck comes for it (one found
                                no way to it) */
+    /* (Session 83) PATHS: a way round the units standing in its way
+     * (paths_round), the places (tiles) it drives at in turn, for goal
+     * round_post; and how long it has stood. */
+    u8    round_n;          /* places on the way round; 0 none */
+    u8    round_at;         /* the one it drives at */
+    bool  round_more;       /* the way goes on past the last: look again
+                               from there */
+    u8    round_post;       /* its goal (g->posts' index) */
+    u8    round_wait;       /* updates before it looks for a way again */
+    u8    round_x[HZ_ROUND_MAX];
+    u8    round_y[HZ_ROUND_MAX];
+    s16   round_sx, round_sy; /* where it was when the way was found */
+    u8    still;            /* updates it has thought where it stands
+                               (still_x, still_y), to 255 */
+    s16   still_x, still_y;
 } HzUnitAI;
 
 /* The teams' sprite palettes (the attr word's palette line): P1's side
@@ -1065,6 +1088,11 @@ struct HzGame {
      * the original; main.c sets them from the settings (the Esc screen's
      * PATCHES page, sysmenu.c). */
     u32          fixes;
+    /* (Session 83) A recording made before PATHS went round its units
+     * standing about (NET_GAME_CODE 14 or less) played back: they don't
+     * (paths_round), so it plays as it was played. replay_apply_start sets
+     * it; game_init clears it. */
+    bool         paths_round_off;
     /* (Session 57) Which AI plays a CPU side (HZ_BRAIN_*): the
      * original's (mech_ai.c) or the nightmare AI (nightmare.c). The host
      * sets it per side; game_init leaves both the original's. */

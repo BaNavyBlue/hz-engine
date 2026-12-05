@@ -1,5 +1,6 @@
 #include "game.h"
 #include "nm_atlas.h"
+#include "paths.h"
 #include "tables.h"
 #include "tick.h"
 
@@ -376,13 +377,13 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
       "each (a block's drive 32; 0 none)") \
     X(DROP_SPREAD_R, drop_spread_r, 64, \
       "... px") \
-    X(DROP_INSIDE,   drop_inside,   0, \
+    X(DROP_INSIDE,   drop_inside,   99, \
       "(session 68) against a human, with DROP_FLY: attack drops in the " \
       "enemy's missiles' reach too, where fewer than this many reach, " \
-      "never within ARC_CORE of one (0 none)") \
+      "never within ARC_CORE of one (0 none; session 83: 99, any)") \
     X(DROP_INSIDE_COST, drop_inside_cost, 32, \
       "... each one reaching a drop this much worse") \
-    X(DROP_INSIDE_SAM, drop_inside_sam, 1, \
+    X(DROP_INSIDE_SAM, drop_inside_sam, 0, \
       "... 1: only where SAM-42s alone reach (they shoot only the jet)") \
     X(POST_GUARD_FIRST, post_guard_first, 1, \
       "... 1: the first before its HQ's garrison") \
@@ -476,11 +477,19 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
       "(the INFANTRY put down as far as the fuel goes, walking on); 2: " \
       "and past CAPTURE_MIN too while its attack is not paying (the " \
       "enemy HQ not shot in ATTACK_GAP)") \
-    X(ONE_WAY,       one_way,       0, \
+    X(ONE_WAY,       one_way,       2, \
       "(session 74) against a human, 1: INFANTRY for an outpost carried " \
       "there on the fuel one way where there and back is too far (the " \
       "jet run dry on its way home is built again at its HQ; tried, " \
-      "off: no more outposts for it, two deaths more a game)") \
+      "off: no more outposts for it, two deaths more a game); (session " \
+      "83) 2: attack units, any drop the tank reaches one way " \
+      "(docs/nightmare.md, drops by his HQ)") \
+    X(DROP_RANGE_HUMAN, drop_range_human, 48, \
+      "(session 83) against a human, DROP_RANGE this, px (0 as it)") \
+    X(SAFE_DROP_HUMAN, safe_drop_human, 0, \
+      "(session 83) against a human, SAFE_DROP this (0 any; -1 as it)") \
+    X(COLD_HUMAN,    cold_human,    1800, \
+      "(session 83) against a human, COLD_JUDGE this, frames (0 as it)") \
     X(CAPTURE_HOT,   capture_hot,   3, \
       "(session 74) against a human, an outpost in the enemy's missiles' " \
       "reach is one to take while fewer than this many SAM-42s and " \
@@ -488,7 +497,8 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
     X(FLY_STRAIGHT,  fly_straight,  1, \
       "(session 74) against a human, 1: carrying nothing, a flight goes " \
       "straight through the enemy's missiles' reach (the jet lost costs " \
-      "the seconds it is built in, nothing more)") \
+      "the seconds it is built in, nothing more); (session 83) 2: " \
+      "carrying an attack unit too") \
     X(FIGHT_ON,      fight_on,      1, \
       "(session 74) against a human, 1: a fight is not left for the fuel " \
       "home (built again the mech has a quarter of a tank), nor in the " \
@@ -1422,12 +1432,15 @@ static int fly_to(Nm *n, int gx, int gy, int tol)
         return steer_to(n, gx, gy, tol);
     }
     if (g_param[P_FLY_STRAIGHT] && vs_human(n)
-        && !(n->m->flags & MECH_CARRYING)) {
+        && (!(n->m->flags & MECH_CARRYING)
+            || (g_param[P_FLY_STRAIGHT] >= 2
+                && n->s->cargo == NM_CARGO_ATTACK))) {
         /* (session 74) the owner (14 November): "it navigates out of
          * the missiles range ... There is no cost in losing a plane other
          * than the time to regenerate." With nothing aboard the way round
          * a launcher's reach is the longer way and saves nothing (a jet
-         * at speed is hit only within 64 px of one: missile_step). */
+         * at speed is hit only within 64 px of one: missile_step).
+         * (Session 83, 2) an attack unit aboard too. */
         s->path_len = 0;
         return steer_to(n, gx, gy, tol);
     }
@@ -1869,11 +1882,37 @@ static bool grm_reach(const Nm *n, int x, int y)
  * and lost his jet 4 times in the game. Tried, off: taken over with the
  * turtle for the owner, his 06:20 game at 7:30 0-5-11 (0-2-14 without),
  * and at 33 minutes in his 18:31 game his HQ shot less (698 left against
- * 524), with SAM-42s alone reaching (P_DROP_INSIDE_SAM) too. */
+ * 524), with SAM-42s alone reaching (P_DROP_INSIDE_SAM) too. (Session 83)
+ * On (99, P_DROP_INSIDE_SAM 0) with P_ONE_WAY 2 and the *_HUMAN values
+ * below: drops by his HQ (docs/nightmare.md). */
 static bool drop_inside(const Nm *n)
 {
     return g_param[P_DROP_INSIDE] > 0 && g_param[P_DROP_FLY] > 0
            && (g_param[P_FLY_KINDS] & 1) && vs_human(n);
+}
+
+/* (Session 83) Against a human, P_DROP_RANGE_HUMAN, P_SAFE_DROP_HUMAN and
+ * P_COLD_HUMAN in place of P_DROP_RANGE, P_SAFE_DROP and P_COLD_JUDGE:
+ * with P_ONE_WAY 2 and P_DROP_INSIDE its attack units go down by his HQ,
+ * in his missiles' reach, and a place is left once a drop there did
+ * nothing (docs/nightmare.md, drops by his HQ). The owner (2 December):
+ * "loss of mech/jet only loses time." */
+static int drop_range_of(const Nm *n)
+{
+    return vs_human(n) && g_param[P_DROP_RANGE_HUMAN] > 0
+           ? g_param[P_DROP_RANGE_HUMAN] : g_param[P_DROP_RANGE];
+}
+
+static int safe_drop_of(const Nm *n)
+{
+    return vs_human(n) && g_param[P_SAFE_DROP_HUMAN] >= 0
+           ? g_param[P_SAFE_DROP_HUMAN] : g_param[P_SAFE_DROP];
+}
+
+static int cold_judge_of(const Nm *n)
+{
+    return vs_human(n) && g_param[P_COLD_HUMAN] > 0
+           ? g_param[P_COLD_HUMAN] : g_param[P_COLD_JUDGE];
 }
 
 /* (Session 68) Is (x, y) too hot to put its attack unit down at, where
@@ -1886,7 +1925,7 @@ static bool drop_inside(const Nm *n)
 static bool drop_hot(const Nm *n, int x, int y)
 {
     int most = n->s->cargo == NM_CARGO_HUNT ? g_param[P_HUNT_COVER]
-                                            : g_param[P_SAFE_DROP];
+                                            : safe_drop_of(n);
     if (most <= 0 || (n->s->cargo != NM_CARGO_ATTACK
                       && n->s->cargo != NM_CARGO_HUNT)) {
         return false;
@@ -1928,6 +1967,14 @@ static bool drop_ring(Nm *n, int x, int y, int inner, int reach, s16 *ox,
 static bool leg_fuel_ok(const Nm *n, int there, int fuel, int gx, int gy,
                         int margin)
 {
+    /* (session 83, P_ONE_WAY 2) an attack unit carried there on the fuel
+     * one way */
+    if ((g_param[P_ONE_WAY] & 2) && vs_human(n)
+        && (!(n->m->flags & MECH_CARRYING)
+            || n->s->cargo == NM_CARGO_ATTACK)
+        && fuel >= trip_fuel(n, there, true) + 40) {
+        return true;
+    }
     int home = nearest_base(n, gx + 16, gy + 16);
     int back = base_dist(n, home, gx + 16, gy + 16);
     return fuel >= trip_fuel(n, there, true) + trip_fuel(n, back, false)
@@ -2063,7 +2110,7 @@ static bool leg_ok(const Nm *n, int gx, int gy, int margin)
      * (The owner: "There is no cost in losing a plane other than the
      * time to regenerate"; he ran dry twice himself that game). 1,200 px
      * on a tank for 760. */
-    return g_param[P_ONE_WAY] && vs_human(n)
+    return (g_param[P_ONE_WAY] & 1) && vs_human(n)
            && (n->m->flags & MECH_CARRYING)
            && n->s->cargo == NM_CARGO_CAPTURE
            && n->m->fuel >= trip_fuel(n, there, true) + 40;
@@ -2126,8 +2173,8 @@ static void watch_units(Nm *n)
     const HzPost *e = post(n, enemy_hq(n));
     for (int k = 0; k < NM_DROPLOG; k++) {
         /* (session 68, P_COLD_JUDGE) an attack drop judged */
-        if (s->drop_at[k] == 0 || g_param[P_COLD_JUDGE] <= 0
-            || s->frames - s->drop_at[k] < (u32)g_param[P_COLD_JUDGE]) {
+        if (s->drop_at[k] == 0 || cold_judge_of(n) <= 0
+            || s->frames - s->drop_at[k] < (u32)cold_judge_of(n)) {
             continue;
         }
         if (post_hq_hp(e) >= s->drop_hq[k]) {
@@ -2194,14 +2241,21 @@ static void watch_units(Nm *n)
         /* (session 68) or dry: on VULKAN one stood empty 30 minutes,
          * 1,100 px from the enemy HQ */
         bool dry = u->fuel == 0;
+        /* (session 83) or, with PATHS, where no ground joins it to the
+         * enemy HQ (the field's, the map's alone: for good). On EISFREI
+         * seven TAX-52s bought at an outpost in a pocket, or put down in
+         * one, drove to and fro in it till they ran dry (moving, so never
+         * still), and it lost its HQ to the CPU */
+        bool trapped = (n->g->fixes & HZ_FIX_PATHS)
+                       && paths_cost(n->g, u, enemy_hq(n)) == PATHS_NO_WAY;
         s->watch_x[i] = u->x;
         s->watch_y[i] = u->y;
         s->watch_fuel[i] = u->fuel;
-        if (dry && s->watch_still[i] < 2) {
+        if ((dry || trapped) && s->watch_still[i] < 2) {
             s->watch_still[i] = 2;
             s->stalled++;
         } else if (moved || !burning) {
-            if (!dry) {
+            if (!dry && !trapped) {
                 s->watch_still[i] = 0;
                 continue;
             }
@@ -2556,7 +2610,7 @@ static void task_deliver(Nm *n)
         bool untried = false, nest = false;
         s16 sx = 0, sy = 0;
         bool scan = s->cargo == NM_CARGO_ATTACK
-                    && attack_drop_at(n, NM_REACH_MECH, g_param[P_DROP_RANGE],
+                    && attack_drop_at(n, NM_REACH_MECH, drop_range_of(n),
                                       &sx, &sy, &untried, &nest);
         if (scan && untried && tried) {
             s->drop_hover++;
@@ -5352,11 +5406,11 @@ static bool naval_wanted(Nm *n)
     }
     s16 x, y;
     n->boat_scan = 0;
-    bool land = attack_drop_best(n, NM_REACH_ANY, g_param[P_DROP_RANGE],
+    bool land = attack_drop_best(n, NM_REACH_ANY, drop_range_of(n),
                                  NM_SCAN_ANY, &x, &y) != NM_DRIVE_BAD;
     n->boat_scan = 1;
     bool water = !land
-                 && attack_drop_best(n, NM_REACH_BASE, g_param[P_DROP_RANGE],
+                 && attack_drop_best(n, NM_REACH_BASE, drop_range_of(n),
                                      NM_SCAN_ANY, &x, &y) != NM_DRIVE_BAD;
     n->boat_scan = -1;
     return water;
@@ -5455,7 +5509,7 @@ static int nest_guards(Nm *n, s16 (*at)[2])
 static bool cold_near(const Nm *n, int x, int y)
 {
     const HzNightmare *s = n->s;
-    if (g_param[P_COLD_JUDGE] <= 0) {
+    if (cold_judge_of(n) <= 0) {
         return false;
     }
     for (int k = 0; k < NM_COLD; k++) {
@@ -5614,15 +5668,15 @@ static int attack_drop_best(Nm *n, int reach, int near, int how,
 
 static void attack_drop(Nm *n, s16 *ox, s16 *oy)
 {
-    if (attack_drop_at(n, NM_REACH_ANY, g_param[P_DROP_RANGE], ox, oy, NULL,
+    if (attack_drop_at(n, NM_REACH_ANY, drop_range_of(n), ox, oy, NULL,
                        NULL)) {
         return;
     }
     const HzPost *e = post(n, enemy_hq(n));
     int dx = mx(n) - e->x, dy = my(n) - e->y;
     int len = imax(chebyshev(dx, dy), 1);
-    int gx = e->x + dx * g_param[P_DROP_RANGE] / len - 16;
-    int gy = e->y + dy * g_param[P_DROP_RANGE] / len - 16;
+    int gx = e->x + dx * drop_range_of(n) / len - 16;
+    int gy = e->y + dy * drop_range_of(n) / len - 16;
     if (!landable_near(n, gx, gy, 96, ox, oy)) {
         *ox = (s16)gx;
         *oy = (s16)gy;
@@ -8180,7 +8234,7 @@ static bool choose_buy(Nm *n)
          * to P_WALL_SPARE, else the money kept */
         s16 x, y;
         bool untried = false;
-        if (!attack_drop_at(n, NM_REACH_ANY, g_param[P_DROP_RANGE], &x, &y,
+        if (!attack_drop_at(n, NM_REACH_ANY, drop_range_of(n), &x, &y,
                             &untried, NULL)) {
             int sams;
             int wall = wall_count(n, &sams);

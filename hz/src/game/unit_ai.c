@@ -564,17 +564,98 @@ static void goal_outpost(Ai *a)
 
 static long isqrt(long n);
 
+/* (Session 83) PATHS, a way round the units standing in its way
+ * (paths_round): after one is found, ROUND_WAIT_FOUND updates before it
+ * looks again (run into a unit meanwhile, it pushes on along it: the unit
+ * in its way is moving, or will be walled when it has stood); after none,
+ * ROUND_WAIT_NONE (the original's turn aside meanwhile). At a place it is
+ * within ROUND_THERE px of each way, the next. */
+#define ROUND_WAIT_FOUND 2
+#define ROUND_WAIT_NONE  8
+#define ROUND_THERE      3
+
+static void round_drop(HzUnitAI *ai)
+{
+    ai->round_n = 0;
+    ai->round_at = 0;
+    ai->round_more = false;
+}
+
+/* (Session 83) A way round the units standing about to post `post`, from
+ * where it is: true found. */
+static bool round_find(Ai *a, int post)
+{
+    HzUnitAI *ai = &a->u->ai;
+    bool more;
+    int n = paths_round(a->g, a->u, post, ai->round_x, ai->round_y,
+                        HZ_ROUND_MAX, &more);
+    ai->round_wait = (n > 0) ? ROUND_WAIT_FOUND : ROUND_WAIT_NONE;
+    round_drop(ai);
+    if (n == 0) {
+        return false;
+    }
+    ai->round_n = (u8)n;
+    ai->round_more = more;
+    ai->round_post = (u8)post;
+    ai->round_sx = a->u->x;
+    ai->round_sy = a->u->y;
+    return true;
+}
+
+/* (Session 83) On a way round to post `post`: the place to drive at, the
+ * next once it is at one or past it (beyond the line across its way
+ * there: a current, or slippery ground, may carry it past); past the
+ * last, a new way from there if it goes on. False: none (the field's
+ * way). */
+static bool round_next(Ai *a, int post, s16 *wx, s16 *wy)
+{
+    HzUnit *u = a->u;
+    HzUnitAI *ai = &u->ai;
+    if (ai->round_n == 0) {
+        return false;
+    }
+    if (ai->round_post != post) {
+        round_drop(ai);                 /* another goal now */
+        return false;
+    }
+    while (ai->round_at < ai->round_n) {
+        int at = ai->round_at;
+        long px = at ? ai->round_x[at - 1] * 8 : ai->round_sx;
+        long py = at ? ai->round_y[at - 1] * 8 : ai->round_sy;
+        long dx = ai->round_x[at] * 8 - u->x;
+        long dy = ai->round_y[at] * 8 - u->y;
+        bool there = dx >= -ROUND_THERE && dx <= ROUND_THERE
+                     && dy >= -ROUND_THERE && dy <= ROUND_THERE;
+        bool past = dx * (ai->round_x[at] * 8 - px)
+                    + dy * (ai->round_y[at] * 8 - py) < 0;
+        if (!there && !past) {
+            break;
+        }
+        ai->round_at++;
+    }
+    if (ai->round_at == ai->round_n
+        && (!ai->round_more || !round_find(a, post))) {
+        round_drop(ai);
+        return false;
+    }
+    *wx = (s16)(ai->round_x[ai->round_at] * 8);
+    *wy = (s16)(ai->round_y[ai->round_at] * 8);
+    return true;
+}
+
 /* (Session 71) PATHS: the heading towards post `post` down the ground's
  * shortest way (paths_next), the place it drives at kept for path_steer;
  * else (the patch off, no way from here, or there) false and *dir as it
- * was. */
+ * was. (Session 83) On a way round the units standing in its way, its
+ * place (round_next). */
 static bool path_heading(Ai *a, int post, u8 *dir)
 {
     HzUnit *u = a->u;
     s16 wx;
     s16 wy;
     if (!(a->g->fixes & HZ_FIX_PATHS) || post < 0
-        || !paths_next(a->g, u, post, &wx, &wy)) {
+        || (!round_next(a, post, &wx, &wy)
+            && !paths_next(a->g, u, post, &wx, &wy))) {
         return false;
     }
     u->ai.route_x = wx;
@@ -635,8 +716,44 @@ static void path_steer(Ai *a)
         u->target_vel_y = 0;
         return;
     }
+    if (ai->round_n != 0 && len * 256 < speed * 12) {
+        /* (session 83) on a way round: at its place by the next update
+         * (12 frames), not past it, for the next straight line is from
+         * there */
+        speed = len * 256 / 12;
+        speed = (speed < 1) ? 1 : speed;
+    }
     u->target_vel_x = (s16)(speed * dx / len);
     u->target_vel_y = (s16)(speed * dy / len);
+}
+
+/* (Session 83) PATHS: stopped against a unit of its own side on its way
+ * to post `post` (the other side's are to be shot). True: it drives on
+ * along a way round its side's units standing about -- one just found, or
+ * one found lately (the unit in its way moving on, or to be gone round
+ * once it has stood); false: none (the original's turn aside). */
+static bool round_blocked(Ai *a, int post)
+{
+    HzUnit *u = a->u;
+    HzUnitAI *ai = &u->ai;
+    if (!(a->g->fixes & HZ_FIX_PATHS) || post < 0
+        || (u->blocked & (PROBE_OBJECT | PROBE_FOE)) != PROBE_OBJECT
+        || (u->bumped.kind != REF_UNIT && u->bumped.kind != REF_ROW)) {
+        return false;
+    }
+    if (ai->round_wait != 0) {
+        if (ai->round_n == 0) {
+            return false;
+        }
+    } else if (!round_find(a, post)) {
+        return false;
+    }
+    u8 d = u->dir;
+    if (path_heading(a, post, &d)) {
+        u->turn_to = d;
+    }
+    go(u);
+    return true;
 }
 
 /* UnitAI_DirToEnemyHQ: dest_dir, dest_dist towards the enemy HQ. */
@@ -1090,6 +1207,12 @@ static void order_outpost(Ai *a)
     if (ai->hold & 0x80) {
         return;
     }
+    if (ai->state != 0xFF && ai->state != 0x01 && blocked(u)
+        && ai->dest_dir != 0 && round_blocked(a, goal_outpost_index(a))) {
+        ai->state = 0;                  /* (session 83) PATHS: round */
+        outpost_resume(u);
+        return;
+    }
     switch (ai->state) {
     case 0x00:
         if (blocked(u)) {
@@ -1540,6 +1663,12 @@ static void order_capture(Ai *a)
         u->aim_dir = (u8)(ai->target_dir - 1);
     }
     if (!moving(u)) {
+        if (blocked(u) && ai->dest_dir != 0
+            && round_blocked(a, goal_outpost_index(a))) {
+            ai->hold = 0;               /* (session 83) PATHS: round */
+            ai->state = 0;
+            return;
+        }
         if (blocked(u)) {
             if (ai->hold == 0) {
                 ai->hold = (u8)quarter_step(u->dir);
@@ -1572,6 +1701,12 @@ static void attack_hq_drive(Ai *a)
     HzUnit *u = a->u;
     HzUnitAI *ai = &u->ai;
     if (!moving(u)) {
+        if (blocked(u) && ai->attack_state == 0
+            && round_blocked(a, HZ_POST_HQ + (a->team ? 0 : 1))) {
+            ai->hold = 0;               /* (session 83) PATHS: round */
+            ai->state = 0;
+            return;
+        }
         if (blocked(u)) {
             if (ai->hold == 0) {
                 s8 step;
@@ -3604,6 +3739,9 @@ static void update_group(HzGame *g, int group)
                 if (u->type == UNIT_SUPPLY && u->ai.docked) {
                     supply_release(&a, ref_unit_ptr(g, u->ai.customer_id));
                 }
+                if (u->flags & UNIT_CARRIED) {
+                    round_drop(&u->ai); /* (session 83) put down elsewhere */
+                }
                 continue;
             }
             u->tick++;
@@ -3612,6 +3750,21 @@ static void update_group(HzGame *g, int group)
             }
             u->phase++;
             u->ai.path_going = false;   /* (session 71) path_heading */
+            if (g->fixes & HZ_FIX_PATHS) {
+                /* (session 83) how long it has stood (paths_standing),
+                 * and the wait before it looks for a way round again */
+                HzUnitAI *ai = &u->ai;
+                if (u->x == ai->still_x && u->y == ai->still_y) {
+                    ai->still = (u8)(ai->still + (ai->still < 0xFF));
+                } else {
+                    ai->still = 0;
+                    ai->still_x = u->x;
+                    ai->still_y = u->y;
+                }
+                if (ai->round_wait != 0) {
+                    ai->round_wait--;
+                }
+            }
             if (u->ai.mend_wait != 0) {
                 u->ai.mend_wait--;      /* (session 72) REPAIR */
             }
@@ -3619,6 +3772,12 @@ static void update_group(HzGame *g, int group)
             if (!(u->flags & UNIT_ACTIVE)) {
                 continue;               /* (session 72) a mechanic back in
                                            his truck: his record freed */
+            }
+            if (!u->ai.path_going) {
+                /* (session 83) PATHS: a way round is driven from where it
+                 * was found to its end; one left (a fight, another order)
+                 * is stale by the time it is back on its way */
+                round_drop(&u->ai);
             }
             /* CHANGED: the original's Unit_SetSprite compares the turn
              * as a word whose high byte is whatever the type's code left

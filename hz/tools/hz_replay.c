@@ -54,6 +54,7 @@ static const char *const ORDER_NAME[16] = {
 
 #define NEAR_HQ   400       /* px: "by an HQ" */
 #define EVENTS_MAX 4000
+#define MINUTES_MAX 256  /* a line a minute for the first 256; later ones count in the last */
 
 typedef struct {
     int  deaths, deaths_fuel, deaths_air, deaths_foot, deaths_carrying;
@@ -73,7 +74,7 @@ typedef struct {
     int  b_gap2;            /* B pressed again 2 frames after the last */
     int  low_fuel;          /* times it fell under a quarter */
     u16  money_most;
-    int  hq_lost[64];       /* the HQ's HP lost, a minute each */
+    int  hq_lost[MINUTES_MAX];  /* the HQ's HP lost, a minute each */
     int  hq_hp_min;
     /* the frame before */
     u8   flags, form, prod_state, ammo;
@@ -98,7 +99,7 @@ typedef struct {
     bool     minutes;
     char    *event[EVENTS_MAX];
     int      event_count;
-    char     minute[64][96];
+    char     minute[MINUTES_MAX][96];
     int      minute_count;
     u16      fuel_max;
 } Play;
@@ -310,7 +311,8 @@ static void watch(Play *p, HzGame *g)
         u16 hq = post_hq_hp(&g->posts[HZ_POST_HQ + s]);
         if (hq < p->hq_hp[s]) {
             u32 minute = g->frame_counter / 3600;
-            d->hq_lost[minute < 64 ? minute : 63] += p->hq_hp[s] - hq;
+            d->hq_lost[minute < MINUTES_MAX ? minute : MINUTES_MAX - 1]
+                += p->hq_hp[s] - hq;
         }
         if (hq < d->hq_hp_min) {
             d->hq_hp_min = hq;
@@ -387,7 +389,7 @@ static void watch(Play *p, HzGame *g)
     }
     /* a line a minute */
     if (p->minutes && g->frame_counter % 3600 == 0 && g->frame_counter > 0
-        && p->minute_count < 64) {
+        && p->minute_count < MINUTES_MAX) {
         snprintf(p->minute[p->minute_count++], sizeof p->minute[0],
                  "  %3u   %5u %5u   %2d %2d   %2u %2u   %4u %4u   %2d %2d",
                  (unsigned)(g->frame_counter / 3600), g->mech[0].money,
@@ -526,7 +528,7 @@ static void report(Play *p, HzGame *g, const char *path, HzLoopExit exit)
     } else {
         printf("no winner: %s at %s\n", r->why, t);
     }
-    char x[200], y[200];
+    char x[1600], y[200];
     printf("  %-30s %-24s %s\n", "", "P1", "P2");
     rowi("mech destroyed", a->deaths, b->deaths);
     rowi("  out of fuel", a->deaths_fuel, b->deaths_fuel);
@@ -598,7 +600,7 @@ static void report(Play *p, HzGame *g, const char *path, HzLoopExit exit)
         const Side *d = &p->side[s];
         size_t n = 0;
         x[0] = '\0';
-        for (int m = 0; m < 64; m++) {
+        for (int m = 0; m < MINUTES_MAX; m++) {
             if (d->hq_lost[m] > 0) {
                 n += (size_t)snprintf(x + n, sizeof x - n, "%s%d:%d",
                                       n ? " " : "", m, d->hq_lost[m]);

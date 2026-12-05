@@ -161,7 +161,10 @@ Its memory goes back into the game; nothing else does. A CPU rival plays
 itself in the copy, so against the CPU the copy foresees the game
 exactly: every pass of 1.16 million foreseen 8 ahead, every part of the
 state hash (`hz_arena --check-ahead`). Thinking ahead by none plays the
-very games thinking on the game as it is did.
+very games thinking on the game as it is did. (Session 83) Since the
+draw layer (docs/hackable.md, step 1) the copy draws on a layer of its
+own that nothing reads back, so the check compares the game's parts
+(globals to the grid) alone; it had found none exact since then.
 
 That check found a slip in `game_copy`: the views' cameras
 (`view_camera`) point into the game's own camera array, and a copy kept
@@ -547,7 +550,11 @@ stopped to fight burns no fuel, and within 192 px of the enemy HQ it is
 where it should be. Decide lifts the stalled unit nearest the jet
 (`NM_TASK_LIFT`) and delivers it as an attack unit again, once per unit.
 It goes only out of missile reach, or at its edge (a block next to it
-out of reach) with the jet on half its HP or more.
+out of reach) with the jet on half its HP or more. (Session 83) With
+PATHS an attack unit where no ground joins it to the enemy HQ
+(`paths_cost`) is stalled at once: on EISFREI seven driving to and fro
+in a pocket counted only once dry (docs/paths.md, "Round its own
+units").
 
 In `nightmare_think_ahead`'s copy a nightmare CPU rival's thinks are
 thrown away, so its tries are kept apart from the ones in the game;
@@ -3248,3 +3255,149 @@ nothing is sent against it either: a ring kept by SUPPLYs and a repair
 truck stays as long as the game. `HUNT_STRIKE`'s hunters go for SAM-42s
 within `STRIKE_R`; the GRM-34As shoot back at a tank and were left to the
 mech (session 77).
+
+## Drops by his HQ: one way, and left when they do nothing (session 83)
+
+The owner, after the PATHS fix (docs/paths.md, "Round its own units"):
+"test some games where it drops tanks behind or directly at the base, see
+how things go"; before it, of the game of 1 December (OASE, TYPE A, the
+server's AI P2): "pathalogical about where it drops attack units. Not a
+much improvisation or randomness to it's choices."
+
+**Why one place.** In that game 97 of its 126 attack drops went down at
+(768, 1216) or (768, 1248), 640 px (Chebyshev) from his HQ (176, 1904),
+by its outpost 5 (720, 1200). The drop search itself, with `DROP_INSIDE`
+on (taken over at 1:49:30), scores the blocks by his HQ best (the atlas's
+drive 1 or 2 steps there, 50 at the outpost) and picks (96, 1984). But
+every attack drop must leave the fuel to fly back to a base, and
+`FUEL_MARGIN` more (`leg_fuel_ok`, used by `leg_ok`, `leg_ok_from`,
+`base_reach` and the front's need): from outpost 5 to his HQ and back is
+about 1,590 of a 1,556 tank. Short of it, the unit went down as far as the
+fuel went and back (`task_deliver`'s stage 0), which is by the outpost,
+every time. A debug print in `attack_drop_best` (gone again) gave each
+block's reason.
+
+**The trial switch.** `ONE_WAY` is a mask now: 1 INFANTRY for an outpost
+as before (session 74), 2 attack units too (`leg_fuel_ok`: the fuel
+there and 40, against a human). Tried at 0 first: nothing played
+differently (384 arena games, nm and the bot against the CPU and the bot
+against the turtle, both seats, every map and TYPE, 2 seeds, line for
+line as the build before; his game of 1 December plays as recorded).
+The sets tried, on the AI's side only (what is on now: below, "On"):
+
+- one way: `one_way=2`;
+- at: `one_way=2 drop_range=48 drop_inside=99 drop_inside_sam=0
+  safe_drop=0` (any drop the tank reaches, in the missiles' reach too,
+  never within `ARC_CORE` of a launcher);
+- behind: at's, with `flank=1` for `drop_range=48`;
+- at, cold: at's, with `cold_judge=1800` (a drop after which his HQ lost
+  nothing in 30 s: no attack drop within 160 px of it for 3 minutes).
+
+**His game of 1 December taken over** (`--p1 idle|turtle|bot`, the AI's
+side the bot with the set, 30 minutes from the takeover, 4 seeds; seeds
+at one frame are partly the same game): the AI's won-drawn-lost, and
+his HQ's HP lost a game.
+
+| takeover | his side | now | one way | at | behind | at, cold |
+|---|---|---|---|---|---|---|
+| 20:00 | idle | 2-2-0, 514 | 2-2-0, 498 | 4-0-0, 1008 | 4-0-0, 1008 | 4-0-0, 1008 |
+| | turtle | 0-4-0, 10 | 0-4-0, 22 | 2-2-0, 980 | 3-1-0, 897 | 2-2-0, 885 |
+| | bot | 0-4-0, 0 | 0-4-0, 4 | 0-4-0, 69 | 0-4-0, 92 | 0-4-0, 70 |
+| 40:00 | idle | 1-3-0, 414 | 2-2-0, 459 | 4-0-0, 924 | 4-0-0, 924 | 4-0-0, 924 |
+| | turtle | 0-4-0, 128 | 0-4-0, 160 | 4-0-0, 917 | 4-0-0, 917 | 4-0-0, 917 |
+| | bot | 0-4-0, 0 | 0-4-0, 10 | 0-4-0, 112 | 0-4-0, 112 | 0-4-0, 112 |
+| 80:00 | idle | 1-3-0, 231 | 4-0-0, 924 | 4-0-0, 920 | 4-0-0, 920 | 4-0-0, 920 |
+| | turtle | 0-4-0, 90 | 1-3-0, 658 | 2-2-0, 708 | 1-3-0, 748 | 2-2-0, 644 |
+| | bot | 0-4-0, 24 | 0-4-0, 54 | 0-4-0, 52 | 0-4-0, 58 | 0-4-0, 52 |
+| 1:49:30 | idle | 4-0-0, 574 | 0-4-0, 0 | 0-4-0, 144 | 0-4-0, 144 | 4-0-0, 572 |
+| | turtle | 0-3-1, 9 | 0-0-4, 4 | 0-1-3, 4 | 0-1-3, 4 | 0-1-3, 28 |
+| | bot | 0-0-4, 0 | 0-2-2, 0 | 0-2-2, 0 | 0-2-2, 0 | 0-0-4, 0 |
+
+By 1:49:30 his base was up (4 SAM-42s by the HQ, 6 TURRET-1s, 4 TURRET-2s,
+8 TAX-52s standing, 2 GRM-34As 450 px out) and the AI held 2 outposts to
+his 7. There a TAX-52 put down by his HQ lived 6 s and the jet was
+destroyed 25 times in 30 minutes; the one at the outpost drove 39 s and
+took the HQ (his mech idle). `COLD_JUDGE` gave the far place back (4-0-0,
+8 deaths) and kept the near ones while they paid.
+
+**Behind, never.** On OASE his HQ stands by the map's corner, and from
+the AI's nearest base (its jet's at (1504, 1216) at 1:49:30, 1,400 px off)
+a full tank carries a unit about 1,200 px: the drops went down 250 to 450
+px east of the HQ, along the south edge, never round it. Elsewhere `FLANK`
+made no difference worth having (below).
+
+**Every map, from the start** (TYPE A to D, both seats, 4 games a set, the
+set on the bot's side only), the bot's won-drawn-lost:
+
+| | now | one way | behind | at | at, cold |
+|---|---|---|---|---|---|
+| against the turtle | 136-120-0 | 192-64-0 | 196-60-0 | 204-52-0 | 216-40-0 |
+| against the bot as it is | 32-192-32 | 32-204-20 | 32-200-24 | 36-200-20 | 40-200-16 |
+
+Against the turtle, EISFREI went from 0 wins of 32 to 16 to 20; its jet
+was destroyed 5.0 times an hour now, 9.5 one way, 12.9 at, 13.1 behind,
+and it delivered 48.7 attack units an hour now, 18.7 at. Against the bot,
+16 lost in every set are ABGRUND as P2 (P1 wins it every game of the bot
+against itself); the rest STRAND and STADT.
+
+**His 20 server games** (`tools/hztakeover.py`, 29 October to 1 December,
+the 29 October game left out: it plays its recording only to 10:07; each
+taken over at 12:00, 20:00 and 30:00 where it lasted, 59 takeovers, 6
+starts 90 frames apart, to the hour, the turtle for him):
+
+| | won | lost | drawn | his HQ left | jet destroyed a game |
+|---|---|---|---|---|---|
+| now | 45 | 22 | 287 | 641 | 3.8 |
+| at, cold | 103 | 23 | 228 | 460 | 7.4 |
+
+More won at 20 of the 59 takeovers, fewer at 4 (ABGRUND 30 October 10:43
+at 12:00, EISFREI 14 November at 20:00 and 30:00, LOCH 15 November at
+20:00, one or two each); one more lost at 5 (ABGRUND 30 October 21:56 at
+20:00, VULKAN 31 October 09:35 at 30:00, ABGRUND 10 November at 30:00,
+EISFREI 19 November at 12:00, his OASE game of 1 December at 12:00) and
+fewer at 3.
+
+**On, against a human** (The owner, asked why it shuns suicide runs:
+"loss of mech/jet only loses time"; then "yes, go ahead"). "At, cold"
+is the server's AI's way now, the CPU's games as they were:
+
+- `ONE_WAY` 2, `DROP_INSIDE` 99, `DROP_INSIDE_SAM` 0 (all three only
+  against a human already);
+- new, against a human in place of the setting every game has (as
+  `CAPTURE_HUMAN` is for `CAPTURE_REACH`): `DROP_RANGE_HUMAN` 48 for
+  `DROP_RANGE` (150), `SAFE_DROP_HUMAN` 0 for `SAFE_DROP` (3; -1 as it),
+  `COLD_HUMAN` 1800 for `COLD_JUDGE` (0); `drop_range_of`,
+  `safe_drop_of`, `cold_judge_of`;
+- the turtle kept the opponent it was (`TURTLE_PARAMS`:
+  `drop_range_human=0 safe_drop_human=-1 cold_human=0 drop_inside=0
+  drop_inside_sam=1`; it had `one_way=0`).
+
+Checked: 384 games (nm and the bot against the CPU, both seats; the
+turtle against idle, both seats; every map and TYPE, 2 seeds) line for
+line as the build before; his game of 1 December plays as recorded
+(8920 alike). From the start against the turtle, every map, both seats,
+TYPE A-D, 4 games, the new defaults give 216-40-0, the "at, cold" row
+above game for game; his game of 1 December taken over, the "at, cold"
+rows against idle and the turtle likewise (the bot for him plays the
+new way now too, so those rows differ). The bot against itself (both sides the new way): 20-104-4
+as P1, the 4 lost on STRAND; as P2 4-104-20, 16 of them ABGRUND, as
+before.
+
+**Tried, off: carrying through the missiles** (`FLY_STRAIGHT` 2: an
+attack unit aboard, the flight goes straight through the launchers'
+reach too, as an empty jet's does). On top of the new defaults:
+
+| | now | `fly_straight=2` |
+|---|---|---|
+| every map against the turtle, both seats | 216-40-0 | 212-44-0 |
+| his game of 1 December taken over, the turtle for him, 4 seeds: at 20:00, 40:00 and 1:20:00; at 1:49:30 | 8-4-0; 0-1-3 | 5-7-0; 0-2-2 |
+| his 20 server games taken over (354) | 103 won, 23 lost, 228 drawn, his HQ left 460 | 83, 22, 249, 507 |
+| the bot as P1 against the new defaults | 20-104-4 | 24-100-4 |
+| ... as P2 | 4-104-20 | 12-92-24 |
+
+The jet was destroyed about as often (7.1 a game in his 20 games
+against 7.4); fewer of his HQ's HP went. Shot down carrying, the unit
+is lost with it: that costs money, not only time.
+
+Still the same place, mostly: by his HQ it is the nearest block the
+fuel reaches, then the next when that one goes cold.

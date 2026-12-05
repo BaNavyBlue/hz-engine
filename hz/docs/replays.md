@@ -74,7 +74,10 @@ count).
 A replay played on another build or with other mods is said so, and may
 not play the same; a hash that differs is said with the hand-over, and
 what follows is no longer the game played. `--check` only plays them and
-says whether each is the game recorded (exit 1 if one isn't).
+says whether each is the game recorded (exit 1 if one isn't). (Session
+83) A recording made before PATHS went round a side's standing units
+(code 14 or less) plays without that (`HzGame.paths_round_off`), so a
+game with PATHS on plays as it was played.
 
 ## The check
 

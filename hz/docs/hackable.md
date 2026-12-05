@@ -108,8 +108,9 @@ network game compares does: step 1, below).
    eight files say what to draw. The sprite drawers push each sprite into
    the view it is in, in screen pixels; no list in VDP coordinates, no
    window, no links, no DMA. The cartridge's sprite cap and flicker (the
-   multiplexer, 20 a line) stay only as a game rule if the owner wants
-   them (PS2 keeps its software cap of 80 so), not as chip behaviour.
+   multiplexer, 20 a line) go: every sprite drawn, no setting (open
+   question 2, answered below; every port's rule since 4 December, the
+   genesis-port skill).
    The scroll code sets cells; no command queues. Proved against the VDP
    model, then `hz_vdp.c` goes (or stays a test tool, as the 68k
    interpreter does, and nothing in the game links it).

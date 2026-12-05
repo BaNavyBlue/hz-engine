@@ -171,3 +171,109 @@ nightmare AI does.
 
 `make nightmare` and the other checks play the PATCHES page's default, so
 without PATHS; `make netplay_check` plays every patch and stays alike.
+
+## Round its own units (session 83)
+
+The owner's game against the server's AI on OASE (1 December, 2.5 hours,
+every patch on): a ring of SAM-42s and GRM-34As, two SUPPLYs and two
+REPAIR trucks stood by the strip north of the river that leads to the
+AI's HQ, and their own TAX-52s sent to attack the HQ sat minutes in it.
+The owner: "The tanks getting stuck in the ring was not intentional",
+then "yes, fix the pathing first".
+
+**Why they stuck.** A field is the map's alone: it led every tank into
+the strip (1 to 2 places tall there) whatever stood in it. With UNITS a
+side's own units are solid to each other. A tank that ran into one did
+what the original's attack HQ does when stopped: a step aside at random,
+then 8 updates (1.6 s) of driving blind before it steered again, back down
+the field's way into the same unit. Tanks out of fuel, parked or turning
+in the strip stood in the way of the ones behind. One tank (P1's slot 83,
+refuelled at frame 394,372) took 277 s to get past x 1600: of its 1,364
+thinks, 993 were a step aside and 324 ran into a unit.
+
+**Now** (`paths_round`, `round_blocked`): a unit on its way with PATHS
+(attack HQ, outpost, capture) that runs into one of its own side's units
+(not the enemy's: those are shot, and the enemy HQ's turrets would wall
+it off) looks for the ground's shortest way to its goal with its side's
+**standing** units as walls (`paths_standing`: can't move, is held by a
+SUPPLY, or has thought `PATHS_STILL` 10 times, 2 s, where it is). One on
+its way is gone by the time it is reached.
+
+- **The search**: A* over the places, the field's cost from a place as
+  what is left (the field is the same ground without the units, so the
+  estimate never overshoots), each step the field's own (its ground's
+  cost, no cutting a corner). A standing unit's **core** (the places
+  where the tank, at the place's middle, would overlap its box, as
+  crowd.c's `boxes_overlap` tests them; without UNITS where its centre
+  would be in the unit's 32 px grid cell) can't be entered, nor its corner
+  cut, except on the first step: a tank pressed against a unit may be in
+  its core (with PIXELS the boxes of units touching overlap) and drives
+  off it. A place **near** one (it would overlap at some pixel of the
+  place) costs 20 more, so the way goes through the middle of a gap.
+  32,768 places looked from at most, then no way.
+- **The places to drive at**: from the tank, the farthest of the next 48
+  steps it can reach in a straight line (the field's line test, plus the
+  tank's box tested against every standing unit's at each pixel), up to
+  12 of them (`HZ_ROUND_MAX`); the way past the last is looked for again
+  from there. `path_steer` drives at each, slowing as it comes up to it
+  (a straight line that turns at a gap's corner is only clear at the
+  corner), the next once it is 3 px from it or past it (beyond the line
+  across its way there: a current or slippery ground may carry it on).
+- **How often**: a way found, none looked for again for 2 updates; none
+  found, 8, and the original's step aside until then. A tank on a way
+  that is stopped again keeps to it until a new way is looked for. A way
+  is dropped when the tank does anything else for an update (a fight,
+  another order) or is carried.
+
+With PATHS off nothing of this runs. Each tank's way is in its own unit
+(`HzUnitAI.round_*`), so the nightmare AI's foresight, which runs copies
+of the game, and both machines of a network game drive alike.
+`NET_GAME_CODE` 15. A recording made before (code 14 or less) plays
+without it (`HzGame.paths_round_off`, set by `replay_apply_start`), as
+it was played.
+
+**Measured** on the owner's recording (hz_arena `--replay`, the way
+round on from a frame with `HZ_ARENA_ROUND_FROM`; `HZ_ARENA_FOLLOW` traces
+one unit):
+
+- Slot 83 from frame 394,000: past x 1600 49 s after refuelling (277 s
+  before); 11 of its 1,098 thinks a step aside, 7 run into a unit.
+- Taken over at frame 394,000 with both sides idle and 10 more TAX-52s
+  put down west of the ring (`--put`): the AI's HQ fell at frame 399,584,
+  92 s later (422,706, 478 s, before); 7 of the 10 tanks traced got within
+  250 px of it before it fell, in 32 s (median). Before, 3 of the 6
+  already there got there, in 159 s.
+- The game from frame 288,000 to its end with the way round: the slowest
+  frame 4.0 ms (4.3 ms before; hz_arena `HZ_ARENA_SLOW`, which now names
+  the frame), none over 16 ms. A search that finds no way looks from
+  32,768 places; a few a second in the worst crowd.
+
+**The nightmare AI's tanks with no way at all.** The games against the
+CPU with PATHS (`--fixes 237` and `ff7`) found one lost, EISFREI seed 1
+with the nightmare AI as P1, TYPE B to D: c359add lost it with 237 and
+won it with ff7, and the way round turned the two about (the game is
+on a knife's edge). Seven of its TAX-52s on attack HQ, bought at outpost
+3 in a pocket of EISFREI or put down in one, drove to and fro there till
+they ran dry: no ground joins the pocket to the CPU's HQ, so PATHS has
+no way to give them and the original's driving bounces them off its
+edges. The AI's watch (`watch_units`) lifts an attack unit that stands
+burning fuel, but these moved, so they counted only once dry; it never
+hurt the CPU's HQ, and lost its own at 28 minutes. Now with PATHS one
+where the field has no way to the enemy HQ (`paths_cost`, for good: the
+field is the map's) is stalled at once, and lifted while it has fuel:
+the game is won at 12 minutes, its HQ untouched.
+
+**Games** (hz_arena, every map and difficulty, both seats):
+
+- PATHS off (`--fixes` the default, 837, b7; the nightmare AI and the
+  CPU both ways, the bot and the turtle against the nightmare AI; seeds
+  1-4): 1,536 games, every R and N line the same as c359add's.
+- The nightmare AI as the CPU's brain against the original's, `--fixes
+  237` and `ff7`, seeds 1-8: 1,021 won, 3 drawn, none lost (c359add: 3
+  lost, 4 drawn).
+- The bot (the server's AI) against the CPU with `ff7`, seeds 1-12: 199
+  of 768 lost, c359add 185 (the difference within the noise); without
+  the patches 34 of 256. Mostly STRAND, EISFREI and VULKAN at TYPE C and
+  D: an open gap the patches widen (the CPU's units find their way too).
+- The foresight (`make ahead`'s games with `--fixes ff7`): 884,658
+  passes foreseen 8 ahead, all exactly.

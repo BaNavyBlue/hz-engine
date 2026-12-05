@@ -335,6 +335,8 @@ void replay_apply_start(HzGame *g, const HzReplay *r)
     snd_init(g);
     memcpy(g->options, r->options, sizeof g->options);
     g->fixes = r->fixes;
+    /* (session 83) recorded before PATHS went round standing units */
+    g->paths_round_off = r->code < HZ_ROUND_CODE;
     memcpy(g->cpu_brain, r->brain, sizeof g->cpu_brain);
     g->own_view = r->own_view;
     g->rng_seed_saved = r->seed;

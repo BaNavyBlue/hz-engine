@@ -227,6 +227,29 @@ battery SDL_GPU lets 3 frames be in flight, 2 plugged in
 * **The leak check:** the changed files, the same hits as before the sync
   (none).
 
+### The sync of 2026-12-04 (v0.1.3)
+
+From the private tree's commit "PATHS: a unit run into by its own side's
+units goes round those standing about (NET_GAME_CODE 15); the nightmare
+AI drops by his HQ against a human ...". With the PATHS patch on, a unit
+blocked by its own side's units standing about goes round them
+(`hz/docs/paths.md`, "Round its own units"); a recording keeps the code
+it was made with and plays as it was played. The nightmare AI, against a
+human only, carries an attack unit one way and drops it by his HQ, in his
+missiles' reach, and leaves a place once a drop there did nothing
+(`hz/docs/nightmare.md`, "Drops by his HQ"). `NET_GAME_CODE` is 15.
+
+* **The sync:** 284 files, the author's name put as "the owner" 220
+  times, and nothing left for its checks to refuse.
+* **The files:** `hz_assets IMAGE` made 144; 149 of 149 as proved. The
+  network id is `1356CFE8DFF29024`, the same as the private commit's own
+  assets, its Windows download's and the server's installed ones give.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` build
+  with no warnings (MSYS2 UCRT64, Q v1.5.4). The private commit built on
+  Linux (gcc, glibc) with no warnings.
+* **The leak check:** the 14 changed files, none with the game's data.
+* **Identity:** as before. Only this repository's own name is found.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -243,7 +266,7 @@ battery SDL_GPU lets 3 frames be in flight, 2 plugged in
    downloads and its notes).
 3. Each push of the private tree: sync from it, prove again (this file's
    list), then the next tag. `v0.1.1` was the first (2026-11-27), `v0.1.2`
-   the next (the same day).
+   the next (the same day), `v0.1.3` on 2026-12-04 (`NET_GAME_CODE` 15).
 
 ## Open
 

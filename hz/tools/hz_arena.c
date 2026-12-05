@@ -49,7 +49,8 @@
  * lost: where, its life, what was near. (Session 68) HZ_ARENA_MECHHITS
  * set: an MH line on stdout for each hit on a mech (frame, side, form,
  * damage, missile/gun/other, the shooter's unit type or m, its distance,
- * "dead").
+ * "dead"). (Session 83) HZ_ARENA_SLOTS set: each unit in the trace
+ * followed by its slot (#N), to follow one.
  * (Session 61) --spawn N puts N units a side down at the start, round
  * each side's HQ outwards, AMRs, TAXes and INFANTRY by turns with the
  * attack-HQ order (with --fixes 80 set, UNITS: past 50 a side), and says
@@ -125,6 +126,7 @@
 #include "../src/game/tick.h"
 #include "../src/game/nightmare.h"
 #include "../src/game/nm_atlas.h"
+#include "../src/game/paths.h"
 #include "../src/game/replay.h"
 #include "../src/game/statehash.h"
 
@@ -156,7 +158,8 @@ static bool on_pad(Kind k)
  * EDGE, nor MIX_BUYS; (session 74) nor HOLD_BACK, CAPTURE_FREE, ONE_WAY,
  * CAPTURE_HOT, FLY_STRAIGHT, FIGHT_ON, SUPPLY, REPAIR, STRIKE; (session
  * 75) nor CAPTURE_NOBODY, CAPTURE_ROBOT, CAPTURE_OPEN, HOME_LANES;
- * (session 81) nor FIGHT_COVER, FIGHT_GRAVE. */
+ * (session 81) nor FIGHT_COVER, FIGHT_GRAVE; (session 83) nor
+ * DROP_RANGE_HUMAN, SAFE_DROP_HUMAN, COLD_HUMAN, DROP_INSIDE. */
 static const char *const TURTLE_PARAMS[] = { "style=1", "siege=0",
                                              "drop_range=112",
                                              "dog_range=0", "dog_guard=0",
@@ -178,7 +181,12 @@ static const char *const TURTLE_PARAMS[] = { "style=1", "siege=0",
                                              "strike_giveup=0",
                                              "hunt_strike=0", "hunt_home=1",
                                              "fight_cover=0",
-                                             "fight_grave=0" };
+                                             "fight_grave=0",
+                                             "drop_range_human=0",
+                                             "safe_drop_human=-1",
+                                             "cold_human=0",
+                                             "drop_inside=0",
+                                             "drop_inside_sam=1" };
 
 #ifdef HZ_ARENA_OLD_BRAIN
 /* (make hz_arena_ab) Another nightmare.c, built with its names renamed
@@ -592,6 +600,10 @@ static void trace_line(HzGame *g, Arena *a)
             fprintf(a->trace, " %u/%X(%u)%s%d", u->type, u->order, u->hp,
                     (u->flags & UNIT_CARRIED) ? "c" : "@",
                     dx > dy ? dx : dy);
+            if (getenv("HZ_ARENA_SLOTS") != NULL) {
+                /* (session 83) its slot, to follow one unit */
+                fprintf(a->trace, "#%u", i);
+            }
             if (getenv("HZ_ARENA_UNITXY") != NULL) {
                 /* where it is, its fuel, ammo and missiles */
                 fprintf(a->trace, "[%d,%d f%u a%u m%u]", u->x, u->y, u->fuel,
@@ -836,10 +848,82 @@ static void on_mech_ai(HzGame *g, int p, bool after, void *user)
 
 static bool replay_frame(HzGame *g, Arena *a);
 
+/* (Session 83) HZ_ARENA_FOLLOW=SIDE,SLOT[,FROM[,TO]]: one unit's drive,
+ * a line on stdout each time it thinks (its tick moves on), from frame
+ * FROM to TO: where it is, its heading and turn, speed, what its last
+ * move ran into (b0 a unit, b1 the ground; the unit's side and slot), the
+ * order's state, its turn aside, attack HQ's state, and with PATHS the
+ * place it drives at. */
+static void follow_unit(const HzGame *g, int frame)
+{
+    static int side = -1;
+    static long slot, from, to;
+    static u8 last_tick;
+    static bool last_seen;
+    if (side == -1) {
+        const char *s = getenv("HZ_ARENA_FOLLOW");
+        side = -2;
+        long v[4] = { 0, 0, 0, 0x7FFFFFFF };
+        if (s != NULL
+            && sscanf(s, "%ld,%ld,%ld,%ld", &v[0], &v[1], &v[2], &v[3]) >= 2
+            && (v[0] == 1 || v[0] == 2)) {
+            side = (int)v[0] - 1;
+            slot = v[1];
+            from = v[2];
+            to = v[3];
+        }
+    }
+    if (side < 0 || frame < from || frame > to
+        || (u32)slot >= side_slots(g, side)) {
+        return;
+    }
+    const HzUnit *u = unit_at_c(g, side, (u32)slot);
+    bool seen = (u->flags & UNIT_ACTIVE) != 0;
+    if (!seen) {
+        if (last_seen) {
+            printf("F %d gone\n", frame);
+        }
+        last_seen = false;
+        return;
+    }
+    if (last_seen && u->tick == last_tick) {
+        return;
+    }
+    last_seen = true;
+    last_tick = u->tick;
+    const HzUnitAI *ai = &u->ai;
+    int hq_cost = (g->fixes & HZ_FIX_PATHS)
+                  ? (int)paths_cost(g, u, HZ_POST_HQ + (side ? 0 : 1)) : -1;
+    printf("F %d t%u/%X hp %u at %d,%d dir %u to %u spd %u blk %u bump %u:%u:%lu "
+           "st %u hold %u att %02X path %d route %d,%d flags %02X fuel %u "
+           "hqcost %d\n",
+           frame, u->type, u->order, u->hp, u->x, u->y, u->dir, u->turn_to,
+           u->speed, u->blocked, u->bumped.kind, u->bumped.side,
+           (unsigned long)u->bumped.slot, ai->state, ai->hold,
+           ai->attack_state, ai->path_going, ai->route_x, ai->route_y,
+           u->flags, u->fuel, hq_cost);
+}
+
 static void on_frame(HzGame *g, void *user)
 {
     Arena *a = user;
     a->frames++;
+    follow_unit(g, a->frames);
+    {
+        /* (session 83) HZ_ARENA_ROUND_FROM=F: PATHS' way round standing
+         * units (paths_round) off before frame F and on from it, to
+         * compare (a recording plays as recorded to there, one made
+         * before it too) */
+        static long from = -2;
+        if (from == -2) {
+            const char *s = getenv("HZ_ARENA_ROUND_FROM");
+            from = (s != NULL) ? atol(s) : -1;
+        }
+        if (from >= 0) {
+            paths_round_on = a->frames >= from;
+            g->paths_round_off = false;
+        }
+    }
     if (a->check_crowd && !crowd_check(g, a->toggle == 0)) {
         fprintf(stderr, "hz_arena: the grid's lists are wrong at frame "
                         "%d\n", a->frames);
@@ -1094,7 +1178,11 @@ static void arena_check_ahead(HzGame *g, Arena *a)
         }
         a->checked++;
         bool same = true;
-        for (int i = 0; i < STATE_HASH_PARTS; i++) {
+        /* (session 83) the game's parts (globals to the grid): since the
+         * draw layer (docs/hackable.md, step 1) the copy draws on a layer
+         * of its own, never the game's, and nothing reads it back, so
+         * the display's parts (6 on) are its own */
+        for (int i = 0; i < 6; i++) {
             if (part[i] != a->expect[p][at][i]) {
                 a->part_off[i]++;
                 same = false;
@@ -1553,6 +1641,7 @@ int main(int argc, char **argv)
          * thinks with it) and the frames over 16 ms, an S line */
         bool timed = getenv("HZ_ARENA_SLOW") != NULL;
         double slowest = 0;
+        int slowest_at = 0;
         int over = 0;
         /* (session 68) each side's outposts, summed once a second */
         long post_secs[2] = { 0, 0 };
@@ -1583,13 +1672,14 @@ int main(int argc, char **argv)
                             + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
                 if (ms > slowest) {
                     slowest = ms;
+                    slowest_at = a->frames;
                 }
                 over += ms > 16.0;
             }
         }
         if (timed) {
-            printf("S %.1f ms slowest, %d frames over 16 ms\n", slowest,
-                   over);
+            printf("S %.1f ms slowest (frame %d), %d frames over 16 ms\n",
+                   slowest, slowest_at, over);
         }
         int winner = (exit == HZ_LOOP_GAME_OVER) ? g->winner + 1 : 0;
         printf("R %d %d %s %s %llu %d %d %u %u %d %d %d %d %u %u %d %d %u "
