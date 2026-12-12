@@ -641,3 +641,22 @@ bool ex_write_json(HzEx *x, const char *rel, ExJson *v)
     exb_free(&b);
     return ok;
 }
+
+/* (Session 87) A full-colour picture (write_art's): w x h RGBA, 8 bits a
+ * channel, as Pillow saves an RGBA image (the same picture, another
+ * deflate). */
+bool ex_write_rgba(HzEx *x, const char *rel, int w, int h, const u8 *rgba)
+{
+    if (x->failed) {
+        return false;
+    }
+    char path[EX_PATH];
+    if (!full_path(x, rel, path)) {
+        return false;
+    }
+    if (!png_write(path, w, h, 8, 6, rgba, (size_t)w * 4, NULL, 0, NULL)) {
+        return ex_fail(x, "%s: can't be written", path);
+    }
+    x->files++;
+    return true;
+}

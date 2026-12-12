@@ -329,6 +329,47 @@ heading after a name (in the ROM, a byte 1 or 2 between the lines). Then
 the maker's name, last of all: `overseas` on an overseas machine, `japan`
 on a Japanese one (`StaffCopyrightOverseas`, `StaffCopyrightJapan`).
 
+## art/
+
+(Session 87) The art as pictures (`docs/hackable.md`, step 3): one
+folder a thing, `art/<kind>/<thing>/`, holding `<thing>.png`, the picture
+in full colour as the screen shows it (RGBA, 8 bits a channel; alpha 0
+where nothing is drawn and what is behind shows through), and
+`<thing>.json`, its description: `size` (pixels, which the game checks),
+`slots` (its glow mask, when an effect recolours some of its pixels) and
+`source` (what it was made from; nothing reads it). The glow mask,
+`<thing>_slots.png`, is an indexed PNG the picture's size: at each pixel
+the colour of the picture's palette line (1-15) a colour cycle writes
+there, 0 where none does; its grey ramp is only so it can be looked at.
+
+The game binds each picture over the cells it was made from and takes
+those pixels' colours from it; the tiles in `title/` and `ending/` are
+still loaded beside it, and drawn wherever the picture is not bound. So
+for now a picture edited here shows where the screen draws it, and the
+tiles still decide where something is drawn (an edit that draws where the
+tiles have nothing, or rubs out where they have something, is flagged by
+the colour check, `HZ_COLOUR_CHECK=1`). A picture is made with one
+palette line (the one its tiles' PNG carries): its pixels show their own
+colours while that line holds that palette, through the fades, and the
+line's colours otherwise (cleared to black, or another screen's), as the
+tiles would. The colour cycles work on the colours its glow mask names. The pictures are not in the
+network game's id: they change nothing a network game compares.
+
+`art/screens/`: the menus' pictures, each from its tiles and its palette
+line as loaded:
+
+| Thing | From | Where |
+|---|---|---|
+| `title_photo` | `title/tank_photo.png` | the title's photo, layer B (0, 0) |
+| `title_logo` | `title/title_logo.png` | the title's logo, window (6, 4); pushed down as it slides in |
+| `sega_logo` | `title/sega_logo.png`'s 12 x 4 | the SEGA logo, window (14, 12); its mask colours 2-12 (`SegaLogoCycle`) |
+| `copyright` | `title/copyright.png`'s overseas rows | window (8, 22): 16 cells over 24; its mask colours 6-14 (`CopyrightCycle`) |
+| `copyright_japan` | the same, a Japanese machine's | the same place, on a Japanese machine |
+| `winner_photo` | `title/tank_photo2.png` | WINNER's photo, window (0, 0) |
+| `still_life`, `grave` | `ending/` | the story's picture, window (0, 0) |
+| `forest` | `ending/forest.png` | behind the staff roll and ENDE, window (0, 0) |
+| `ende` | `ending/ende.png` | ENDE, layer B (12, 12) |
+
 ## screens/
 
 `hud_frame.txt`: `HUDFrameTiles`, the HUD strip: window rows 0-3, 40

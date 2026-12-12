@@ -113,6 +113,8 @@ typedef struct {
     RumbleVoice test[PLATFORM_PADS];    /* the GAMEPAD page's buzz */
     u8        idx[SCREEN_W * SCREEN_H];
     u8        composed[SCREEN_W * SCREEN_H];   /* the frame + the menu */
+    VideoPictureFrame pics;     /* (session 87) what the pictures gave idx,
+                                   and so the composed frame made from it */
     Rgb8      colour[SCREEN_W * SCREEN_H];     /* (session 86) the colour
                                                   plane handed over */
 
@@ -156,7 +158,7 @@ typedef struct {
 static void hand_over(Host *h, const HzGame *g, const u8 *idx,
                       const u16 *overlay, bool aside)
 {
-    video_frame_colour(g->video, idx, overlay, h->colour);
+    video_frame_colour(g->video, idx, &h->pics, overlay, h->colour);
     PlatformFrame f = { h->colour, idx, g->video->colours, overlay };
     if (aside) {
         platform_show(h->platform, &f);
@@ -992,9 +994,10 @@ static void colour_said(void)
     video_colour_report(&g_colour, "hz");
 }
 
-static void colour_frame(const Video *v, const u8 *idx)
+static void colour_frame(const Video *v, const u8 *idx,
+                         const VideoPictureFrame *pics)
 {
-    if (!video_colour_check(v, idx, &g_colour)) {
+    if (!video_colour_check(v, idx, pics, &g_colour)) {
         video_colour_report(&g_colour, "hz");
         exit(1);
     }
@@ -1014,8 +1017,8 @@ static void on_frame(HzGame *g, void *user)
     if (g->quit) {
         return;
     }
-    video_compose(g->video, h->idx);
-    colour_frame(g->video, h->idx);
+    video_compose_pictures(g->video, h->idx, &h->pics);
+    colour_frame(g->video, h->idx, &h->pics);
     if (h->net_game) {
         net_frame(h, g);        /* (session 56) */
         return;

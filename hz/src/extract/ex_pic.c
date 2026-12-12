@@ -276,3 +276,74 @@ bool ex_write_sprite_sheet(HzEx *x, const char *folder, const char *name,
     snprintf(rel, sizeof rel, "%s/%s.json", folder, name);
     return ex_write_json(x, rel, sheet);
 }
+
+/* ---- (session 87) the art as pictures (docs/hackable.md, step 3) ---- */
+
+bool ex_write_art(HzEx *x, const char *thing, const u8 *tiles, u32 len,
+                  const int *cells, int first, int across, int rows,
+                  const u16 *pal, int slot_lo, int slot_hi,
+                  const char *source)
+{
+    ExCanvas c;
+    if (!exc_new(x, &c, across * 8, rows * 8)) {
+        return false;
+    }
+    bool ok = true;
+    for (int n = 0; n < across * rows && ok; n++) {
+        int t = (cells != NULL) ? cells[n] : first + n;
+        if (t >= 0) {
+            ok = exc_tile(x, &c, tiles, len, (u32)t, (n % across) * 8,
+                          (n / across) * 8, false, false);
+        }
+    }
+    size_t count = (size_t)c.w * (size_t)c.h;
+    u8 *rgba = ok ? malloc(count * 4) : NULL;
+    if (ok && rgba == NULL) {
+        ok = ex_fail(x, "out of memory");
+    }
+    char rel[160];
+    if (ok) {
+        u8 rgb[16 * 3];
+        ex_rgb_list(pal, 16, rgb);
+        for (size_t i = 0; i < count; i++) {
+            u8 v = c.px[i];
+            u8 *o = rgba + i * 4;
+            if (v == 0) {
+                memset(o, 0, 4);
+            } else {
+                memcpy(o, rgb + (v & 15) * 3, 3);
+                o[3] = 255;
+            }
+        }
+        snprintf(rel, sizeof rel, "art/screens/%s/%s.png", thing, thing);
+        ok = ex_write_rgba(x, rel, c.w, c.h, rgba);
+    }
+    free(rgba);
+    if (ok && slot_lo > 0) {
+        u8 grey[16 * 3];
+        for (int i = 0; i < 16; i++) {
+            grey[i * 3] = grey[i * 3 + 1] = grey[i * 3 + 2] = (u8)(i * 17);
+        }
+        for (size_t i = 0; i < count; i++) {
+            if (c.px[i] < slot_lo || c.px[i] > slot_hi) {
+                c.px[i] = 0;
+            }
+        }
+        snprintf(rel, sizeof rel, "art/screens/%s/%s_slots.png", thing,
+                 thing);
+        ok = ex_write_png(x, rel, c.w, c.h, c.px, grey, 16, false);
+    }
+    if (ok) {
+        ExJson *size = exj_push(exj_push(exj_array(), exj_int(c.w)),
+                                exj_int(c.h));
+        ExJson *desc = exj_set(exj_object(), "size", size);
+        if (slot_lo > 0) {
+            desc = exj_set(desc, "slots", exj_strf("%s_slots.png", thing));
+        }
+        desc = exj_set(desc, "source", exj_str(source));
+        snprintf(rel, sizeof rel, "art/screens/%s/%s.json", thing, thing);
+        ok = ex_write_json(x, rel, desc);
+    }
+    exc_free(&c);
+    return ok;
+}

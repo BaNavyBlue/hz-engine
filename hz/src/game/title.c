@@ -49,6 +49,8 @@ static void sega_logo(HzGame *g)
     front_palette_load(g, 0, g->assets->menu.sega_palette, 16);
     front_upload_lines(g, 0x1);
     front_picture(g, LAYER_W, 14, 12, 0x8480, 12, 4);
+    front_bind(g, &g->assets->menu.art_sega_logo, LAYER_W, 14, 12, 0x8480,
+               12, 4, 0);
     front_display_on(g);
     /* CHANGED: here the 68k busy-waits about 1.25 frames ($3E81 passes of
      * dbf) with the logo up, before the cycle's first frame; the port
@@ -60,15 +62,11 @@ static void sega_logo(HzGame *g)
 
 /* Title_LoadLogo ($5315E): the logo's palette, the entry's last tile,
  * into line 0 and the target. (The 68k unpacks the logo into RAM here;
- * the port has it in the assets.) */
+ * the port has it in the assets, and (session 87) its palette apart, as
+ * the logo's picture's.) */
 static void load_logo(HzGame *g)
 {
-    const u8 *pal = g->assets->menu.title_logo + 319 * 32;
-    u16 colours[16];
-    for (int i = 0; i < 16; i++) {
-        colours[i] = (u16)((pal[i * 2] << 8) | pal[i * 2 + 1]);
-    }
-    front_palette_load(g, 0, colours, 16);
+    front_palette_load(g, 0, g->assets->menu.title_logo_palette, 16);
     front_upload_lines(g, 0x1);
     front_set_target(g);
 }
@@ -91,6 +89,8 @@ static void draw_logo(HzGame *g)
 static void show_tank_photo(HzGame *g)
 {
     front_picture(g, LAYER_B, 0, 0, 0x2000, 40, 28);
+    front_bind(g, &g->assets->menu.art_title_photo, LAYER_B, 0, 0, 0x2000,
+               40, 28, 0);
 }
 
 static void photo_grey(HzGame *g, u16 grey)
@@ -126,6 +126,9 @@ static void slide_logo(HzGame *g, int down)
         memcpy(work + t * 32 + down, logo + t * 32, 32);
     }
     front_tiles(g, 0x580, work, HZ_LOGO_TILES * 32);
+    /* (Session 87) The logo's picture, pushed down as its tiles are. */
+    front_bind(g, &g->assets->menu.art_title_logo, LAYER_W, 6, 4, 0x8580,
+               29, 11, down / 4);
 }
 
 /* Title_CycleCopyright ($5335A): every 4th call, line 3's colours 6-14
@@ -168,9 +171,19 @@ static bool music_on(HzGame *g)
 static void wait_start(HzGame *g)
 {
     HzFront *f = &g->front;
-    u16 text = (g->hw_version & 0x80) ? 0xE4B0 : 0xE4D8;
+    bool overseas = (g->hw_version & 0x80) != 0;
+    u16 text = overseas ? 0xE4B0 : 0xE4D8;
     front_picture(g, LAYER_W, 8, 22, text, 16, 1);
     front_picture(g, LAYER_W, 8, 23, (u16)(text + 16), 24, 1);
+    /* (Session 87) The line's picture over both rows: 16 cells over 24. */
+    static u16 cells[2][48];
+    u16 *w = cells[overseas ? 0 : 1];
+    for (int c = 0; c < 24; c++) {
+        w[c] = (c < 16) ? (u16)(text + c) : VIDEO_PICTURE_NONE;
+        w[24 + c] = (u16)(text + 16 + c);
+    }
+    front_bind_cells(g, &g->assets->menu.art_copyright[overseas ? 0 : 1],
+                     LAYER_W, 8, 22, w, 24, 2);
     f->cycle_pos = 0x1C;
     f->cycle_timer = 0;
     front_target_load(g, 48, g->assets->menu.copyright_palette, 16);

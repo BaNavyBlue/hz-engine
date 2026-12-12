@@ -766,6 +766,50 @@ def write_picture(path, tiles, across, rows, pal_words):
     img.save(path)
 
 
+# -- (session 87) the art as pictures (docs/hackable.md, step 3) -----------
+
+def art_canvas(tiles, cells, across, rows):
+    """An indexed picture of `rows` rows of `across` cells: cell n draws
+    tile cells[n] of `tiles` (None: nothing), as the screen lays them."""
+    img = Image.new('P', (across * 8, rows * 8), 0)
+    for n, t in enumerate(cells):
+        if t is not None:
+            put_tile(img, tiles, t, (n % across) * 8, (n // across) * 8)
+    return img
+
+
+def write_art(root, thing, img, pal_words, source, slots=()):
+    """art/screens/THING/: THING.png, the indexed picture `img` in full
+    colour (its palette `pal_words` through the DAC, colour 0 clear);
+    THING_slots.png, its glow mask, where any colour of `slots` (the
+    colours an effect writes) is drawn: that colour, 0 elsewhere, a grey
+    ramp to look at; THING.json, its size, the mask and its source."""
+    folder = os.path.join(root, 'art', 'screens', thing)
+    os.makedirs(folder, exist_ok=True)
+    rgb = rgb_list(pal_words)
+    w, h = img.size
+    px = img.tobytes()
+    out = bytearray()
+    for i in px:
+        out += (bytes(rgb[i * 3:i * 3 + 3]) + bytes([255])) if i \
+            else bytes(4)
+    Image.frombytes('RGBA', (w, h), bytes(out)).save(
+        os.path.join(folder, thing + '.png'))
+    desc = {'size': [w, h]}
+    if slots:
+        mask = Image.new('P', (w, h), 0)
+        mask.putpalette([v for i in range(16) for v in (i * 17,) * 3])
+        mask.frombytes(bytes(i if i in slots else 0 for i in px))
+        mask.save(os.path.join(folder, thing + '_slots.png'))
+        desc['slots'] = thing + '_slots.png'
+    desc['source'] = source
+    write_json(os.path.join(folder, thing + '.json'), desc)
+
+
+def in_order(first, n):
+    return list(range(first, first + n))
+
+
 def menu_text(b):
     """Text in the menu font: '@' (the font's blank) as a space."""
     s = ''
@@ -836,6 +880,41 @@ def extract_title(rom, root):
     write_picture(os.path.join(folder, 'tank_photo2.png'),
                   rom.rle('RLE_TankPhotos', 1), 40, 28,
                   palette_words(rom.block('WinnerPhotoPalette', 0x20), 1))
+
+    # (Session 87) The pictures, each as the screen shows its cells.
+    write_art(root, 'title_photo',
+              art_canvas(rom.rle('RLE_TankPhotos', 0), in_order(0, 1120),
+                         40, 28), photo_pal,
+              'RLE_TankPhotos 0 in TankPhotoPalette: Title_ShowTankPhoto, '
+              'layer B (0, 0), 40 x 28 cells from tile 0, palette line 1')
+    write_art(root, 'title_logo', art_canvas(logo, in_order(0, 319), 29, 11),
+              [w16(logo, 319 * 32 + i * 2) for i in range(16)],
+              "RLE_MenuGfx 2 in its last tile's colours: Title_DrawLogo, "
+              'the window (6, 4), 29 x 11 cells from tile $580, palette '
+              'line 0')
+    write_art(root, 'sega_logo', art_canvas(gfx, in_order(0, 48), 12, 4),
+              title_pal[:16],
+              'RLE_MenuGfx 1 in SegaLogoPalette: Title_SegaLogo, the window '
+              '(14, 12), 12 x 4 cells from tile $480, palette line 0; '
+              'Title_CycleSegaColours writes colours 2-12',
+              slots=range(2, 13))
+    for thing, first, who in [('copyright', 0x4B0, 'an overseas'),
+                              ('copyright_japan', 0x4D8, 'a Japanese')]:
+        t = first - 0x480
+        write_art(root, thing,
+                  art_canvas(gfx, in_order(t, 16) + [None] * 8
+                             + in_order(t + 16, 24), 24, 2),
+                  title_pal[16:],
+                  'RLE_MenuGfx 1 in CopyrightPalette: Title_WaitStart on %s '
+                  'machine, the window (8, 22), 16 cells from tile $%X over '
+                  '24, palette line 3; Title_CycleCopyright writes colours '
+                  '6-14' % (who, first), slots=range(6, 15))
+    write_art(root, 'winner_photo',
+              art_canvas(rom.rle('RLE_TankPhotos', 1), in_order(0, 1120),
+                         40, 28),
+              palette_words(rom.block('WinnerPhotoPalette', 0x20), 1),
+              'RLE_TankPhotos 1 in WinnerPhotoPalette: Winner_Show, the '
+              'window (0, 0), 40 x 28 cells from tile $100, palette line 3')
 
     pals = os.path.join(root, 'palettes')
     os.makedirs(pals, exist_ok=True)
@@ -910,6 +989,28 @@ def extract_ending(rom, root):
     write_picture(os.path.join(folder, 'forest.png'),
                   rom.lzw(rom.at('pack_forest'), 0), 40, 28,
                   palette_words(rom.block('ForestPalette', 0x20), 1))
+
+    # (Session 87) The pictures, each as the screen shows its cells.
+    write_art(root, 'ende',
+              art_canvas(rom.rle('RLE_MenuGfx', 4), in_order(0, 64), 16, 4),
+              text_pal,
+              "RLE_MenuGfx 4 in EndingTextPalette: the staff roll's end, "
+              'layer B (12, 12), 16 x 4 cells from tile $80, palette line 2')
+    for n, name, pal in [(0, 'still_life', 'EndingPaletteStillLife'),
+                         (1, 'grave', 'EndingPaletteGrave')]:
+        write_art(root, name,
+                  art_canvas(rom.rle('RLE_EndingPictures', n),
+                             in_order(0, 1120), 40, 28),
+                  palette_words(rom.block(pal, 0x20), 1),
+                  'RLE_EndingPictures %d in %s: Ending_ShowPicture, the '
+                  'window (0, 0), 40 x 28 cells from tile $100, palette line '
+                  '3' % (n, pal))
+    write_art(root, 'forest',
+              art_canvas(rom.lzw(rom.at('pack_forest'), 0),
+                         in_order(0, 1120), 40, 28),
+              palette_words(rom.block('ForestPalette', 0x20), 1),
+              'pack_forest (LZW) in ForestPalette: Ending_ShowForest, the '
+              'window (0, 0), 40 x 28 cells from tile $100, palette line 3')
 
     for name, label, who in [
             ('story_p1.txt', 'EndingText1', 'unless the human played P2 '

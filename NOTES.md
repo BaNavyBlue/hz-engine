@@ -320,6 +320,43 @@ compares changed: `NET_GAME_CODE` stays 16 and no release is cut.
   none with the game's data.
 * **Identity:** as before; none of the owner's words in the changed files.
 
+### The third sync of 2026-12-12 (not tagged)
+
+From the private tree's commit "Step 3's piece 3, first part: the menus'
+ten screen pictures are files of their own ...". The title's photo and
+logo, the SEGA logo, the copyright line (overseas and Japanese, each with
+its glow mask), WINNER's photo, the still life, the grave, the forest and
+ENDE are now files of their own, `hz/assets/art/screens/<thing>/`
+(`hz/assets/README.md`, "art/"): full-colour PNGs the game binds over the
+cells they were made from and takes those pixels' colours from
+(`Picture`, `VideoPicture`, `hz/src/core/video.h`). `hz_assets` writes
+them from the image with the rest. Every headless frame was proved byte
+for byte the same as before, and they are read outside the network id:
+`NET_GAME_CODE` stays 16 and no release is cut.
+
+* **The sync:** 286 files, the author's name put as "the owner" 223
+  times, and nothing left for its checks to refuse; 22 files changed.
+* **The files:** `hz_assets IMAGE` made 167, the 23 pictures new; 172 of
+  172 the same as the private commit's (PNGs by picture), and
+  `tools/assets.sha256` written again from them (172; the old list's 148
+  others the same, and `README.md`, the port's own, with its new
+  section). The network id is `DFAE7776C330B955`, the private commit's
+  and v0.1.4's. The headless game's frame 20,000 (the title) is the
+  private build's, byte for byte.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` build
+  with no warnings (MSYS2 UCRT64, Q v1.5.4).
+* **The leak check:** the 22 changed files, the sync's mark and the list:
+  only `hz/assets/README.md` lit, as the private tree's own README (kept,
+  as before).
+* **Identity:** as before; none of the owner's words in the changed files.
+* **For the next release:** this is the first sync that adds files the
+  game needs. A player who puts the new exe over an old folder keeps the
+  old files, which lack the pictures: the game then says it can't load
+  its files and to delete `data/units.json` and start again, which makes
+  them anew. A fresh folder (the release's zip unpacked) makes them all.
+  Say so in the release's notes; a mark that names the files' version
+  would make them again by itself.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)

@@ -436,7 +436,7 @@ static void hash_picture(const PngImage *img)
     hz_file_hash_data(img->px, (size_t)img->width * (size_t)img->height);
 }
 
-static bool load_indexed(PngImage *img, const char *path)
+static bool load_indexed(PngImage *img, const char *path, bool hashed)
 {
     memset(img, 0, sizeof *img);
 
@@ -541,23 +541,239 @@ static bool load_indexed(PngImage *img, const char *path)
         png_free(img);
         return false;
     }
-    hash_picture(img);
+    if (hashed) {
+        hash_picture(img);
+    }
     return true;
 }
 
-bool png_load_indexed(PngImage *img, const char *path)
+static bool load_indexed_mod(PngImage *img, const char *path, bool hashed)
 {
     char mod[1024];
     path = hz_mods_resolve(path, mod, sizeof mod);   /* named in errors */
-    if (!load_indexed(img, path)) {
+    if (!load_indexed(img, path, hashed)) {
         hz_mods_refused(path);
         return false;
     }
     return true;
 }
 
+bool png_load_indexed(PngImage *img, const char *path)
+{
+    return load_indexed_mod(img, path, true);
+}
+
+bool png_load_indexed_unhashed(PngImage *img, const char *path)
+{
+    return load_indexed_mod(img, path, false);
+}
+
 void png_free(PngImage *img)
 {
     free(img->px);
+    memset(img, 0, sizeof *img);
+}
+
+/* (Session 87, PS2's build 142) Undo the row filters with `bpp` bytes a
+ * pixel (at least one) and `stride` bytes a row; `out` gets the rows,
+ * stride bytes each. */
+static bool unfilter_rows(const u8 *raw, size_t raw_len, size_t stride,
+                          int height, int bpp, u8 *out)
+{
+    if (raw_len < (stride + 1) * (size_t)height) {
+        return false;
+    }
+    for (int y = 0; y < height; y++) {
+        const u8 *src  = raw + (size_t)y * (stride + 1);
+        int       filt = *src++;
+        u8       *line = out + (size_t)y * stride;
+        const u8 *prev = (y > 0) ? out + (size_t)(y - 1) * stride : NULL;
+        for (size_t i = 0; i < stride; i++) {
+            int a = (i >= (size_t)bpp) ? line[i - bpp] : 0;
+            int b = (prev != NULL) ? prev[i] : 0;
+            int c = (prev != NULL && i >= (size_t)bpp) ? prev[i - bpp] : 0;
+            int v = src[i];
+            switch (filt) {
+                case 0: {
+                    break;
+                }
+                case 1: {
+                    v += a;
+                    break;
+                }
+                case 2: {
+                    v += b;
+                    break;
+                }
+                case 3: {
+                    v += (a + b) >> 1;
+                    break;
+                }
+                case 4: {
+                    v += paeth(a, b, c);
+                    break;
+                }
+                default: {
+                    return false;
+                }
+            }
+            line[i] = (u8)v;
+        }
+    }
+    return true;
+}
+
+/* (Session 87) PS2's png_read_rgba (build 142), the file read as the
+ * indexed reader reads it. */
+static bool load_rgba(PngRgba *img, const char *path)
+{
+    memset(img, 0, sizeof *img);
+
+    size_t size = 0;
+    u8 *file = hz_file_read_unhashed(path, &size);
+    if (file == NULL || size < 8) {
+        fprintf(stderr, "png: cannot read %s\n", path);
+        free(file);
+        return false;
+    }
+    static const u8 SIG[8] = { 137, 'P', 'N', 'G', '\r', '\n', 26, '\n' };
+    if (memcmp(file, SIG, 8) != 0) {
+        fprintf(stderr, "png: %s is not a PNG\n", path);
+        free(file);
+        return false;
+    }
+
+    int    depth = 0, ctype = -1, interlace = 0;
+    u8     pal[PNG_MAX_PALETTE][4];
+    u8    *idat = NULL;
+    size_t idat_len = 0;
+    size_t pos = 8;
+    bool   ok = true;
+
+    for (int i = 0; i < PNG_MAX_PALETTE; i++) {
+        pal[i][0] = pal[i][1] = pal[i][2] = 0;
+        pal[i][3] = 255;
+    }
+    while (pos + 8 <= size) {
+        u32 len = be32(file + pos);
+        const char *type = (const char *)file + pos + 4;
+        const u8 *data = file + pos + 8;
+        if (pos + 12 + len > size) {
+            ok = false;
+            break;
+        }
+        if (memcmp(type, "IHDR", 4) == 0 && len >= 13) {
+            img->width  = (int)be32(data);
+            img->height = (int)be32(data + 4);
+            depth       = data[8];
+            ctype       = data[9];
+            interlace   = data[12];
+        } else if (memcmp(type, "PLTE", 4) == 0) {
+            int n = (int)(len / 3);
+            if (n > PNG_MAX_PALETTE) {
+                n = PNG_MAX_PALETTE;
+            }
+            for (int i = 0; i < n; i++) {
+                pal[i][0] = data[i * 3 + 0];
+                pal[i][1] = data[i * 3 + 1];
+                pal[i][2] = data[i * 3 + 2];
+            }
+        } else if (memcmp(type, "tRNS", 4) == 0) {
+            for (u32 i = 0; i < len && i < PNG_MAX_PALETTE; i++) {
+                pal[i][3] = data[i];
+            }
+        } else if (memcmp(type, "IDAT", 4) == 0) {
+            u8 *grown = realloc(idat, idat_len + len);
+            if (grown == NULL) {
+                ok = false;
+                break;
+            }
+            idat = grown;
+            memcpy(idat + idat_len, data, len);
+            idat_len += len;
+        } else if (memcmp(type, "IEND", 4) == 0) {
+            break;
+        }
+        pos += 12 + len;
+    }
+
+    bool known = (ctype == 6 && depth == 8) || (ctype == 2 && depth == 8)
+              || (ctype == 3 && (depth == 1 || depth == 2 || depth == 4
+                                 || depth == 8));
+    if (ok && (!known || interlace != 0 || img->width <= 0
+               || img->height <= 0 || idat == NULL)) {
+        fprintf(stderr, "png: %s is not a picture this reads (colour type "
+                        "%d, depth %d%s)\n", path, ctype, depth,
+                interlace ? ", interlaced" : "");
+        ok = false;
+    }
+
+    size_t raw_len = 0;
+    u8 *raw = ok ? zlib_inflate(idat, idat_len, &raw_len) : NULL;
+    if (ok && raw == NULL) {
+        fprintf(stderr, "png: %s failed to decompress\n", path);
+        ok = false;
+    }
+
+    int    channels = (ctype == 6) ? 4 : ((ctype == 2) ? 3 : 1);
+    size_t stride   = ((size_t)img->width * (size_t)channels
+                       * (size_t)depth + 7) / 8;
+    u8    *rows     = ok ? malloc(stride * (size_t)img->height) : NULL;
+    if (ok) {
+        int bpp = (ctype == 3) ? 1 : channels;
+        ok = rows != NULL
+          && unfilter_rows(raw, raw_len, stride, img->height, bpp, rows);
+        if (!ok) {
+            fprintf(stderr, "png: %s failed to unfilter\n", path);
+        }
+    }
+    if (ok) {
+        img->rgba = malloc((size_t)img->width * (size_t)img->height * 4);
+        ok = img->rgba != NULL;
+    }
+    for (int y = 0; ok && y < img->height; y++) {
+        const u8 *line = rows + (size_t)y * stride;
+        for (int x = 0; x < img->width; x++) {
+            u8 *o = img->rgba + ((size_t)y * (size_t)img->width + x) * 4;
+            if (ctype == 6) {
+                memcpy(o, line + x * 4, 4);
+            } else if (ctype == 2) {
+                memcpy(o, line + x * 3, 3);
+                o[3] = 255;
+            } else {
+                int per  = 8 / depth;
+                int byte = line[x / per];
+                int sh   = 8 - depth * (x % per + 1);
+                int i    = (byte >> sh) & ((1 << depth) - 1);
+                memcpy(o, pal[i], 4);
+            }
+        }
+    }
+
+    free(rows);
+    free(raw);
+    free(idat);
+    free(file);
+    if (!ok) {
+        png_rgba_free(img);
+        return false;
+    }
+    return true;
+}
+
+bool png_load_rgba(PngRgba *img, const char *path)
+{
+    char mod[1024];
+    path = hz_mods_resolve(path, mod, sizeof mod);   /* named in errors */
+    if (!load_rgba(img, path)) {
+        hz_mods_refused(path);
+        return false;
+    }
+    return true;
+}
+
+void png_rgba_free(PngRgba *img)
+{
+    free(img->rgba);
     memset(img, 0, sizeof *img);
 }

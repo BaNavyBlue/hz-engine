@@ -110,10 +110,12 @@ static HzRun scroll_row_step(HzGame *g)
     }
 }
 
-/* A picture from PICTURE_TILE on the window: 28 rows of 40 cells. */
-static void draw_picture(HzGame *g)
+/* A picture from PICTURE_TILE on the window: 28 rows of 40 cells;
+ * (session 87) `art` bound over them. */
+static void draw_picture(HzGame *g, const Picture *art)
 {
     front_picture(g, LAYER_W, 0, 0, PICTURE_CELL, 40, 28);
+    front_bind(g, art, LAYER_W, 0, 0, PICTURE_CELL, 40, 28, 0);
 }
 
 /* Ending_ShowPicture ($537E4): the still life, or the grave when the
@@ -129,7 +131,7 @@ static void show_picture(HzGame *g)
     front_tiles(g, PICTURE_TILE, e->pictures[n], sizeof e->pictures[n]);
     front_target_load(g, 48, e->picture_palettes[n], 16);
     front_palette_load(g, 48, NULL, 16);
-    draw_picture(g);
+    draw_picture(g, &e->art_pictures[n]);
 }
 
 /* Ending_SetTextPalette ($53668): line 0 the text's (EndingTextPalette:
@@ -152,7 +154,7 @@ static void set_text_palette(HzGame *g)
 static void show_forest(HzGame *g)
 {
     const HzEndingAssets *e = &g->assets->ending;
-    draw_picture(g);
+    draw_picture(g, &e->art_forest);
     static const u16 YELLOW = 0x00EE;
     static const u16 RED = 0x000E;
     front_palette_load(g, 0, NULL, 64);
@@ -166,6 +168,8 @@ static void show_forest(HzGame *g)
 static void draw_ende(HzGame *g)
 {
     front_picture(g, LAYER_B, ENDE_X, ENDE_Y, ENDE_CELL, 16, 4);
+    front_bind(g, &g->assets->ending.art_ende, LAYER_B, ENDE_X, ENDE_Y,
+               ENDE_CELL, 16, 4, 0);
 }
 
 /* Ending_Run ($536AC). The story: the story font in, text in palette 0;

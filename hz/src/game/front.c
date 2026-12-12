@@ -5,6 +5,8 @@
 #include "front.h"
 #include "tables.h"
 
+#include <string.h>
+
 /* -- the screen ----------------------------------------------------------- */
 
 void front_tiles(HzGame *g, u16 first, const u8 *src, u32 bytes)
@@ -26,6 +28,35 @@ void front_picture(HzGame *g, LayerId layer, int col, int row, u16 first,
             front_put(g, layer, col + c, row + r, first++);
         }
     }
+}
+
+static void bind(HzGame *g, const Picture *p, LayerId layer, int col, int row,
+                 u16 word, const u16 *words, int across, int rows, int shift)
+{
+    VideoPicture b;
+    memset(&b, 0, sizeof b);
+    b.picture = p;
+    b.layer = layer;
+    b.col = (s16)col;
+    b.row = (s16)row;
+    b.across = (u8)across;
+    b.rows = (u8)rows;
+    b.word = word;
+    b.words = words;
+    b.shift = (u8)shift;
+    video_picture_bind(g->video, &b);
+}
+
+void front_bind(HzGame *g, const Picture *p, LayerId layer, int col, int row,
+                u16 first, int across, int rows, int shift)
+{
+    bind(g, p, layer, col, row, first, NULL, across, rows, shift);
+}
+
+void front_bind_cells(HzGame *g, const Picture *p, LayerId layer, int col,
+                      int row, const u16 *words, int across, int rows)
+{
+    bind(g, p, layer, col, row, 0, words, across, rows, 0);
 }
 
 void front_fill(HzGame *g, LayerId layer, int row, int rows, u16 word)
@@ -286,7 +317,9 @@ void front_palette_load(HzGame *g, int first, const u16 *colours, int n)
     for (int i = 0; i < n; i++) {
         u16 c = (colours != NULL) ? colours[i] : 0;
         f->palette[(first + i) & 63] = c;
-        f->shade[(first + i) & 63] = shade_load(c);
+        f->shade[(first + i) & 63] = (colours != NULL)
+                                         ? shade_art(&colours[i])
+                                         : shade_load(0);
     }
 }
 
@@ -296,7 +329,9 @@ void front_target_load(HzGame *g, int first, const u16 *colours, int n)
     for (int i = 0; i < n; i++) {
         u16 c = (colours != NULL) ? colours[i] : 0;
         f->target[(first + i) & 63] = c;
-        f->target_shade[(first + i) & 63] = shade_load(c);
+        f->target_shade[(first + i) & 63] = (colours != NULL)
+                                                ? shade_art(&colours[i])
+                                                : shade_load(0);
     }
 }
 
@@ -338,7 +373,7 @@ static bool same_rgb(Rgb8 a, Rgb8 b)
 
 static bool stepped_from(const Shade *s, const Shade *t)
 {
-    if (s->count != t->count + 1 || s->glow != t->glow
+    if (s->count != t->count + 1 || s->glow != t->glow || s->art != t->art
         || !same_rgb(s->own, t->own)
         || s->step[t->count].kind != SHADE_TOWARD) {
         return false;

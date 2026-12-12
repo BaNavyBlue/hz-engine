@@ -3,6 +3,7 @@
 
 #include "../core/hz_types.h"
 #include "../core/audio.h"
+#include "../core/video.h"
 
 /* Everything the port takes from the game's data, loaded from assets/ at
  * start-up (hz_assets_load) and decoded into the forms the ported code
@@ -170,6 +171,7 @@ typedef struct {
     u16 tank_photo_palette[16];          /* TankPhotoPalette */
     u8  title_logo[HZ_LOGO_TILES * 32];  /* tile 319 = its CRAM line, as
                                             Title_LoadLogo takes it */
+    u16 title_logo_palette[16];          /* (session 87) the same line */
     u8  title_gfx[HZ_TITLE_GFX_TILES * 32];  /* the SEGA logo and the
                                             copyright line */
     u8  menu_font[HZ_MENU_FONT_TILES * 32];
@@ -188,6 +190,15 @@ typedef struct {
     u8  tank_photo2[HZ_PHOTO_TILES * 32];        /* RLE_TankPhotos 1 */
     u16 winner_photo_palette[16];        /* WinnerPhotoPalette: line 3 */
     u16 winner_palette[48];              /* WinnerPalette: lines 0-2 */
+    /* (Session 87) The screens' pictures (assets/art/screens/: docs/
+     * hackable.md, step 3, piece 3), each bound over the cells the tiles
+     * above it are drawn in: */
+    Picture art_title_photo;             /* tank_photo's */
+    Picture art_title_logo;              /* title_logo's */
+    Picture art_sega_logo;               /* with its glow mask */
+    Picture art_copyright[2];            /* [0] an overseas machine's, [1]
+                                            a Japanese one's; glow masks */
+    Picture art_winner_photo;            /* tank_photo2's */
 } HzMenuAssets;
 
 /* The endings (ending.c), after a record of every map won on every
@@ -220,6 +231,10 @@ typedef struct {
     int staff_count;
     u8  maker[2][HZ_STAFF_WIDTH];        /* the last line: [0] a Japanese
                                             machine's, [1] an overseas one's */
+    /* (Session 87) The pictures (assets/art/screens/), as the menu's: */
+    Picture art_pictures[2];             /* the still life, the grave */
+    Picture art_forest;
+    Picture art_ende;
 } HzEndingAssets;
 
 /* One map: what Game_LoadMap's three LZW entries and MapPalettes hold. */
@@ -305,7 +320,9 @@ typedef struct {
 } HzAssets;
 
 /* Reads every file under `dir` into `a`. False, with what went wrong on
- * stderr (file and line or field), if any is missing or malformed. */
+ * stderr (file and line or field), if any is missing or malformed.
+ * (Session 87) `a` is zeroed (static) or loaded before: the pictures'
+ * memory from a load before is let go. */
 bool hz_assets_load(HzAssets *a, const char *dir);
 
 /* The folder name of map n under assets/maps ("0_abgrund" ...). */

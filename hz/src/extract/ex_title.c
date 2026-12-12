@@ -87,6 +87,64 @@ static bool cycle_at(HzEx *x, u32 a, int n, u16 *words)
     return true;
 }
 
+/* (Session 87) The pictures, each as the screen shows its cells
+ * (write_art). */
+static bool art(HzEx *x, const u8 *tank, u32 n0, const u8 *logo, u32 n1,
+                const u8 *gfx, u32 n2, const u8 *tank2, u32 n5,
+                const u16 *photo, const u16 *title, const u16 *photo2)
+{
+    u16 logo_pal[16];
+    for (int i = 0; i < 16; i++) {
+        logo_pal[i] = (u16)((logo[319 * 32 + i * 2] << 8)
+                            | logo[319 * 32 + i * 2 + 1]);
+    }
+    bool ok = ex_write_art(x, "title_photo", tank, n0, NULL, 0, 40, 28,
+                           photo, 0, 0,
+                           "RLE_TankPhotos 0 in TankPhotoPalette: "
+                           "Title_ShowTankPhoto, layer B (0, 0), 40 x 28 "
+                           "cells from tile 0, palette line 1")
+      && ex_write_art(x, "title_logo", logo, n1, NULL, 0, 29, 11, logo_pal,
+                      0, 0,
+                      "RLE_MenuGfx 2 in its last tile's colours: "
+                      "Title_DrawLogo, the window (6, 4), 29 x 11 cells "
+                      "from tile $580, palette line 0")
+      && ex_write_art(x, "sega_logo", gfx, n2, NULL, 0, 12, 4, title, 2, 12,
+                      "RLE_MenuGfx 1 in SegaLogoPalette: Title_SegaLogo, "
+                      "the window (14, 12), 12 x 4 cells from tile $480, "
+                      "palette line 0; Title_CycleSegaColours writes "
+                      "colours 2-12");
+    static const struct {
+        const char *thing;
+        int first;
+        const char *who;
+    } LINES[2] = {
+        { "copyright", 0x4B0, "an overseas" },
+        { "copyright_japan", 0x4D8, "a Japanese" }
+    };
+    for (int k = 0; k < 2 && ok; k++) {
+        int cells[48];
+        int t = LINES[k].first - 0x480;
+        for (int c = 0; c < 24; c++) {
+            cells[c] = (c < 16) ? t + c : -1;
+            cells[24 + c] = t + 16 + c;
+        }
+        char source[256];
+        snprintf(source, sizeof source,
+                 "RLE_MenuGfx 1 in CopyrightPalette: Title_WaitStart on %s "
+                 "machine, the window (8, 22), 16 cells from tile $%X over "
+                 "24, palette line 3; Title_CycleCopyright writes colours "
+                 "6-14", LINES[k].who, (unsigned)LINES[k].first);
+        ok = ex_write_art(x, LINES[k].thing, gfx, n2, cells, 0, 24, 2,
+                          title + 16, 6, 14, source);
+    }
+    return ok
+        && ex_write_art(x, "winner_photo", tank2, n5, NULL, 0, 40, 28,
+                        photo2, 0, 0,
+                        "RLE_TankPhotos 1 in WinnerPhotoPalette: "
+                        "Winner_Show, the window (0, 0), 40 x 28 cells from "
+                        "tile $100, palette line 3");
+}
+
 static bool pictures(HzEx *x)
 {
     u16 photo[16], title[32], menu[64], winner[48], photo2[16];
@@ -154,6 +212,8 @@ static bool pictures(HzEx *x)
                           31)
       && ex_write_palette(x, "palettes/copyright_cycle.png", copy_cycle, 23,
                           23);
+    ok = ok && art(x, tank, n0, logo, n1, gfx, n2, tank2, n5, photo, title,
+                   photo2);
     free(tank);
     free(logo);
     free(gfx);

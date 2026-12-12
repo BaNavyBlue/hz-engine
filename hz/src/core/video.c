@@ -94,6 +94,11 @@ void video_start_game(Video *v, bool split)
     memset(v->colours, 0, sizeof v->colours);
     memset(v->shades, 0, sizeof v->shades);     /* black, as loaded */
     sprites_clear(v);
+    video_pictures_clear(v);                    /* (session 87) */
+    u32 stamp = ++v->stamp;                     /* every tile written */
+    for (int t = 0; t < VIDEO_TILES; t++) {
+        v->tile_stamp[t] = stamp;
+    }
     tell(v, &(VideoChange){ .what = VIDEO_DID_START_GAME, .flag = split });
 }
 
@@ -111,11 +116,20 @@ void video_display(Video *v, bool on)
     tell(v, &(VideoChange){ .what = VIDEO_DID_DISPLAY, .flag = on });
 }
 
+/* (Session 87) Tile `t` written now: a picture bound before no longer
+ * stands for it (VideoPicture). */
+static void tile_written(Video *v, u32 t, u32 stamp)
+{
+    v->tile_stamp[t & (VIDEO_TILES - 1)] = stamp;
+}
+
 void video_load_tiles(Video *v, u16 first, const u8 *packed, u32 count)
 {
+    u32 stamp = ++v->stamp;
     for (u32 i = 0; i < count; i++) {
         memcpy(v->tiles[(first + i) & (VIDEO_TILES - 1)],
                packed + i * TILE_BYTES, TILE_BYTES);
+        tile_written(v, first + i, stamp);
     }
     tell(v, &(VideoChange){ .what = VIDEO_DID_TILES, .first = first,
                             .count = count, .packed = packed });
@@ -123,8 +137,10 @@ void video_load_tiles(Video *v, u16 first, const u8 *packed, u32 count)
 
 void video_clear_tiles(Video *v, u16 first, u32 count)
 {
+    u32 stamp = ++v->stamp;
     for (u32 i = 0; i < count; i++) {
         memset(v->tiles[(first + i) & (VIDEO_TILES - 1)], 0, TILE_BYTES);
+        tile_written(v, first + i, stamp);
     }
     tell(v, &(VideoChange){ .what = VIDEO_DID_CLEAR_TILES, .first = first,
                             .count = count });
@@ -134,6 +150,7 @@ void video_copy_tile(Video *v, u16 to, u16 from)
 {
     memmove(v->tiles[to & (VIDEO_TILES - 1)],
             v->tiles[from & (VIDEO_TILES - 1)], TILE_BYTES);
+    tile_written(v, to, ++v->stamp);
     tell(v, &(VideoChange){ .what = VIDEO_DID_COPY_TILE, .first = to,
                             .from = from });
 }
@@ -219,6 +236,14 @@ Shade shade_glow(Cram c)
 {
     Shade s = shade_load(c);
     s.glow = true;
+    s.lit = true;
+    return s;
+}
+
+Shade shade_art(const Cram *c)
+{
+    Shade s = shade_load(*c);
+    s.art = c;
     return s;
 }
 
@@ -374,7 +399,16 @@ static int frame_entry(u8 v)
     return (v < OVERLAY_BASE + OVERLAY_COLOURS) ? v : (v & (VIDEO_COLOURS - 1));
 }
 
-void video_frame_colour(const Video *v, const u8 *idx, const Cram *overlay,
+/* (Session 87) Did a picture give pixel `i` (and not the Esc screen, drawn
+ * over the frame after it was composed)? */
+static bool picture_pixel(const VideoPictureFrame *pics, const u8 *idx,
+                          int i)
+{
+    return pics != NULL && pics->pic[i] != 0 && idx[i] < VIDEO_COLOURS;
+}
+
+void video_frame_colour(const Video *v, const u8 *idx,
+                        const VideoPictureFrame *pics, const Cram *overlay,
                         Rgb8 *out)
 {
     Rgb8 lut[OVERLAY_BASE + OVERLAY_COLOURS];
@@ -386,7 +420,9 @@ void video_frame_colour(const Video *v, const u8 *idx, const Cram *overlay,
                                                                : 0);
     }
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
-        out[i] = lut[frame_entry(idx[i])];
+        out[i] = picture_pixel(pics, idx, i)
+                     ? shade_apply(&v->shades[idx[i]], pics->rgb[i])
+                     : lut[frame_entry(idx[i])];
     }
 }
 
@@ -425,7 +461,24 @@ void video_colour_check_begin(VideoColourCheck *c)
     c->on = e != NULL && e[0] != '\0' && e[0] != '0';
 }
 
-bool video_colour_check(const Video *v, const u8 *idx, VideoColourCheck *c)
+/* The frame differs at pixel i (entry e): kept when it is the first. */
+static bool colour_differs(VideoColourCheck *c, int i, int e, Rgb8 want,
+                           Rgb8 got, const char *why)
+{
+    if (c->differ == 0) {
+        c->first_frame = c->frames;
+        c->first_pixel = i;
+        c->first_entry = e;
+        c->want = want;
+        c->got = got;
+        c->why = why;
+    }
+    c->differ++;
+    return false;
+}
+
+bool video_colour_check(const Video *v, const u8 *idx,
+                        const VideoPictureFrame *pics, VideoColourCheck *c)
 {
     if (!c->on) {
         return true;
@@ -437,20 +490,40 @@ bool video_colour_check(const Video *v, const u8 *idx, VideoColourCheck *c)
         want[i] = cram_to_rgb8(v->colours[i]);
     }
     c->frames++;
+    if (pics != NULL && pics->stray != 0) {
+        int i = pics->stray_at;
+        int e = idx[i] & (VIDEO_COLOURS - 1);
+        return colour_differs(c, i, e, want[e], pics->rgb[i],
+                              "a picture and its tile differ on drawing");
+    }
+    u32 pixels = 0;
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
         int e = idx[i] & (VIDEO_COLOURS - 1);
-        if (!rgb_same(shown[e], want[e])) {
-            if (c->differ == 0) {
-                c->first_frame = c->frames;
-                c->first_pixel = i;
-                c->first_entry = e;
-                c->want = want[e];
-                c->got = shown[e];
+        if (!picture_pixel(pics, idx, i)) {
+            if (!rgb_same(shown[e], want[e])) {
+                return colour_differs(c, i, e, want[e], shown[e], NULL);
             }
-            c->differ++;
-            return false;
+            continue;
+        }
+        pixels++;
+        const Shade *s = &v->shades[e];
+        Rgb8 got = shade_apply(s, pics->rgb[i]);
+        if (!rgb_same(got, want[e])) {
+            return colour_differs(c, i, e, want[e], got, "a picture's");
+        }
+        int slot = pics->slot[i];
+        if (slot != 0 && slot != (e & 15)) {
+            return colour_differs(c, i, e, want[e], got,
+                                  "a glow mask names another colour");
+        }
+        if (slot == 0 && s->glow && s->lit) {
+            return colour_differs(c, i, e, want[e], got,
+                                  "an effect lights a pixel its glow mask "
+                                  "leaves out");
         }
     }
+    c->picture_pixels += pixels;
+    c->picture_frames += pixels != 0;
     return true;
 }
 
@@ -462,17 +535,21 @@ bool video_colour_report(VideoColourCheck *c, const char *who)
     c->said = true;
     if (c->differ == 0) {
         fprintf(stderr, "%s: colour check: %llu frames, the colour plane "
-                "as the palette's\n", who, (unsigned long long)c->frames);
+                "as the palette's; %llu picture pixels in %llu frames\n",
+                who, (unsigned long long)c->frames,
+                (unsigned long long)c->picture_pixels,
+                (unsigned long long)c->picture_frames);
         return true;
     }
     fprintf(stderr, "%s: colour check: %llu of %llu frames differ; the "
             "first, frame %llu, pixel (%d, %d), colour %d: %02X%02X%02X "
-            "where the palette's is %02X%02X%02X\n", who,
+            "where the palette's is %02X%02X%02X%s%s\n", who,
             (unsigned long long)c->differ, (unsigned long long)c->frames,
             (unsigned long long)c->first_frame,
             c->first_pixel % SCREEN_W, c->first_pixel / SCREEN_W,
             c->first_entry, c->got.r, c->got.g, c->got.b, c->want.r,
-            c->want.g, c->want.b);
+            c->want.g, c->want.b, (c->why != NULL) ? ": " : "",
+            (c->why != NULL) ? c->why : "");
     return false;
 }
 
@@ -564,14 +641,120 @@ void video_sprite_colours(Video *v, int n, const u8 map[16])
     v->sprite_colours_on |= (u16)(1u << n);
 }
 
+/* -- (session 87) pictures bound over cells --------------------------------- */
+
+void video_pictures_clear(Video *v)
+{
+    v->picture_count = 0;
+}
+
+static void picture_drop(Video *v, int i)
+{
+    memmove(&v->pictures[i], &v->pictures[i + 1],
+            (size_t)(v->picture_count - i - 1) * sizeof v->pictures[0]);
+    v->picture_count--;
+}
+
+bool video_picture_bind(Video *v, const VideoPicture *b)
+{
+    const Picture *p = b->picture;
+    if (p == NULL || p->rgba == NULL || b->across == 0 || b->rows == 0
+        || b->across > PLANE_COLS || b->rows > PLANE_ROWS
+        || b->across * TILE_W > p->w || b->rows * TILE_H > p->h
+        || (unsigned)b->layer >= LAYER_COUNT || b->shift > 7) {
+        return false;
+    }
+    for (int i = 0; i < v->picture_count; i++) {
+        const VideoPicture *o = &v->pictures[i];
+        if (o->layer == b->layer && o->col == b->col && o->row == b->row) {
+            picture_drop(v, i);
+            break;
+        }
+    }
+    if (v->picture_count == VIDEO_PICTURES_MAX) {
+        picture_drop(v, 0);
+    }
+    VideoPicture *n = &v->pictures[v->picture_count++];
+    *n = *b;
+    n->stamp = ++v->stamp;
+    return true;
+}
+
+/* Each layer cell's binding (-1: none) as things stand: a later binding
+ * over an earlier one wins. */
+typedef s8 Bound[LAYER_COUNT][PLANE_ROWS][PLANE_COLS];
+
+static void bound_cells(const Video *v, Bound at)
+{
+    memset(at, 0xFF, sizeof(Bound));
+    for (int b = 0; b < v->picture_count; b++) {
+        const VideoPicture *vp = &v->pictures[b];
+        for (int r = 0; r < vp->rows; r++) {
+            for (int c = 0; c < vp->across; c++) {
+                int n = r * vp->across + c;
+                u16 want = (vp->words != NULL) ? vp->words[n]
+                                               : (u16)(vp->word + n);
+                if (want == VIDEO_PICTURE_NONE) {
+                    continue;
+                }
+                int lc = (vp->col + c) & (PLANE_COLS - 1);
+                int lr = (vp->row + r) & (PLANE_ROWS - 1);
+                u16 have = v->cells[vp->layer][lr][lc];
+                if (((have ^ want) & 0x7FFF) != 0
+                    || v->tile_stamp[have & (VIDEO_TILES - 1)] >= vp->stamp) {
+                    continue;
+                }
+                at[vp->layer][lr][lc] = (s8)b;
+            }
+        }
+    }
+}
+
 /* -- the compositor ----------------------------------------------------- */
 
 /* A pixel of a layer or of the sprites: its index (0: nothing) and
- * priority. */
+ * priority; (session 87) the picture that gave its colour (binding + 1,
+ * 0: none), that colour and its glow mask's there, and whether the
+ * picture and the tile disagreed on drawing it. */
 typedef struct {
     u8   idx;
     bool prio;
+    u8   pic;
+    u8   slot;
+    bool stray;
+    Rgb8 rgb;
 } Px;
+
+/* (Session 87) The picture of binding `b` at layer pixel (px, py), whose
+ * cell is `c` and its tile's pixel `n`. */
+static void picture_px(const Video *v, int b, Cell c, int px, int py, u8 n,
+                       Px *out)
+{
+    const VideoPicture *vp = &v->pictures[b];
+    const Picture *p = vp->picture;
+    int cc = ((px >> 3) - vp->col) & (PLANE_COLS - 1);
+    int cr = ((py >> 3) - vp->row) & (PLANE_ROWS - 1);
+    int ty = c.flip_v ? 7 - (py & 7) : (py & 7);    /* the tile's row */
+    int sy = ty - vp->shift;                        /* its picture row */
+    bool drawn = false;
+    if (sy >= 0) {
+        int x = cc * TILE_W + (px & 7);
+        int y = cr * TILE_H + (c.flip_v ? 7 - sy : sy);
+        size_t at = (size_t)y * (size_t)p->w + (size_t)x;
+        const u8 *q = p->rgba + at * 4;
+        drawn = q[3] != 0;
+        if (drawn && n != 0) {
+            /* Its own colour while the entry holds its palette's colour;
+             * else the entry's (shade_apply of the shade's own colour). */
+            const Shade *s = &v->shades[(c.pal * 16 + n) & 63];
+            bool own = p->palette != NULL && s->art == &p->palette[n];
+            out->pic = (u8)(b + 1);
+            out->rgb = own ? (Rgb8){ q[0], q[1], q[2] } : s->own;
+            out->slot = (p->slots != NULL) ? p->slots[at] : 0;
+        }
+    }
+    out->stray = drawn != (n != 0);
+}
 
 /* Pixel (tx, ty) of tile `tile`: 0..15. */
 static u8 tile_px(const Video *v, u32 tile, int tx, int ty)
@@ -580,8 +763,10 @@ static u8 tile_px(const Video *v, u32 tile, int tx, int ty)
     return (tx & 1) ? (u8)(b & 0x0F) : (u8)(b >> 4);
 }
 
-/* A layer's pixel (px, py) in its own 512 x 256. */
-static Px layer_px(const Video *v, LayerId layer, int px, int py)
+/* A layer's pixel (px, py) in its own 512 x 256; (session 87) its
+ * picture's where `bound` binds its cell to one. */
+static Px layer_px(const Video *v, const Bound *bound, LayerId layer, int px,
+                   int py)
 {
     Cell c = cell_from_word(v->cells[layer][py >> 3][px >> 3]);
     int tx = px & 7;
@@ -594,14 +779,23 @@ static Px layer_px(const Video *v, LayerId layer, int px, int py)
     }
     u8 n = tile_px(v, c.tile, tx, ty);
     Px out;
+    memset(&out, 0, sizeof out);
     out.idx = n ? (u8)(c.pal * 16 + n) : 0;
     out.prio = c.prio;
+    if (bound != NULL) {
+        int b = (*bound)[layer][py >> 3][px >> 3];
+        if (b >= 0) {
+            picture_px(v, b, c, px, py, n, &out);
+        }
+    }
     return out;
 }
 
-static Px scrolled_px(const Video *v, LayerId layer, int x, int y)
+static Px scrolled_px(const Video *v, const Bound *bound, LayerId layer,
+                      int x, int y)
 {
-    return layer_px(v, layer, (x + v->scroll_x[layer]) & (PLANE_COLS * 8 - 1),
+    return layer_px(v, bound, layer,
+                    (x + v->scroll_x[layer]) & (PLANE_COLS * 8 - 1),
                     (y + v->scroll_y[layer]) & (PLANE_ROWS * 8 - 1));
 }
 
@@ -687,6 +881,23 @@ static void line_sprites(const Video *v, int y, Px spr[SCREEN_W])
 
 void video_compose(const Video *v, u8 *out)
 {
+    video_compose_pictures(v, out, NULL);
+}
+
+void video_compose_pictures(const Video *v, u8 *out, VideoPictureFrame *pics)
+{
+    Bound bound_cells_now;                  /* (session 87) */
+    const Bound *bound = NULL;
+    if (pics != NULL) {
+        memset(pics->pic, 0, sizeof pics->pic);
+        pics->pixels = 0;
+        pics->stray = 0;
+        pics->stray_at = 0;
+        if (v->picture_count > 0) {
+            bound_cells(v, bound_cells_now);
+            bound = (const Bound *)&bound_cells_now;
+        }
+    }
     u8 back = (u8)backdrop(v);
     for (int y = 0; y < SCREEN_H; y++) {
         u8 *row = out + y * SCREEN_W;
@@ -699,28 +910,41 @@ void video_compose(const Video *v, u8 *out)
         line_sprites(v, y, spr);
 
         for (int x = 0; x < SCREEN_W; x++) {
-            Px a = in_window(v, x, y) ? layer_px(v, LAYER_W, x, y)
-                                      : scrolled_px(v, LAYER_A, x, y);
-            Px b = scrolled_px(v, LAYER_B, x, y);
-            Px s = spr[x];
+            Px a = in_window(v, x, y) ? layer_px(v, bound, LAYER_W, x, y)
+                                      : scrolled_px(v, bound, LAYER_A, x, y);
+            Px b = scrolled_px(v, bound, LAYER_B, x, y);
+            const Px *s = &spr[x];
 
             /* Back to front: B low, A low, sprites low, B high, A high,
              * sprites high. */
-            u8 px = back;
-            if (s.idx && s.prio) {
-                px = s.idx;
+            const Px *win = NULL;
+            if (s->idx && s->prio) {
+                win = s;
             } else if (a.idx && a.prio) {
-                px = a.idx;
+                win = &a;
             } else if (b.idx && b.prio) {
-                px = b.idx;
-            } else if (s.idx) {
-                px = s.idx;
+                win = &b;
+            } else if (s->idx) {
+                win = s;
             } else if (a.idx) {
-                px = a.idx;
+                win = &a;
             } else if (b.idx) {
-                px = b.idx;
+                win = &b;
             }
-            row[x] = px;
+            row[x] = (win != NULL) ? win->idx : back;
+            if (bound == NULL) {
+                continue;
+            }
+            int i = y * SCREEN_W + x;
+            if ((a.stray || b.stray) && pics->stray++ == 0) {
+                pics->stray_at = i;
+            }
+            if (win != NULL && win->pic != 0) {
+                pics->pic[i] = win->pic;
+                pics->rgb[i] = win->rgb;
+                pics->slot[i] = win->slot;
+                pics->pixels++;
+            }
         }
     }
 }

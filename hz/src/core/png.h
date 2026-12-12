@@ -36,6 +36,26 @@ typedef struct {
 bool png_load_indexed(PngImage *img, const char *path);
 void png_free(PngImage *img);
 
+/* (Session 87) The same, left out of the network game's id (hz_file.h):
+ * a picture's glow mask, which changes nothing a network game compares. */
+bool png_load_indexed_unhashed(PngImage *img, const char *path);
+
+/* (Session 87, PS2's build 142) A picture: 8 bits a channel, row major,
+ * alpha 0 nothing drawn. png_load_rgba reads colour types 6 (RGBA) and 2
+ * (RGB, opaque) at depth 8, and 3 (indexed, any depth, alpha from tRNS),
+ * non-interlaced -- what an editor writes for a picture -- through the
+ * mods folder (hz_mods.h), and leaves it out of the network game's id:
+ * the art's pictures change nothing a network game compares (the tiles
+ * they stand for are in it). False, `img` zeroed and why on stderr, on
+ * any failure. */
+typedef struct {
+    int width, height;
+    u8 *rgba;                      /* width * height * 4 */
+} PngRgba;
+
+bool png_load_rgba(PngRgba *img, const char *path);
+void png_rgba_free(PngRgba *img);
+
 /* (Session 78) The reader's inflate on its own: a raw deflate stream (a
  * zip member's, method 8) into a malloc'd buffer, NULL if it is not one.
  * src/extract/ex_image.c opens a zipped cartridge image with it. */

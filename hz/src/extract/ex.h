@@ -77,6 +77,8 @@ bool ex_write_buf(HzEx *x, const char *rel, const ExBuf *b);
  * bit depth); index 0 clear with `transparent` (save_indexed's). */
 bool ex_write_png(HzEx *x, const char *rel, int w, int h, const u8 *px,
                   const u8 *rgb, int colours, bool transparent);
+/* (Session 87) A full-colour picture: w x h RGBA, as Pillow saves one. */
+bool ex_write_rgba(HzEx *x, const char *rel, int w, int h, const u8 *rgba);
 
 /* ---- colours ---- */
 
@@ -134,6 +136,17 @@ bool ex_write_palette(HzEx *x, const char *rel, const u16 *words, int n,
 /* write_tile_sheet: `count` tiles 16 across, row by row. */
 bool ex_write_tile_sheet(HzEx *x, const char *rel, const u8 *tiles, u32 len,
                          int count, const u16 *pal, int n, bool transparent);
+/* (Session 87) write_art: art/screens/THING/ -- THING.png, the picture of
+ * `rows` rows of `across` cells, cell n drawing tile cells[n] of `tiles`
+ * (-1: nothing; cells NULL: tile first + n), in full colour (`pal`, 16
+ * CRAM words; colour 0 clear); THING_slots.png, its glow mask, where a
+ * colour from slot_lo to slot_hi is drawn (slot_lo 0: no mask);
+ * THING.json, its size, the mask and `source`. */
+bool ex_write_art(HzEx *x, const char *thing, const u8 *tiles, u32 len,
+                  const int *cells, int first, int across, int rows,
+                  const u16 *pal, int slot_lo, int slot_hi,
+                  const char *source);
+
 /* write_picture: `rows` rows of `across` consecutive tiles, no
  * transparency. */
 bool ex_write_picture(HzEx *x, const char *rel, const u8 *tiles, u32 len,

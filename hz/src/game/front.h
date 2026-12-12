@@ -69,6 +69,17 @@ void front_picture(HzGame *g, LayerId layer, int col, int row, u16 first,
                    int across, int rows);
 void front_fill(HzGame *g, LayerId layer, int row, int rows, u16 word);
 
+/* (Session 87) Picture `p` bound over cells front_picture drew (across x
+ * rows from (col, row), the first `first`), or over the cells `words`
+ * names (across x rows of them, VIDEO_PICTURE_NONE for a cell not the
+ * picture's; kept, not copied); each tile's pixels pushed down `shift`
+ * rows (video.h's VideoPicture). Its tiles are loaded first: a tile
+ * written after its binding is drawn as the tile. */
+void front_bind(HzGame *g, const Picture *p, LayerId layer, int col, int row,
+                u16 first, int across, int rows, int shift);
+void front_bind_cells(HzGame *g, const Picture *p, LayerId layer, int col,
+                      int row, const u16 *words, int across, int rows);
+
 u16  front_read_pads(HzGame *g);            /* M_ReadJoypads: new presses */
 
 /* (Session 80, docs/hackable.md step 2) The menus' sequences a frame at a

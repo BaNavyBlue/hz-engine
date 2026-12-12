@@ -675,6 +675,66 @@ paths alike.
 Not looked at: the picture in the window. The headless frames are the
 same bytes; how the window looks at the machine is the owner's to see.
 
+**Piece 3, first part (session 87), the screens' pictures.** The menus'
+ten screen pictures are files of their own, `assets/art/screens/<thing>/`
+(assets/README.md, "art/"): the title's photo and logo, the SEGA logo and
+the copyright line (overseas and Japanese, each with its glow mask),
+WINNER's photo, the still life, the grave, the forest and ENDE. The HUD
+strip's frame, which is a game screen's, is the second part.
+
+How a picture is drawn (src/core/video.h, PS2's build 142):
+- `Picture`: the pixels in full colour (alpha 0 nothing drawn) and its
+  glow mask (`slots`: the colour 1-15 a cycle writes at a pixel, or 0).
+  `png_load_rgba` (PS2's) reads it, through the mods folder.
+- `VideoPicture`, a binding: the picture over a rectangle of a layer's
+  cells, with the cell words it was made from (a first word and the rest
+  in turn, as `front_picture` lays them, or a table: the copyright's 16
+  cells over 24). `front_bind` makes one where the screen draws the
+  cells. A binding stands for a cell only while the cell holds its word
+  (the priority bit aside) and the cell's tile has not been written since
+  the binding (each tile write and binding takes the next `stamp`), so a
+  screen that loads other tiles at the same numbers -- the forest over
+  the still life, the slide's steps -- draws its tiles until it binds
+  again. `shift`: each tile's pixels pushed down so many rows (the title
+  logo's slide: its tiles are the logo's rows pushed down 7, 6 ... 0).
+- `video_compose_pictures` says what the pictures gave the frame
+  (`VideoPictureFrame`: each pixel's binding, colour and mask colour),
+  the index still from the tile; `video_frame_colour` shows a picture's
+  pixel through its entry's shade (`shade_apply`): the fades and the
+  TOWARD steps work on the picture's colours. A glow stands in for it,
+  as for a tile.
+- **Whose colours**: a picture is made with a palette line of the assets
+  (Picture's `palette`: the photo's TankPhotoPalette, the logo's own
+  line), and a shade says which assets' colour its entry was loaded from
+  (`art`, set by `shade_art` through `front_palette_load` and
+  `front_target_load`, and kept through the fades). A picture's pixel
+  shows its own colour while its entry holds its palette's colour, and
+  the entry's colour otherwise, as its tile would: a line cleared to
+  black, or another screen's palette left in it. The first netcheck run
+  found that one: WINNER's fade-in clears only line 3's first two
+  colours (Winner_FadeIn's QUIRK), and the rest still held MenuPalette's
+  black, which the photo showed as its blues at its first frame (seeds
+  2, 4, 6 and 7 of 8).
+
+The extractors write the pictures from the same tiles and palettes as
+`title/` and `ending/` (tools/hz_extract.py's `write_art`;
+src/extract's `ex_write_art`, held to it by `make assets_check`). The
+tiles are still loaded and drawn: the palette path stays the reference,
+as PS2's did until its build 146a. Their loaders go with piece 7.
+
+**The proof**, the colour check (`HZ_COLOUR_CHECK=1`) now also: a
+picture's pixel through its entry's shade equals the palette's colour; a
+picture and its tile agree on what is drawn (`stray`); a glow mask names
+the tile's colour wherever it has one, and has one wherever a cycle has
+lit the tile's entry. Its report counts the pixels the pictures gave.
+Every result against the tree before (4b074e4, built from `git archive` in a scratch folder, the same machine):
+- `hz_headless`, every frame's PNG hashed: the title left alone 30,000 frames (the headless game has no sound, so the title song never ends and the title stays), `--ending p1` and `--ending p2` 12,000 each -- every frame the same bytes; the colour check on all three, 2,139,227,346, 828,072,000 and 828,534,560 picture pixels, no difference.
+- `hz_netcheck`, seeds 1-8 of 200,000 frames (7.4 hours of play: 16 games, 8 game overs and their end screens, an attract demo): 8 of 8 seeds hashed as before; the colour check on every frame, 347,372,179 picture pixels in 5,841 frames (WINNER's photo, the title after the demo).
+- `make assets_check`: 172 of 172 files the same, the game id DFAE7776C330B955 as before; `make roundtrip`: 151 regions identical.
+- A mod, the title photo with its channels swapped (`mods/art/screens/title_photo/title_photo.png`): the title shows it, the logo and the copyright line as they were; the colour check stops at its first frame, as it should.
+
+Not shown by any run: the Japanese copyright line's picture (the port is always an overseas machine, `hw_version` $A0); it is written, loaded and held by `assets_check`. Not looked at: the window at the machine.
+
 ## Answered by the owner (2026-11-26, session 81)
 
 1. **Team colours: one picture and a team mask.** A unit's picture is

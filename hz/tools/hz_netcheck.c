@@ -208,15 +208,17 @@ static void on_sound(void *user, const u8 *bytes, int count)
 /* (Session 85) HZ_COLOUR_CHECK: every frame's colour plane against the
  * palette (video.h). */
 static VideoColourCheck g_colour;
+static VideoPictureFrame g_pics;        /* (session 87) the pictures' pixels */
 
 static void colour_said(void)
 {
     video_colour_report(&g_colour, "hz_netcheck");
 }
 
-static void colour_frame(const Video *v, const u8 *idx)
+static void colour_frame(const Video *v, const u8 *idx,
+                         const VideoPictureFrame *pics)
 {
-    if (!video_colour_check(v, idx, &g_colour)) {
+    if (!video_colour_check(v, idx, pics, &g_colour)) {
         video_colour_report(&g_colour, "hz_netcheck");
         exit(1);
     }
@@ -236,8 +238,8 @@ static void on_frame(HzGame *g, void *user)
     if (g->quit) {
         return;
     }
-    video_compose(g->video, g_screen);
-    colour_frame(g->video, g_screen);
+    video_compose_pictures(g->video, g_screen, &g_pics);
+    colour_frame(g->video, g_screen, &g_pics);
 
     u64 part[STATE_HASH_PARTS + 2];
     state_hash_parts(g, part);

@@ -140,6 +140,8 @@ static void winner_show_end(HzGame *g)
     const HzMenuAssets *m = &g->assets->menu;
     front_tiles(g, PHOTO_TILE, m->tank_photo2, sizeof m->tank_photo2);
     front_picture(g, LAYER_W, 0, 0, PHOTO_CELL, 40, 28);
+    front_bind(g, &m->art_winner_photo, LAYER_W, 0, 0, PHOTO_CELL, 40, 28,
+               0);
 }
 
 /* Winner_FadeIn ($54428): line 3 from black to WinnerPhotoPalette (the

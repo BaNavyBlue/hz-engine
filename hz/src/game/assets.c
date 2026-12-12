@@ -169,6 +169,100 @@ static bool load_picture(const char *path, u8 *out, int across, int rows,
     return ok;
 }
 
+/* (Session 87) A picture of the art (docs/hackable.md, step 3, piece 3):
+ * assets/art/<kind>/<thing>/<thing>.json, the PNG beside it
+ * (<thing>.png) and the glow mask the JSON's "slots" names. Refused,
+ * naming the file, when the JSON's "size" is not w x h or the PNG's, and
+ * when the mask is another size or holds a colour past 15. The files are
+ * read outside the network game's id (png.h): they change nothing a
+ * network game compares. */
+static bool json_number(const JsonValue *v, long *out);
+
+static void art_free(Picture *p)
+{
+    free(p->rgba);
+    free(p->slots);
+    memset(p, 0, sizeof *p);
+}
+
+static bool load_art(const char *dir, const char *kind, const char *thing,
+                     int w, int h, Picture *p)
+{
+    char folder[PATH_MAX_LEN];
+    char path[PATH_MAX_LEN];
+    char name[96];
+    snprintf(name, sizeof name, "art/%s/%s", kind, thing);
+    join(folder, dir, name);
+    snprintf(name, sizeof name, "%s.json", thing);
+    join(path, folder, name);
+
+    art_free(p);
+    char mod[PATH_MAX_LEN];
+    const char *read = hz_mods_resolve(path, mod, sizeof mod);
+    size_t size = 0;
+    char *text = (char *)hz_file_read_unhashed(read, &size);
+    JsonValue *desc = (text != NULL) ? json_parse(text, NULL) : NULL;
+    free(text);
+    if (desc == NULL) {
+        hz_mods_refused(read);
+        return fail(read, "can't be read as JSON");
+    }
+    const JsonValue *sz = json_get(desc, "size");
+    long dw = 0;
+    long dh = 0;
+    bool ok = sz != NULL && json_length(sz) == 2
+           && json_number(json_at(sz, 0), &dw)
+           && json_number(json_at(sz, 1), &dh);
+    if (!ok || dw != w || dh != h) {
+        ok = fail(read, "needs \"size\": [%d, %d]", w, h);
+    }
+    const char *slots = json_str(desc, "slots", NULL);
+
+    PngRgba img;
+    memset(&img, 0, sizeof img);
+    snprintf(name, sizeof name, "%s.png", thing);
+    join(path, folder, name);
+    if (ok && !png_load_rgba(&img, path)) {
+        ok = fail(path, "can't be read as a picture");
+    }
+    if (ok && (img.width != w || img.height != h)) {
+        ok = fail(path, "should be %d x %d pixels", w, h);
+    }
+    if (ok) {
+        p->w = w;
+        p->h = h;
+        p->rgba = img.rgba;
+        img.rgba = NULL;
+    }
+    png_rgba_free(&img);
+
+    if (ok && slots != NULL) {
+        PngImage mask;
+        join(path, folder, slots);
+        if (!png_load_indexed_unhashed(&mask, path)) {
+            ok = fail(path, "can't be read as an indexed PNG");
+        } else if (mask.width != w || mask.height != h) {
+            ok = fail(path, "should be %d x %d pixels", w, h);
+        }
+        for (int i = 0; ok && i < w * h; i++) {
+            if (mask.px[i] > 15) {
+                ok = fail(path, "colour %d at (%d, %d) is past 15",
+                          mask.px[i], i % w, i / w);
+            }
+        }
+        if (ok) {
+            p->slots = mask.px;
+            mask.px = NULL;
+        }
+        png_free(&mask);
+    }
+    json_free(desc);
+    if (!ok) {
+        art_free(p);
+    }
+    return ok;
+}
+
 /* A number, or a string of hex digits after '$'. */
 static bool json_number(const JsonValue *v, long *out)
 {
@@ -1556,6 +1650,7 @@ static bool load_title(const char *dir, HzMenuAssets *m)
         m->title_logo[319 * 32 + i * 2] = (u8)(logo_palette[i] >> 8);
         m->title_logo[319 * 32 + i * 2 + 1] = (u8)logo_palette[i];
     }
+    memcpy(m->title_logo_palette, logo_palette, sizeof logo_palette);
     if (!load_sprite_sheet(title, "sega_logo", m->title_gfx, 0x480, 48)
         || !load_sprite_sheet(title, "copyright", m->title_gfx + 48 * 32,
                               0x4B0, 80)) {
@@ -1597,6 +1692,26 @@ static bool load_title(const char *dir, HzMenuAssets *m)
     if (!load_palette(path, m->winner_palette, 3)) {
         return false;
     }
+    if (!load_art(dir, "screens", "title_photo", 320, 224,
+                  &m->art_title_photo)
+        || !load_art(dir, "screens", "title_logo", 232, 88,
+                     &m->art_title_logo)
+        || !load_art(dir, "screens", "sega_logo", 96, 32, &m->art_sega_logo)
+        || !load_art(dir, "screens", "copyright", 192, 16,
+                     &m->art_copyright[0])
+        || !load_art(dir, "screens", "copyright_japan", 192, 16,
+                     &m->art_copyright[1])
+        || !load_art(dir, "screens", "winner_photo", 320, 224,
+                     &m->art_winner_photo)) {
+        return false;
+    }
+    /* Each made with its palette line as loaded (Picture's `palette`). */
+    m->art_title_photo.palette = m->tank_photo_palette;
+    m->art_title_logo.palette = m->title_logo_palette;
+    m->art_sega_logo.palette = m->sega_palette;
+    m->art_copyright[0].palette = m->copyright_palette;
+    m->art_copyright[1].palette = m->copyright_palette;
+    m->art_winner_photo.palette = m->winner_photo_palette;
     join(path, dir, "data/menu.json");
     return load_menu(path, m);
 }
@@ -1823,6 +1938,17 @@ static bool load_ending(const char *dir, HzEndingAssets *e)
     if (!load_picture(path, e->forest, 40, 28, e->forest_palette)) {
         return false;
     }
+    if (!load_art(dir, "screens", "still_life", 320, 224,
+                  &e->art_pictures[0])
+        || !load_art(dir, "screens", "grave", 320, 224, &e->art_pictures[1])
+        || !load_art(dir, "screens", "forest", 320, 224, &e->art_forest)
+        || !load_art(dir, "screens", "ende", 128, 32, &e->art_ende)) {
+        return false;
+    }
+    e->art_pictures[0].palette = e->picture_palettes[0];
+    e->art_pictures[1].palette = e->picture_palettes[1];
+    e->art_forest.palette = e->forest_palette;
+    e->art_ende.palette = e->text_palette;
     static const char *const STORIES[2] = { "story_p1.txt", "story_p2.txt" };
     for (int n = 0; n < 2; n++) {
         join(path, folder, STORIES[n]);
@@ -1881,8 +2007,24 @@ static void tile_rows_build(HzAssets *a)
     }
 }
 
+/* (Session 87) The pictures' memory, from a load before. */
+static void art_free_all(HzAssets *a)
+{
+    art_free(&a->menu.art_title_photo);
+    art_free(&a->menu.art_title_logo);
+    art_free(&a->menu.art_sega_logo);
+    art_free(&a->menu.art_copyright[0]);
+    art_free(&a->menu.art_copyright[1]);
+    art_free(&a->menu.art_winner_photo);
+    art_free(&a->ending.art_pictures[0]);
+    art_free(&a->ending.art_pictures[1]);
+    art_free(&a->ending.art_forest);
+    art_free(&a->ending.art_ende);
+}
+
 bool hz_assets_load(HzAssets *a, const char *dir)
 {
+    art_free_all(a);            /* (session 87) `a` zeroed, or loaded */
     memset(a, 0, sizeof *a);
     char path[PATH_MAX_LEN];
     char tiles[PATH_MAX_LEN];

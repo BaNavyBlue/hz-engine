@@ -120,13 +120,22 @@ typedef struct {
     Rgb8      own;      /* the art's colour as loaded; a glow's colour */
     bool      glow;     /* an effect's colour, in place of the art's (the
                            steps after still work on it) */
+    bool      lit;      /* (session 87) the glow is a colour cycle's, whose
+                           pixels a picture's glow mask names */
+    const Cram *art;    /* (session 87) the colour it was loaded from, in
+                           the assets (shade_art): a picture made with
+                           that colour shows its own there (Picture's
+                           `palette`); NULL: none */
     u8        count;    /* steps, applied in order */
     ShadeStep step[SHADE_STEPS];
 } Shade;
 
-/* The art's colour `c` as loaded; an effect's colour `c`. */
+/* The art's colour `c` as loaded; an effect's colour `c` (lit); (session
+ * 87) the art's colour `*c` loaded from the assets' palette it is in, so a
+ * picture made with that palette knows it (Shade's `art`). */
 Shade shade_load(Cram c);
 Shade shade_glow(Cram c);
+Shade shade_art(const Cram *c);
 
 /* `s` with one more step of `kind` (`amount` 1, or 1 more where its last
  * step is already `kind` with the same `first` and `from`); false when it
@@ -142,6 +151,66 @@ bool shade_add_amount(Shade *s, ShadeKind kind, u8 amount);
  * steps. */
 Rgb8 shade_colour(const Shade *s);
 Rgb8 shade_apply(const Shade *s, Rgb8 colour);
+
+/* (Session 87) A picture: art as the screen shows it, in full colour
+ * (docs/hackable.md, step 3, piece 3; PS2's Picture, build 142), loaded
+ * from assets/art/<kind>/<thing>/ (src/game/assets.c). */
+typedef struct {
+    int  w, h;          /* pixels */
+    u8  *rgba;          /* w * h * 4; alpha 0: nothing drawn there */
+    u8  *slots;         /* its glow mask: w * h colours (1-15, of the
+                           palette line it is drawn in) an effect writes
+                           at the pixel, 0 where none does; NULL when no
+                           effect touches it */
+    const Cram *palette;    /* the 16 colours it was made with, in the
+                           assets: a pixel shows its own colour while its
+                           entry holds that palette's colour (Shade's
+                           `art`, through the fades); otherwise -- a line
+                           cleared, or another screen's palette left in
+                           it, a glow -- the entry's, as its tile would */
+} Picture;
+
+/* (Session 87) A picture bound over the cells it was made from (PS2's
+ * VideoPicture). Where cell (c, r) of the binding -- layer cell (col + c,
+ * row + r), wrapping -- holds the cell word the picture was made from
+ * (`word` + r * across + c, or words[r * across + c]; the priority bit
+ * aside) and its tile has not been written since the binding, the
+ * compositor takes the pixel's colour from the picture at that place and
+ * its index from the tile as before: the palette path stays the reference
+ * and the colour check (video_colour_check) proves the picture is the
+ * tiles through the palette. A pixel whose entry an effect has lit shows
+ * the glow's colour, as a tile's would. */
+#define VIDEO_PICTURES_MAX  16
+#define VIDEO_PICTURE_NONE  0xFFFF  /* in `words`: a cell not the picture's */
+
+typedef struct {
+    const Picture *picture;
+    LayerId    layer;
+    s16        col, row;        /* the layer cell of its top-left pixel */
+    u8         across, rows;    /* its cells */
+    u16        word;            /* its first cell's word; the rest in turn */
+    const u16 *words;           /* or each cell's (kept, not copied); NULL:
+                                   word + n */
+    u8         shift;           /* 0-7: each tile's pixels pushed down so
+                                   many rows, the rows above clear (the
+                                   title logo's slide) */
+    u32        stamp;           /* set by video_picture_bind */
+} VideoPicture;
+
+/* (Session 87) What the pictures gave a composed frame
+ * (video_compose_pictures): for each pixel the binding (+ 1; 0: its colour
+ * is its entry's), the picture's colour and its glow mask's colour there;
+ * the pixels pictures gave, and `stray`, the bound pixels where the
+ * picture and its tile disagree on whether anything is drawn (the colour
+ * check fails a frame with any; `stray_at` the first). */
+typedef struct {
+    u8   pic[SCREEN_W * SCREEN_H];
+    Rgb8 rgb[SCREEN_W * SCREEN_H];
+    u8   slot[SCREEN_W * SCREEN_H];
+    u32  pixels;
+    u32  stray;
+    int  stray_at;
+} VideoPictureFrame;
 
 /* The screen's layout: which screen the layers make. */
 typedef enum {
@@ -227,6 +296,14 @@ struct Video {
      * first tile, its palette line), while `divider` is set. */
     bool divider;
     Cell divider_cell;
+
+    /* (Session 87) The pictures bound over cells (VideoPicture), the
+     * oldest first; and when each tile was last written, by `stamp`, a
+     * count every tile write and binding moves on. */
+    VideoPicture pictures[VIDEO_PICTURES_MAX];
+    int          picture_count;
+    u32          tile_stamp[VIDEO_TILES];
+    u32          stamp;
 
     const VideoWatch *watch;
 };
@@ -314,7 +391,8 @@ void video_shades(Video *v, int first, const Shade *shades, int n);
  * `overlay` through the DAC (black with no overlay); an index past the
  * Esc screen's taken as its entry in the palette's 64, as the platforms
  * always took it. */
-void video_frame_colour(const Video *v, const u8 *idx, const Cram *overlay,
+void video_frame_colour(const Video *v, const u8 *idx,
+                        const VideoPictureFrame *pics, const Cram *overlay,
                         Rgb8 *out);
 
 /* (Session 86) The palette path's colours of the same frame: each pixel
@@ -336,6 +414,11 @@ bool video_draw_palette(void);
  * prints a line on stderr -- the frames checked, or the first difference
  * -- once, and returns false when a frame differed. Off: both do
  * nothing. */
+/* (Session 87) With `pics` (video_compose_pictures'), a picture's pixel is
+ * its own colour through its entry's shade, against the palette's the
+ * same; and a frame fails where a picture and its tile disagree on drawing
+ * (`stray`), where the glow mask names a colour other than the tile's,
+ * and where an effect has lit the tile's entry and the mask says none. */
 typedef struct {
     bool on;
     u64  frames;
@@ -343,11 +426,15 @@ typedef struct {
     u64  first_frame;
     int  first_pixel, first_entry;
     Rgb8 want, got;
+    const char *why;        /* (session 87) the first difference's kind */
+    u64  picture_pixels;    /* (session 87) the pixels pictures gave */
+    u64  picture_frames;    /* frames with any */
     bool said;
 } VideoColourCheck;
 
 void video_colour_check_begin(VideoColourCheck *c);    /* on: the env's */
-bool video_colour_check(const Video *v, const u8 *idx, VideoColourCheck *c);
+bool video_colour_check(const Video *v, const u8 *idx,
+                        const VideoPictureFrame *pics, VideoColourCheck *c);
 bool video_colour_report(VideoColourCheck *c, const char *who);
 
 /* The frame's sprites, from the first (on top): begun empty, the screen's
@@ -383,8 +470,20 @@ void video_divider(Video *v, bool on, Cell cell);
  * NULL: no table n again. */
 void video_sprite_colours(Video *v, int n, const u8 map[16]);
 
+/* (Session 87) Picture `b` bound over its cells from now on (VideoPicture):
+ * in place of a binding at the same layer and cell, else added, the oldest
+ * let go when VIDEO_PICTURES_MAX are bound. Refused (false) for one with no
+ * picture, no cells or more cells than the picture holds. Let go of: all
+ * by video_init and video_start_game (whose tiles go), and
+ * video_pictures_clear. */
+bool video_picture_bind(Video *v, const VideoPicture *b);
+void video_pictures_clear(Video *v);
+
 /* The frame: SCREEN_W x SCREEN_H palette indices 0..63 (line * 16 +
- * colour), the colours being video_colour's. Changes nothing. */
+ * colour), the colours being video_colour's. Changes nothing. (Session 87)
+ * video_compose_pictures also says what the pictures gave each pixel
+ * (`pics`, NULL: nothing). */
 void video_compose(const Video *v, u8 *out);
+void video_compose_pictures(const Video *v, u8 *out, VideoPictureFrame *pics);
 
 #endif /* HZ_VIDEO_H */
