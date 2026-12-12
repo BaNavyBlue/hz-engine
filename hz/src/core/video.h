@@ -84,6 +84,65 @@ typedef struct {
                            through (video_sprite_colours); 0: none */
 } Sprite;
 
+/* (Session 85) The colour path (docs/hackable.md, step 3, piece 1), PS2's
+ * in purpose: each palette entry's colour as what the game means by it --
+ * the art's own colour as loaded, a colour an effect writes (a colour
+ * cycle: a glow), or the art's colour under the game's fades, worked out
+ * as colour maths on the art's colour -- kept beside the palette and never
+ * read from it. While the art is indexed, an entry's shade gives the
+ * colour of every pixel drawn with it; once the art is pictures, the same
+ * steps work on each picture pixel's own colour. On the ladder's levels
+ * each step is the game's palette arithmetic exactly, so the colour plane
+ * equals the palette through the DAC (video_colour_check proves it on
+ * every frame the checks compose). */
+typedef enum {
+    SHADE_DARKEN = 1,   /* M_PaletteApplyFade: `amount` = m_fade_level / 2;
+                           each channel ceil(amount / 2) levels down, to 0 */
+    SHADE_TOWARD,       /* M_PaletteStepToTarget, `amount` times: each
+                           channel a level from `from` towards the colour */
+    SHADE_MAP_IN,       /* Palette_FadeInMap's first `amount` steps, from
+                           black: towards the colour + 2 levels (never past
+                           7), then the colour; `first` for colour 0, whose
+                           overshoot lasts 2 steps instead of 8 */
+    SHADE_MAP_OUT       /* Game_Over's fade: `amount` levels down, to 0 */
+} ShadeKind;
+
+#define SHADE_STEPS 3
+
+typedef struct {
+    u8   kind;          /* ShadeKind; 0: none */
+    u8   amount;
+    bool first;
+    Rgb8 from;
+} ShadeStep;
+
+typedef struct {
+    Rgb8      own;      /* the art's colour as loaded; a glow's colour */
+    bool      glow;     /* an effect's colour, in place of the art's (the
+                           steps after still work on it) */
+    u8        count;    /* steps, applied in order */
+    ShadeStep step[SHADE_STEPS];
+} Shade;
+
+/* The art's colour `c` as loaded; an effect's colour `c`. */
+Shade shade_load(Cram c);
+Shade shade_glow(Cram c);
+
+/* `s` with one more step of `kind` (`amount` 1, or 1 more where its last
+ * step is already `kind` with the same `first` and `from`); false when it
+ * has SHADE_STEPS already (left as it was: the colour check shows it). */
+bool shade_add(Shade *s, ShadeKind kind, bool first, Rgb8 from);
+
+/* `s` with a step of `kind` and `amount` (a fade's level), after its
+ * own; false when full. */
+bool shade_add_amount(Shade *s, ShadeKind kind, u8 amount);
+
+/* What the shade shows: the art's colour (`colour`, a picture pixel's
+ * own; `s->own`, an entry's), or a glow's in its place, through the
+ * steps. */
+Rgb8 shade_colour(const Shade *s);
+Rgb8 shade_apply(const Shade *s, Rgb8 colour);
+
 /* The screen's layout: which screen the layers make. */
 typedef enum {
     VIDEO_GAME_SPLIT = 0,   /* the HUD strip; view A left, view B right */
@@ -136,6 +195,7 @@ struct Video {
     s16  scroll_x[LAYER_COUNT];             /* layers B and A */
     s16  scroll_y[LAYER_COUNT];
     Cram colours[VIDEO_COLOURS];
+    Shade shades[VIDEO_COLOURS];            /* (session 85) the colour path */
 
     /* The frame's sprites, the first on top. The screen's come first (the
      * loading screen's walk), then from `game_at` on the game's, which the
@@ -227,6 +287,42 @@ void video_scroll(Video *v, LayerId layer, int sx, int sy);
 void video_set_colour(Video *v, int index, Cram colour);
 void video_set_colours(Video *v, int first, const Cram *colours, int n);
 Cram video_colour(const Video *v, int index);
+
+/* (Session 85) The colour path's writes. video_set_colour(s) writes the
+ * palette alone; every palette write the game makes comes with its shade,
+ * so a write left without one shows in the colour check. Loads and glows
+ * are both at once: `n` colours from `first` loaded as the art's own; one
+ * colour an effect writes (`colours` NULL: black). video_shades sets the colour path alone, for a
+ * palette written with video_set_colours from a copy whose shades the
+ * caller keeps (the map's palette, the menus' m_palette). */
+void video_load_colours(Video *v, int first, const Cram *colours, int n);
+void video_glow(Video *v, int index, Cram colour);
+void video_shades(Video *v, int first, const Shade *shades, int n);
+
+/* (Session 85, for the checks) The colour plane of a composed frame: each
+ * pixel the colour its entry's shade shows. */
+void video_compose_colour(const Video *v, const u8 *idx, Rgb8 *out);
+
+/* (Session 85, for the checks) HZ_COLOUR_CHECK set (not 0): every frame
+ * a tool composes, its colour plane against the palette's colours through
+ * the DAC, pixel by pixel. video_colour_check returns false on the first
+ * frame that differs (the tool reports it and stops); video_colour_report
+ * prints a line on stderr -- the frames checked, or the first difference
+ * -- once, and returns false when a frame differed. Off: both do
+ * nothing. */
+typedef struct {
+    bool on;
+    u64  frames;
+    u64  differ;            /* frames with a difference */
+    u64  first_frame;
+    int  first_pixel, first_entry;
+    Rgb8 want, got;
+    bool said;
+} VideoColourCheck;
+
+void video_colour_check_begin(VideoColourCheck *c);    /* on: the env's */
+bool video_colour_check(const Video *v, const u8 *idx, VideoColourCheck *c);
+bool video_colour_report(VideoColourCheck *c, const char *who);
 
 /* The frame's sprites, from the first (on top): begun empty, the screen's
  * pushed, then video_sprites_game, then the game's. A push is refused

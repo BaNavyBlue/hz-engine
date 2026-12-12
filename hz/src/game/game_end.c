@@ -107,7 +107,8 @@ static void winner_show(HzGame *g)
     const HzMenuAssets *m = &g->assets->menu;
     HzFront *f = &g->front;
     front_tiles(g, BIG_FONT_TILE, m->winner_font, sizeof m->winner_font);
-    memcpy(f->palette, m->winner_palette, sizeof m->winner_palette);
+    front_palette_load(g, 0, m->winner_palette,
+                       (int)(sizeof m->winner_palette / sizeof(u16)));
     front_upload_lines(g, 0x07);
     front_set_target(g);
     f->scroll_y_b = -0x58;
@@ -148,11 +149,10 @@ static void winner_show_end(HzGame *g)
  * menu_game_end_step's (GE_PHOTO_STEP, GE_PHOTO_WAIT). */
 static void winner_fade_in(HzGame *g)
 {
-    HzFront *f = &g->front;
-    f->palette[48] = 0;
-    f->palette[49] = 0;
-    memcpy(&f->target[48], g->assets->menu.winner_photo_palette,
-           sizeof g->assets->menu.winner_photo_palette);
+    front_palette_load(g, 48, NULL, 2);
+    front_target_load(g, 48, g->assets->menu.winner_photo_palette,
+                      (int)(sizeof g->assets->menu.winner_photo_palette
+                            / sizeof(u16)));
 }
 
 /* Results_RecordWin ($546FE), its record: with exactly one side the
@@ -331,7 +331,7 @@ HzRun menu_game_end_step(HzGame *g)
         case GE_PLANES:
             front_clear_planes_after(g);
             front_tiles(g, 0x000, m->menu_font, sizeof m->menu_font);
-            memcpy(f->palette, m->menu_palette, sizeof f->palette);
+            front_palette_load(g, 0, m->menu_palette, 64);
             front_set_target(g);
             front_upload_palette(g);
             winner_show(g);

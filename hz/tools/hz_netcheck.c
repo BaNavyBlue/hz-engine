@@ -205,6 +205,31 @@ static void on_sound(void *user, const u8 *bytes, int count)
 }
 
 /* main.c's on_frame, the platform's part a hash. */
+/* (Session 85) HZ_COLOUR_CHECK: every frame's colour plane against the
+ * palette (video.h). */
+static VideoColourCheck g_colour;
+
+static void colour_said(void)
+{
+    video_colour_report(&g_colour, "hz_netcheck");
+}
+
+static void colour_frame(const Video *v, const u8 *idx)
+{
+    if (!video_colour_check(v, idx, &g_colour)) {
+        video_colour_report(&g_colour, "hz_netcheck");
+        exit(1);
+    }
+}
+
+static void colour_begin(void)
+{
+    video_colour_check_begin(&g_colour);
+    if (g_colour.on) {
+        atexit(colour_said);
+    }
+}
+
 static void on_frame(HzGame *g, void *user)
 {
     Run *r = user;
@@ -212,6 +237,7 @@ static void on_frame(HzGame *g, void *user)
         return;
     }
     video_compose(g->video, g_screen);
+    colour_frame(g->video, g_screen);
 
     u64 part[STATE_HASH_PARTS + 2];
     state_hash_parts(g, part);
@@ -341,6 +367,7 @@ int main(int argc, char **argv)
                         "[--frame N FILE]\n");
         return 2;
     }
+    colour_begin();
     static HzAssets assets;
     if (!hz_assets_load(&assets, argv[1])) {
         return 1;

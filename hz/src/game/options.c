@@ -110,7 +110,6 @@ static void draw_panel(HzGame *g)
  * here.) */
 static void setup_before(HzGame *g)
 {
-    HzFront *f = &g->front;
     const HzMenuAssets *m = &g->assets->menu;
     snd_play_music(g, 1);
     snd_start_song(g, 0xFF);
@@ -118,9 +117,7 @@ static void setup_before(HzGame *g)
     front_reset_scroll(g);
     front_clear_sprites(g);
     front_tiles(g, 0x000, m->menu_font, sizeof m->menu_font);
-    for (int i = 0; i < 64; i++) {
-        f->palette[i] = m->menu_palette[i];
-    }
+    front_palette_load(g, 0, m->menu_palette, 64);
     front_upload_palette(g);
 }
 
@@ -593,9 +590,7 @@ static void map_preview(HzGame *g)
     front_text_palette(g, 1);
     front_text_font(g, FONT_PLAIN);
     front_box(g, 25, 2, 8, 8);
-    for (int i = 0; i < 16; i++) {
-        f->palette[48 + i] = map->palette[i];
-    }
+    front_palette_load(g, 48, map->palette, 16);
     front_upload_lines(g, 0x8);
     front_tiles(g, 0x100, map->radar, HZ_RADAR_IMAGE);
     front_picture(g, LAYER_W, 26, 3, 0xE100, 8, 8);

@@ -65,3 +65,30 @@ Cram cram_from_rgb8(u8 r, u8 g, u8 b)
     const u8 rgb[3] = { r, g, b };
     return cram_from_rgb(rgb);
 }
+
+float cram_level(u8 value)
+{
+    for (int l = 0; l < 7; l++) {
+        if (value <= DAC_LADDER[l + 1]) {
+            int lo = DAC_LADDER[l];
+            int hi = DAC_LADDER[l + 1];
+            return (float)l + (float)(value - lo) / (float)(hi - lo);
+        }
+    }
+    return 7.0f;
+}
+
+u8 cram_level_value(float level)
+{
+    if (level <= 0.0f) {
+        return 0;
+    }
+    if (level >= 7.0f) {
+        return 255;
+    }
+    int   l    = (int)level;
+    float part = level - (float)l;
+    float v    = (float)DAC_LADDER[l]
+                 + part * (float)(DAC_LADDER[l + 1] - DAC_LADDER[l]);
+    return (u8)(v + 0.5f);
+}

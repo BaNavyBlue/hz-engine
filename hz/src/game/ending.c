@@ -125,13 +125,10 @@ static void draw_picture(HzGame *g)
 static void show_picture(HzGame *g)
 {
     const HzEndingAssets *e = &g->assets->ending;
-    HzFront *f = &g->front;
     int n = (sides(g) == 2) ? 1 : 0;
     front_tiles(g, PICTURE_TILE, e->pictures[n], sizeof e->pictures[n]);
-    for (int i = 0; i < 16; i++) {
-        f->target[48 + i] = e->picture_palettes[n][i];
-        f->palette[48 + i] = 0;
-    }
+    front_target_load(g, 48, e->picture_palettes[n], 16);
+    front_palette_load(g, 48, NULL, 16);
     draw_picture(g);
 }
 
@@ -139,10 +136,7 @@ static void show_picture(HzGame *g)
  * colour 15 white, 1 the shadow), in CRAM and as the target. */
 static void set_text_palette(HzGame *g)
 {
-    HzFront *f = &g->front;
-    for (int i = 0; i < 16; i++) {
-        f->palette[i] = g->assets->ending.text_palette[i];
-    }
+    front_palette_load(g, 0, g->assets->ending.text_palette, 16);
     front_upload_lines(g, 0x01);
     front_set_target(g);
 }
@@ -158,17 +152,14 @@ static void set_text_palette(HzGame *g)
 static void show_forest(HzGame *g)
 {
     const HzEndingAssets *e = &g->assets->ending;
-    HzFront *f = &g->front;
     draw_picture(g);
-    for (int i = 0; i < 64; i++) {
-        f->palette[i] = 0;
-    }
-    for (int i = 0; i < 16; i++) {
-        f->target[48 + i] = e->forest_palette[i];
-        f->target[32 + i] = e->text_palette[i];
-    }
-    f->target[15] = 0x00EE;
-    f->target[31] = 0x000E;
+    static const u16 YELLOW = 0x00EE;
+    static const u16 RED = 0x000E;
+    front_palette_load(g, 0, NULL, 64);
+    front_target_load(g, 48, e->forest_palette, 16);
+    front_target_load(g, 32, e->text_palette, 16);
+    front_target_load(g, 15, &YELLOW, 1);
+    front_target_load(g, 31, &RED, 1);
 }
 
 /* ENDE on layer B at (12, 12): 4 rows of 16 cells, palette 2. */
@@ -468,16 +459,11 @@ static HzRun preview_step(HzGame *g)
 void game_begin_ending(HzGame *g, int human)
 {
     const HzMenuAssets *m = &g->assets->menu;
-    HzFront *f = &g->front;
     u8 mode = g->options[0];
     g->options[0] = (u8)((mode & ~3) | (human == 2 ? 2 : 1));
     front_init(g);
-    for (int i = 0; i < 48; i++) {
-        f->target[i] = m->winner_palette[i];
-    }
-    for (int i = 0; i < 16; i++) {
-        f->target[48 + i] = m->winner_photo_palette[i];
-    }
+    front_target_load(g, 0, m->winner_palette, 48);
+    front_target_load(g, 48, m->winner_photo_palette, 16);
     g->front_run.preview_mode = mode;
     ending_run_begin(g);
     game_run_begin(g, preview_step, true);

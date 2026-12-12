@@ -274,6 +274,28 @@ it on every outpost of every map. `NET_GAME_CODE` is 16.
 * **The leak check:** the 10 changed files, none with the game's data.
 * **Identity:** as before; none of the owner's words in the changed files.
 
+### The sync of 2026-12-12 (not tagged)
+
+From the private tree's commit "Step 3 begun, art as pictures: its plan,
+and piece 1, the colour path ...". Step 3 of `hz/docs/hackable.md` makes
+the art full-colour pictures, as PS2's are; its first piece gives every
+palette entry a shade (`Shade`, `hz/src/core/video.h`): what the game
+means by it (the art's colour, a colour cycle's, the fades as colour
+maths), from which each frame's colours are made beside the palette's.
+`HZ_COLOUR_CHECK=1` proves them equal on every frame a tool composes.
+Nothing changes on screen and nothing a network game compares changed, so
+`NET_GAME_CODE` stays 16 and no release is cut (as for 2026-11-29's).
+
+* **The sync:** 286 files, the author's name put as "the owner" 222
+  times, and nothing left for its checks to refuse; 19 files changed.
+* **The files:** `hz_assets IMAGE` made 144; 149 of 149 as proved. The
+  network id is `DFAE7776C330B955`, the private commit's and v0.1.4's.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` build
+  with no warnings (MSYS2 UCRT64, Q v1.5.4).
+* **The leak check:** the 19 changed files and the sync's mark, none with
+  the game's data.
+* **Identity:** as before; none of the owner's words in the changed files.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)

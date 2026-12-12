@@ -1,5 +1,6 @@
 #include "video.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -91,6 +92,7 @@ void video_start_game(Video *v, bool split)
     memset(v->scroll_x, 0, sizeof v->scroll_x);
     memset(v->scroll_y, 0, sizeof v->scroll_y);
     memset(v->colours, 0, sizeof v->colours);
+    memset(v->shades, 0, sizeof v->shades);     /* black, as loaded */
     sprites_clear(v);
     tell(v, &(VideoChange){ .what = VIDEO_DID_START_GAME, .flag = split });
 }
@@ -201,6 +203,236 @@ void video_set_colours(Video *v, int first, const Cram *colours, int n)
 Cram video_colour(const Video *v, int index)
 {
     return v->colours[index & (VIDEO_COLOURS - 1)];
+}
+
+/* -- (session 85) the colour path ------------------------------------------ */
+
+Shade shade_load(Cram c)
+{
+    Shade s;
+    memset(&s, 0, sizeof s);
+    s.own = cram_to_rgb8(c);
+    return s;
+}
+
+Shade shade_glow(Cram c)
+{
+    Shade s = shade_load(c);
+    s.glow = true;
+    return s;
+}
+
+static bool rgb_same(Rgb8 a, Rgb8 b)
+{
+    return a.r == b.r && a.g == b.g && a.b == b.b;
+}
+
+bool shade_add(Shade *s, ShadeKind kind, bool first, Rgb8 from)
+{
+    if (s->count > 0) {
+        ShadeStep *last = &s->step[s->count - 1];
+        if (last->kind == kind && last->first == first
+            && rgb_same(last->from, from) && last->amount < 0xFF) {
+            last->amount++;
+            return true;
+        }
+    }
+    if (s->count >= SHADE_STEPS) {
+        return false;
+    }
+    ShadeStep *n = &s->step[s->count++];
+    n->kind = (u8)kind;
+    n->amount = 1;
+    n->first = first;
+    n->from = from;
+    return true;
+}
+
+bool shade_add_amount(Shade *s, ShadeKind kind, u8 amount)
+{
+    if (s->count >= SHADE_STEPS) {
+        return false;
+    }
+    ShadeStep *n = &s->step[s->count++];
+    memset(n, 0, sizeof *n);
+    n->kind = (u8)kind;
+    n->amount = amount;
+    return true;
+}
+
+/* One channel a level towards `goal`, as the game's palette steps go:
+ * never past it, and up never past 7 (SHADE_MAP_IN's overshoot). */
+static float toward(float x, float goal, bool cap7)
+{
+    if (x < goal) {
+        float n = (x + 1.0f < goal) ? x + 1.0f : goal;
+        if (cap7 && n > 7.0f) {
+            n = (x > 7.0f) ? x : 7.0f;
+        }
+        return n;
+    }
+    if (x > goal) {
+        return (x - 1.0f > goal) ? x - 1.0f : goal;
+    }
+    return x;
+}
+
+static float level_down(float l, float by)
+{
+    return (l > by) ? l - by : 0.0f;
+}
+
+/* One step on one channel at level `l` (the colour so far); `from` is the
+ * channel's level in the step's starting colour (SHADE_TOWARD). */
+static float step_channel(const ShadeStep *st, float l, float from)
+{
+    switch (st->kind) {
+    case SHADE_DARKEN:
+        /* M_PaletteApplyFade takes amount off the channel's nibble (two a
+         * level) and drops the low bit: ceil(amount / 2) whole levels. */
+        return level_down(l, (float)((st->amount + 1) / 2));
+    case SHADE_TOWARD: {
+        float x = from;
+        for (int i = 0; i < st->amount && x != l; i++) {
+            x = toward(x, l, false);
+        }
+        return x;
+    }
+    case SHADE_MAP_IN: {
+        float x = 0.0f;
+        for (int i = 0; i < st->amount; i++) {
+            bool over = i < 8 && !(st->first && i >= 2);
+            x = toward(x, over ? l + 2.0f : l, true);
+        }
+        return x;
+    }
+    case SHADE_MAP_OUT:
+        return level_down(l, (float)st->amount);
+    default:
+        return l;
+    }
+}
+
+Rgb8 shade_apply(const Shade *s, Rgb8 colour)
+{
+    /* A glow's colour stands in for the art's; the steps after it still
+     * work on it (the SEGA logo's fade out darkens its cycling colours:
+     * M_PaletteSetTarget takes them for the target first). */
+    if (s->glow) {
+        colour = s->own;
+    }
+    if (s->count == 0) {
+        return colour;
+    }
+    float c[3] = { cram_level(colour.r), cram_level(colour.g),
+                   cram_level(colour.b) };
+    for (int k = 0; k < s->count; k++) {
+        const ShadeStep *st = &s->step[k];
+        float from[3] = { cram_level(st->from.r), cram_level(st->from.g),
+                          cram_level(st->from.b) };
+        for (int ch = 0; ch < 3; ch++) {
+            c[ch] = step_channel(st, c[ch], from[ch]);
+        }
+    }
+    Rgb8 out = { cram_level_value(c[0]), cram_level_value(c[1]),
+                 cram_level_value(c[2]) };
+    return out;
+}
+
+Rgb8 shade_colour(const Shade *s)
+{
+    return shade_apply(s, s->own);
+}
+
+void video_load_colours(Video *v, int first, const Cram *colours, int n)
+{
+    for (int i = 0; i < n; i++) {
+        Cram c = (colours != NULL) ? colours[i] : 0;
+        video_set_colour(v, first + i, c);
+        v->shades[(first + i) & (VIDEO_COLOURS - 1)] = shade_load(c);
+    }
+}
+
+void video_glow(Video *v, int index, Cram colour)
+{
+    video_set_colour(v, index, colour);
+    v->shades[index & (VIDEO_COLOURS - 1)] = shade_glow(colour);
+}
+
+void video_shades(Video *v, int first, const Shade *shades, int n)
+{
+    for (int i = 0; i < n; i++) {
+        v->shades[(first + i) & (VIDEO_COLOURS - 1)] = shades[i];
+    }
+}
+
+void video_compose_colour(const Video *v, const u8 *idx, Rgb8 *out)
+{
+    Rgb8 lut[VIDEO_COLOURS];
+    for (int i = 0; i < VIDEO_COLOURS; i++) {
+        lut[i] = shade_colour(&v->shades[i]);
+    }
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        out[i] = lut[idx[i] & (VIDEO_COLOURS - 1)];
+    }
+}
+
+void video_colour_check_begin(VideoColourCheck *c)
+{
+    memset(c, 0, sizeof *c);
+    const char *e = getenv("HZ_COLOUR_CHECK");
+    c->on = e != NULL && e[0] != '\0' && e[0] != '0';
+}
+
+bool video_colour_check(const Video *v, const u8 *idx, VideoColourCheck *c)
+{
+    if (!c->on) {
+        return true;
+    }
+    Rgb8 shown[VIDEO_COLOURS];
+    Rgb8 want[VIDEO_COLOURS];
+    for (int i = 0; i < VIDEO_COLOURS; i++) {
+        shown[i] = shade_colour(&v->shades[i]);
+        want[i] = cram_to_rgb8(v->colours[i]);
+    }
+    c->frames++;
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        int e = idx[i] & (VIDEO_COLOURS - 1);
+        if (!rgb_same(shown[e], want[e])) {
+            if (c->differ == 0) {
+                c->first_frame = c->frames;
+                c->first_pixel = i;
+                c->first_entry = e;
+                c->want = want[e];
+                c->got = shown[e];
+            }
+            c->differ++;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool video_colour_report(VideoColourCheck *c, const char *who)
+{
+    if (!c->on || c->said) {
+        return c->differ == 0;
+    }
+    c->said = true;
+    if (c->differ == 0) {
+        fprintf(stderr, "%s: colour check: %llu frames, the colour plane "
+                "as the palette's\n", who, (unsigned long long)c->frames);
+        return true;
+    }
+    fprintf(stderr, "%s: colour check: %llu of %llu frames differ; the "
+            "first, frame %llu, pixel (%d, %d), colour %d: %02X%02X%02X "
+            "where the palette's is %02X%02X%02X\n", who,
+            (unsigned long long)c->differ, (unsigned long long)c->frames,
+            (unsigned long long)c->first_frame,
+            c->first_pixel % SCREEN_W, c->first_pixel / SCREEN_W,
+            c->first_entry, c->got.r, c->got.g, c->got.b, c->want.r,
+            c->want.g, c->want.b);
+    return false;
 }
 
 /* -- sprites ------------------------------------------------------------ */

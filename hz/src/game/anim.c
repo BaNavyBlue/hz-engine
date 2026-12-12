@@ -109,7 +109,7 @@ void map_anim_tiles_upload(HzGame *g)
         /* ColourCycleCRAM's commands name the colours by their CRAM
          * address: line 0's colours 2 and $B. */
         int entry = (int)((COLOUR_CYCLE_CRAM[k] >> 17) & 0x3F);
-        video_set_colour(v, entry,
-                         g->assets->colour_cycles[k][g->colour_cycle[k] & 0x0F]);
+        video_glow(v, entry,
+                   g->assets->colour_cycles[k][g->colour_cycle[k] & 0x0F]);
     }
 }

@@ -107,6 +107,9 @@ static void clear_units(HzGame *g)
     units_clear_all(g);
     memcpy(g->map_palette, g->assets->map[0].palette,
            sizeof g->map_palette);
+    for (int i = 0; i < 16; i++) {
+        g->map_shade[i] = shade_load(g->map_palette[i]);
+    }
     sprites_build(g);
 }
 
@@ -188,8 +191,11 @@ static void palette_fade_out_step(HzGame *g)
             }
         }
         g->map_palette[i] = c;
+        shade_add(&g->map_shade[i], SHADE_MAP_OUT, false,
+                  (Rgb8){ 0, 0, 0 });
     }
     video_set_colours(g->video, 0, g->map_palette, 16);
+    video_shades(g->video, 0, g->map_shade, 16);
 }
 
 /* -3..3 (the 68k's -3..4, a 4 made 0). */

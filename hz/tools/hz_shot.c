@@ -225,10 +225,36 @@ static bool write_raw(const char *path, const Shot *s, const Vdp *v)
     return fclose(f) == 0;
 }
 
+/* (Session 85) HZ_COLOUR_CHECK: every frame's colour plane against the
+ * palette (video.h). */
+static VideoColourCheck g_colour;
+
+static void colour_said(void)
+{
+    video_colour_report(&g_colour, "hz_shot");
+}
+
+static void colour_frame(const Video *v, const u8 *idx)
+{
+    if (!video_colour_check(v, idx, &g_colour)) {
+        video_colour_report(&g_colour, "hz_shot");
+        exit(1);
+    }
+}
+
+static void colour_begin(void)
+{
+    video_colour_check_begin(&g_colour);
+    if (g_colour.on) {
+        atexit(colour_said);
+    }
+}
+
 static void on_frame(HzGame *g, void *user)
 {
     Shot *s = user;
     video_compose(g->video, s->idx);
+    colour_frame(g->video, s->idx);
     if (s->raw_dir != NULL) {
         char path[1024];
         snprintf(path, sizeof path, "%s/f%04d.raw", s->raw_dir, s->raw_no++);
@@ -589,6 +615,7 @@ int main(int argc, char **argv)
     if (argc < 3) {
         return usage();
     }
+    colour_begin();
     const char *assets_path = argv[1];
     const char *out_path = argv[2];
     int map = 0;

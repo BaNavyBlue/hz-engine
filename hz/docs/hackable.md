@@ -519,6 +519,101 @@ AI's arena games (256) the same as aa2698c's, game for game. So step 2
 is done: the game runs a frame at a time, and every frame is the one it
 made before, in the same order. `NET_GAME_CODE` stays 13 for it.
 
+## Step 3 as it goes
+
+The owner, 2026-12-11, asked to start it: "hackably hell yes".
+
+**Where PS2 is with it** (its docs/asset_format.md, "The order"): the
+colour plane (build 140), the colour path (141), the CRT chain on the
+colour plane (141a), then the nametable pictures: portraits and cut-scene
+pictures, each bound over the cells it was made from, its old loader
+deleted once proved (142-156). Its sprites (party, people, monsters),
+world maps and windows are not pictures yet. This port's art is mostly
+sprites and maps, so here those come sooner, by the same rules: a
+picture is a full-colour RGBA PNG of what the screen shows, a JSON
+description a thing (layout A, `assets/art/<kind>/<thing>/`), colour
+cycles as glow masks, team colours as a team mask (answer 1 below), every
+kind proved equal to the old way on every check before its old loader
+goes.
+
+**The pieces, in order** (each its own commit, proved before the next):
+
+1. **The colour path** (PS2's 140 and 141 in one): every frame composed
+   as colour beside its palette indices, the colours worked out from what
+   each palette write means -- the art's own colours as loaded, a colour
+   cycle's colour, a fade as colour maths on the art's colour -- and never
+   read from the palette. Proved: the colour plane equals the palette
+   through the DAC on every frame the checks compose. Nothing changes on
+   screen.
+2. **The platforms show the colour plane**; the CRT chain on colour
+   (PS2's 141a: `crt_down_rgb`, `crt_sharp_rgb`, the beam by value);
+   `make crt_check`, `crt_gpu_check`.
+3. **The screens' pictures**: the title's photo and logo, the SEGA logo
+   and the copyright line (each with its glow mask), WINNER and its photo,
+   the endings' pictures, the HUD strip's frame: `assets/art/screens/`,
+   each bound over its cells, its tiles kept as the reference until
+   proved, then their loaders out.
+4. **Sprites**: a folder a unit type (its headings as frames, its
+   turret), the mech (jet, robot, shadow, debris), shots, the HUD's
+   sprites and alerts, the order menu's icons and radar; team colours by
+   the team mask; the repair truck's colour tables as its masks.
+5. **Maps**: each map's tiles as full-colour tile pictures for Tiled, the
+   colour cycle's glow mask, the animated tiles as frames.
+6. **The fonts**, and the menus' characters.
+7. The extractor writes only the new files; `make roundtrip` packs the
+   pictures back through the palette; the old files and loaders gone.
+8. HD (`assets/art_hd/`), once there is painted art (PS2's answer 5).
+
+**Piece 1 (session 85), the colour path.** Every palette entry has a
+*shade* beside its colour (`Shade`, src/core/video.h): what the game means
+by the entry -- the art's own colour as loaded, a colour an effect writes
+(a *glow*), or the art's colour under up to three steps of the game's
+fades -- and `shade_colour` works out what it shows. `video_compose_colour`
+makes a frame's colour plane from the shades, never from the palette.
+The steps are the game's palette arithmetic in levels on the DAC ladder
+(`cram_level`, `cram_level_value`: a value between two of the ladder's
+is a level between theirs, so a painted colour fades as smoothly as a
+native one):
+
+| shade step | the game's | what it does to each channel |
+|---|---|---|
+| `SHADE_DARKEN` *by* | M_PaletteApplyFade (the menus' fades, the copyright's fade in), m_fade_level / 2 | ceil(*by* / 2) levels down, to 0 |
+| `SHADE_TOWARD` *n*, from *c* | M_PaletteStepToTarget *n* times (the title's photo from white, WINNER's photo from black) | *n* levels from *c*'s towards the colour, never past it |
+| `SHADE_MAP_IN` *n* | Palette_FadeInMap's first *n* steps | from black, a level a step towards the colour + 2 (never past 7; colour 0 only for 2 steps, the rest for 8), then towards the colour |
+| `SHADE_MAP_OUT` *n* | Palette_FadeOutStep *n* times (the game's end) | *n* levels down, to 0 |
+
+Who writes what (every palette write now comes with its shade; a write
+without one shows in the check): the game's sprite and HUD palettes, line
+0 cleared (`video_load_colours`, loads); the map's two cycling colours
+(`video_glow`); the map's fade in and the game over's fade out
+(`g->map_shade` beside `g->map_palette`, uploaded with it); the menus'
+m_palette and m_palette_target (`f->shade`, `f->target_shade`, written
+only through `front_palette_load`, `front_target_load`,
+`front_palette_glow`, and stepped by `front_set_target`,
+`front_step_to_target` and `front_apply_fade` as the palettes are; the
+SEGA logo's and the copyright line's cycles are glows). A glow stands in
+for the art's colour and the steps after it still work on it: the SEGA
+logo's fade out takes its cycling colours for the fade's target
+(M_PaletteSetTarget) and darkens them -- the first run of the check found
+that, in 19 of the 32 netcheck seeds, where a glow had been shown as it
+was. A quirk keeps its
+meaning: Start during the copyright's fade in leaves lines 0-2 darkened
+in m_palette and the fade to black starts there, so those entries' shades
+carry two DARKEN steps.
+
+**The proof**, `HZ_COLOUR_CHECK=1` on any tool that composes frames
+(hz_shot, hz_netcheck, the game and hz_headless): every frame, each
+pixel's shade colour against its palette colour through the DAC; the
+first frame that differs stops the tool with the place, the colour
+and the palette's. Nothing changed on screen: the platforms still draw
+the palette (piece 2 shows the colour plane). Session 85's runs: the
+netcheck's 32 seeds of 200,000 frames (29.6 hours of play: the title,
+options, 78 games, 46 game overs and their end screens, 6 attract demos),
+every frame as the palette and every seed hashed as before; the title
+left alone and both endings, 30,000 frames each; `make shots units pans`,
+142,968 frames. (Give the variable to make, `make HZ_COLOUR_CHECK=1 X`:
+on Windows an exported one does not reach the recipes.)
+
 ## Answered by the owner (2026-11-26, session 81)
 
 1. **Team colours: one picture and a team mask.** A unit's picture is

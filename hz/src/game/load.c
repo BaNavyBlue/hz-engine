@@ -216,8 +216,8 @@ HzRun game_load_map_step(HzGame *g)
             return HZ_RUN_FRAME;
         }
         case LOAD_SCREEN: {
-            video_set_colours(g->video, 16, a->game_palettes,
-                              48);                      /* .palettes */
+            video_load_colours(g->video, 16, a->game_palettes,
+                               48);                     /* .palettes */
             game_display_off(g);
             screen_init_game(g);
             load_screen_start(g);
@@ -265,9 +265,7 @@ HzRun game_load_map_step(HzGame *g)
             return load_wait(g);
         }
         default: {                                      /* LOAD_CLEAR */
-            for (int i = 0; i < 16; i++) {              /* .clear_line0 */
-                video_set_colour(g->video, i, 0);
-            }
+            video_load_colours(g->video, 0, NULL, 16);  /* .clear_line0 */
             return load_done(g);
         }
     }

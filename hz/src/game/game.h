@@ -867,6 +867,9 @@ typedef struct {
     bool screen_on;         /* m_vdp_reg1's b6: the menus' screen on */
     u16 palette[64];        /* m_palette: CRAM as the menus want it */
     u16 target[64];         /* m_palette_target */
+    Shade shade[64];        /* (session 85) m_palette as the colour path has it
+                               (video.h): each entry's meaning */
+    Shade target_shade[64]; /* m_palette_target's */
     s16 fade_level;         /* m_fade_level: 0 full colour to $1F black */
     s16 cycle_pos;          /* m_cycle_pos: bytes into a colour cycle */
     s16 cycle_timer;        /* m_cycle_timer: a step when it runs out */
@@ -1318,6 +1321,8 @@ struct HzGame {
     u16      fade_steps;        /* v_fade_steps: Palette_FadeOutStep's
                                    steps left (Game_Over's fade) */
     u16      map_palette[16];   /* v_map_palette */
+    Shade    map_shade[16];     /* (session 85) v_map_palette as the colour
+                                   path has it (video.h) */
 
     /* -- $FFD654 block ------------------------------------------------ */
     u8            scroll_queued[4]; /* v_scroll_queued: row A, column A,

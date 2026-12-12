@@ -53,13 +53,10 @@ void front_display_off(HzGame *g)
  * off); m_palette cleared and uploaded. */
 void front_init(HzGame *g)
 {
-    HzFront *f = &g->front;
     g->frame_work_on = false;
     video_start_menus(g->video);
     front_display_off(g);
-    for (int i = 0; i < 64; i++) {
-        f->palette[i] = 0;
-    }
+    front_palette_load(g, 0, NULL, 64);
     front_upload_palette(g);
 }
 
@@ -261,6 +258,8 @@ void front_upload_lines(HzGame *g, unsigned mask)
         if (mask & (1u << line)) {
             video_set_colours(g->video, line * 16,
                               &g->front.palette[line * 16], 16);
+            video_shades(g->video, line * 16, &g->front.shade[line * 16],
+                         16);
         }
     }
 }
@@ -276,10 +275,38 @@ void front_upload_palette(HzGame *g)
  * m_palette_pending, which only code nothing calls sets.) */
 void front_clear_palette(HzGame *g)
 {
-    for (int i = 0; i < 64; i++) {
-        g->front.palette[i] = 0;
-    }
+    front_palette_load(g, 0, NULL, 64);
     front_upload_palette(g);
+}
+
+/* (Session 85) front.h. */
+void front_palette_load(HzGame *g, int first, const u16 *colours, int n)
+{
+    HzFront *f = &g->front;
+    for (int i = 0; i < n; i++) {
+        u16 c = (colours != NULL) ? colours[i] : 0;
+        f->palette[(first + i) & 63] = c;
+        f->shade[(first + i) & 63] = shade_load(c);
+    }
+}
+
+void front_target_load(HzGame *g, int first, const u16 *colours, int n)
+{
+    HzFront *f = &g->front;
+    for (int i = 0; i < n; i++) {
+        u16 c = (colours != NULL) ? colours[i] : 0;
+        f->target[(first + i) & 63] = c;
+        f->target_shade[(first + i) & 63] = shade_load(c);
+    }
+}
+
+void front_palette_glow(HzGame *g, int first, const u16 *colours, int n)
+{
+    HzFront *f = &g->front;
+    for (int i = 0; i < n; i++) {
+        f->palette[(first + i) & 63] = colours[i];
+        f->shade[(first + i) & 63] = shade_glow(colours[i]);
+    }
 }
 
 /* M_PaletteSetTarget ($56FE0) */
@@ -287,6 +314,7 @@ void front_set_target(HzGame *g)
 {
     for (int i = 0; i < 64; i++) {
         g->front.target[i] = g->front.palette[i];
+        g->front.target_shade[i] = g->front.shade[i];
     }
 }
 
@@ -301,6 +329,31 @@ static u16 step_channel(u16 now, u16 want, u16 mask, u16 step)
     return (u16)(now < want ? now + step : now - step);
 }
 
+/* (Session 85) Is `s` the target's shade `t` with a run of steps towards
+ * it after (one SHADE_TOWARD step more than `t` has)? */
+static bool same_rgb(Rgb8 a, Rgb8 b)
+{
+    return a.r == b.r && a.g == b.g && a.b == b.b;
+}
+
+static bool stepped_from(const Shade *s, const Shade *t)
+{
+    if (s->count != t->count + 1 || s->glow != t->glow
+        || !same_rgb(s->own, t->own)
+        || s->step[t->count].kind != SHADE_TOWARD) {
+        return false;
+    }
+    for (int k = 0; k < t->count; k++) {
+        const ShadeStep *a = &s->step[k];
+        const ShadeStep *b = &t->step[k];
+        if (a->kind != b->kind || a->amount != b->amount
+            || a->first != b->first || !same_rgb(a->from, b->from)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* M_PaletteStepToTarget ($57086): every colour's three channels a level
  * towards m_palette_target. */
 void front_step_to_target(HzGame *g)
@@ -312,6 +365,17 @@ void front_step_to_target(HzGame *g)
         f->palette[i] = (u16)(step_channel(c, t, 0x0E00, 0x200)
                               | step_channel(c, t, 0x00E0, 0x20)
                               | step_channel(c, t, 0x000E, 0x2));
+        /* The colour path: the target's shade, stepped from what the
+         * entry showed before the first step (a run of steps one step
+         * more each time). */
+        Shade *s = &f->shade[i];
+        const Shade *ts = &f->target_shade[i];
+        bool more = stepped_from(s, ts);
+        Rgb8 from = more ? s->step[ts->count].from : shade_colour(s);
+        if (!more) {
+            *s = *ts;
+        }
+        shade_add(s, SHADE_TOWARD, false, from);
     }
 }
 
@@ -333,6 +397,10 @@ void front_apply_fade(HzGame *g)
         u16 gr = darken((t >> 4) & 0xF, by);
         u16 b = darken(t >> 8, by);
         f->palette[i] = (u16)(((b << 8) | (gr << 4) | r) & 0x0EEE);
+        f->shade[i] = f->target_shade[i];
+        if (by != 0) {
+            shade_add_amount(&f->shade[i], SHADE_DARKEN, (u8)by);
+        }
     }
 }
 

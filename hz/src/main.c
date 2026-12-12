@@ -966,6 +966,31 @@ static void net_frame(Host *h, HzGame *g)
     platform_pace_slow(h->platform, net_game_slow(c) / PACE_HZ);
 }
 
+/* (Session 85) HZ_COLOUR_CHECK: every frame's colour plane against the
+ * palette (video.h). */
+static VideoColourCheck g_colour;
+
+static void colour_said(void)
+{
+    video_colour_report(&g_colour, "hz");
+}
+
+static void colour_frame(const Video *v, const u8 *idx)
+{
+    if (!video_colour_check(v, idx, &g_colour)) {
+        video_colour_report(&g_colour, "hz");
+        exit(1);
+    }
+}
+
+static void colour_begin(void)
+{
+    video_colour_check_begin(&g_colour);
+    if (g_colour.on) {
+        atexit(colour_said);
+    }
+}
+
 static void on_frame(HzGame *g, void *user)
 {
     Host *h = user;
@@ -973,6 +998,7 @@ static void on_frame(HzGame *g, void *user)
         return;
     }
     video_compose(g->video, h->idx);
+    colour_frame(g->video, h->idx);
     if (h->net_game) {
         net_frame(h, g);        /* (session 56) */
         return;
@@ -1316,6 +1342,7 @@ static int usage(void)
 int main(int argc, char **argv)
 {
     platform_startup();
+    colour_begin();
     const char *assets_dir = "assets";
     bool assets_given = false;
     const char *mods_dir = getenv("HZ_MODS");

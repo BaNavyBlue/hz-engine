@@ -106,6 +106,7 @@ static u16 step_entry(u16 cur, u16 target, u8 extra)
 static void upload_line0(HzGame *g)
 {
     video_set_colours(g->video, 0, g->map_palette, 16);
+    video_shades(g->video, 0, g->map_shade, 16);
 }
 
 /* Palette_FadeInMap ($943E): CRAM line 0 from black to the map's palette.
@@ -120,6 +121,7 @@ void palette_fade_in_map_begin(HzGame *g)
 {
     for (int i = 0; i < 16; i++) {                      /* .clear */
         g->map_palette[i] = 0;
+        g->map_shade[i] = shade_load(0);
     }
     g->fade_in_map_frame = 0;
 }
@@ -144,6 +146,12 @@ HzRun palette_fade_in_map_step(HzGame *g)
             extra = 2;
         }
         g->map_palette[i] = step_entry(g->map_palette[i], target[i], extra);
+        /* The colour path: the map's own colour, faded in this far. */
+        g->map_shade[i] = shade_load(target[i]);
+        g->map_shade[i].step[0].kind = SHADE_MAP_IN;
+        g->map_shade[i].step[0].amount = (u8)(step + 1);
+        g->map_shade[i].step[0].first = i == 0;
+        g->map_shade[i].count = 1;
     }
     return HZ_RUN_FRAME;
 }

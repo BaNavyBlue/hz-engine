@@ -31,4 +31,13 @@ Cram cram_from_rgb8(u8 r, u8 g, u8 b);
 void cram_rgb(Cram c, u8 rgb[3]);
 Cram cram_from_rgb(const u8 rgb[3]);
 
+/* (Session 85) A channel's place on the ladder, for any 8-bit value: its
+ * level, 0.0..7.0, a whole number where the ladder has the value and in
+ * between where it has not (on the line between its two neighbours); and
+ * back, rounded to the nearest 8-bit value. The game's fades work in
+ * levels; a colour not on the ladder (a painted picture's) is faded this
+ * way. */
+float cram_level(u8 value);
+u8    cram_level_value(float level);
+
 #endif /* HZ_CRAM_H */

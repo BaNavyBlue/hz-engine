@@ -36,9 +36,7 @@ static void cycle_sega_colours(HzGame *g)
     }
     int from = f->cycle_pos / 2;
     f->cycle_pos -= 2;
-    for (int i = 0; i < 11; i++) {
-        f->palette[2 + i] = g->assets->menu.sega_cycle[from + i];
-    }
+    front_palette_glow(g, 2, &g->assets->menu.sega_cycle[from], 11);
 }
 
 /* Title_SegaLogo ($53296): the logo in SegaLogoPalette, 130
@@ -48,9 +46,7 @@ static void cycle_sega_colours(HzGame *g)
 static void sega_logo(HzGame *g)
 {
     HzFront *f = &g->front;
-    for (int i = 0; i < 16; i++) {
-        f->palette[i] = g->assets->menu.sega_palette[i];
-    }
+    front_palette_load(g, 0, g->assets->menu.sega_palette, 16);
     front_upload_lines(g, 0x1);
     front_picture(g, LAYER_W, 14, 12, 0x8480, 12, 4);
     front_display_on(g);
@@ -67,11 +63,12 @@ static void sega_logo(HzGame *g)
  * the port has it in the assets.) */
 static void load_logo(HzGame *g)
 {
-    HzFront *f = &g->front;
     const u8 *pal = g->assets->menu.title_logo + 319 * 32;
+    u16 colours[16];
     for (int i = 0; i < 16; i++) {
-        f->palette[i] = (u16)((pal[i * 2] << 8) | pal[i * 2 + 1]);
+        colours[i] = (u16)((pal[i * 2] << 8) | pal[i * 2 + 1]);
     }
+    front_palette_load(g, 0, colours, 16);
     front_upload_lines(g, 0x1);
     front_set_target(g);
 }
@@ -98,9 +95,11 @@ static void show_tank_photo(HzGame *g)
 
 static void photo_grey(HzGame *g, u16 grey)
 {
+    u16 colours[16];
     for (int i = 0; i < 16; i++) {
-        g->front.palette[16 + i] = grey;
+        colours[i] = grey;
     }
+    front_palette_load(g, 16, colours, 16);
 }
 
 /* Title_FadeInPhoto ($5325C): line 1's target the photo's palette; 8
@@ -108,10 +107,7 @@ static void photo_grey(HzGame *g, u16 grey)
  * (Session 80) The steps are title_run_step's (T_PHOTO_FADE). */
 static void fade_in_photo(HzGame *g)
 {
-    HzFront *f = &g->front;
-    for (int i = 0; i < 16; i++) {
-        f->target[16 + i] = g->assets->menu.tank_photo_palette[i];
-    }
+    front_target_load(g, 16, g->assets->menu.tank_photo_palette, 16);
 }
 
 /* Title_SlideLogo ($53190): 8 steps; in each, every tile of the logo is
@@ -147,9 +143,7 @@ static void cycle_copyright(HzGame *g)
     }
     int from = f->cycle_pos / 2;
     f->cycle_pos -= 2;
-    for (int i = 0; i < 9; i++) {
-        f->palette[48 + 6 + i] = g->assets->menu.copyright_cycle[from + i];
-    }
+    front_palette_glow(g, 48 + 6, &g->assets->menu.copyright_cycle[from], 9);
 }
 
 /* Is the title song still playing? Title_WaitStart asks the Z80 (its
@@ -179,9 +173,7 @@ static void wait_start(HzGame *g)
     front_picture(g, LAYER_W, 8, 23, (u16)(text + 16), 24, 1);
     f->cycle_pos = 0x1C;
     f->cycle_timer = 0;
-    for (int i = 0; i < 16; i++) {
-        f->target[48 + i] = g->assets->menu.copyright_palette[i];
-    }
+    front_target_load(g, 48, g->assets->menu.copyright_palette, 16);
     g->front_run.start = false;
     f->fade_level = 0x20;
 }

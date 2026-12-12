@@ -107,6 +107,14 @@ void front_clear_palette(HzGame *g);        /* M_ClearPalette */
 void front_set_target(HzGame *g);           /* M_PaletteSetTarget */
 void front_step_to_target(HzGame *g);       /* M_PaletteStepToTarget */
 void front_apply_fade(HzGame *g);           /* M_PaletteApplyFade */
+
+/* (Session 85) m_palette's and m_palette_target's entries `first` to
+ * `first + n - 1` set, with the colour path's shades (video.h): as the
+ * art's own colours (NULL: black), or as colours an effect writes (a
+ * colour cycle). Every write to either goes through these. */
+void front_palette_load(HzGame *g, int first, const u16 *colours, int n);
+void front_target_load(HzGame *g, int first, const u16 *colours, int n);
+void front_palette_glow(HzGame *g, int first, const u16 *colours, int n);
 void front_play_sfx(HzGame *g, u8 sfx);     /* M_Snd_PlaySfxNow + FlushSfx */
 
 /* -- title.c, options.c ------------------------------------------------ */
