@@ -6,7 +6,8 @@
 #include "video.h"
 
 /* The CRT simulation, brought over from the PS2 port (its src/core/crt.c
- * and crt.h, builds 105-108a) line for line, so a fix can go either way:
+ * and crt.h, builds 105-108a, and 141a's colour plane in HZ session 86)
+ * line for line, so a fix can go either way:
  * only the includes differ (cram.h for PS2's palette.h) and the headless
  * platform's variable, HZ_DISPLAY for HZ_DISPLAY. The "(build N)" marks
  * are PS2's builds; docs/crt.md is PS2's account, with a note on what
@@ -209,8 +210,9 @@ void crt_mask_full(CrtMask mask, CrtSubpixels sub, int triad, int k,
 void crt_mask_at(const CrtPlan *p, int x, int y, double w[3]);
 
 /* The source frame: 320 x 224 linear drive levels (0..1), three channels,
- * row major -- the palette index through the DAC ladder and the set's
- * gamma. */
+ * row major -- (build 141a; HZ session 86) each pixel's colour, a gun's
+ * 8-bit value (the DAC ladder's output while the art is the cartridge's),
+ * through the set's gamma: crt_value_linear. */
 typedef struct {
     float lin[SCREEN_H][SCREEN_W][3];
 } CrtSource;
@@ -218,6 +220,14 @@ typedef struct {
 /* A CRAM word's three levels, through the measured ladder (palette.c) and
  * CRT_GAMMA. */
 void crt_cram_linear(Cram c, double out[3]);
+
+/* (build 141a) A gun's 8-bit value through CRT_GAMMA: the drive of a
+ * colour-plane channel. crt_cram_linear is this on the ladder's values. */
+double crt_value_linear(u8 v);
+
+/* (build 141a) A frame's colour plane (320 x 224, the colour path's:
+ * video_frame_colour) as the model's source. */
+void crt_source_colour(CrtSource *s, const Rgb8 *colour);
 
 /* Renders the display pixels [x0, x0+w) x [y0, y0+h) of the output into
  * `out` (w * h * 3 floats, row major): linear light in the display's
@@ -247,6 +257,8 @@ void crt_render(const CrtPlan *p, const CrtSource *src, int x0, int y0,
 #define CRT_LEVELS       8      /* a gun's DAC levels (palette.c's ladder) */
 #define CRT_ACROSS_TAPS  8      /* source columns a display pixel sums     */
 #define CRT_LINE_REACH   3      /* lines either side a display row sums    */
+#define CRT_BEAM_ROWS    256    /* (build 141a) the beam table's rows: a
+                                   gun's 8-bit value, the colour plane's */
 
 /* (build 108) The encode the across and flat passes do, as numbers from
  * here: which (CrtEncode), the matrix into Rec.2020 (PQ; BT.2087's, from
@@ -299,7 +311,9 @@ typedef struct {
      * the picture (build 107's six FAILs). */
     int    mask_phase;
     int    beam_w;              /* 7 k: offsets -3k .. 4k-1 from a line's top */
-    float *beam;                /* [CRT_LEVELS][beam_w]: R32 float          */
+    float *beam;                /* [CRT_BEAM_ROWS][beam_w]: R32 float, by
+                                   the gun's 8-bit value (build 141a; by
+                                   DAC level, 8 rows, before)              */
     int    across_w;            /* the output's width                        */
     float *across;              /* [3][across_w][4]: RGBA32 float; rows 0-1
                                    taps 0-3 and 4-7, row 2 (lo, 0, 0, 0)     */
@@ -321,11 +335,11 @@ void crt_tables_free(CrtTables *t);
 
 /* The two passes on the CPU, in float as the shaders do them -- a mirror to
  * check the tables and the passes against crt_render here, where no GPU
- * is. `index` is the 320 x 224 frame of palette indices, `levels` each
- * index's three DAC levels. Output as crt_render's: linear, w * h * 3. */
-void crt_tables_render(const CrtTables *t, const u8 *index,
-                       const u8 (*levels)[3], int x0, int y0, int w, int h,
-                       float *out);
+ * is. (build 141a) `colour` is the 320 x 224 colour plane, each gun's
+ * 8-bit value the beam table's row (until 141a, the index plane and each
+ * index's three DAC levels). Output as crt_render's: linear, w * h * 3. */
+void crt_tables_render(const CrtTables *t, const Rgb8 *colour, int x0,
+                       int y0, int w, int h, float *out);
 
 /* (build 108) The across pass's row within its line for display row y
  * (y >= 0): the shader's arithmetic, (y + mask_phase) % k. `dividend`, if

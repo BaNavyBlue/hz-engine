@@ -245,9 +245,30 @@ void crt_709_to_xy(const double rgb[3], double *x, double *y)
 void crt_cram_linear(Cram c, double out[3])
 {
     Rgb8 v = cram_to_rgb8(c);
-    out[0] = pow(v.r / 255.0, CRT_GAMMA);
-    out[1] = pow(v.g / 255.0, CRT_GAMMA);
-    out[2] = pow(v.b / 255.0, CRT_GAMMA);
+    out[0] = crt_value_linear(v.r);
+    out[1] = crt_value_linear(v.g);
+    out[2] = crt_value_linear(v.b);
+}
+
+double crt_value_linear(u8 v)
+{
+    return pow(v / 255.0, CRT_GAMMA);
+}
+
+void crt_source_colour(CrtSource *s, const Rgb8 *colour)
+{
+    float lut[256];
+    for (int v = 0; v < 256; v++) {
+        lut[v] = (float)crt_value_linear((u8)v);
+    }
+    for (int y = 0; y < SCREEN_H; y++) {
+        for (int x = 0; x < SCREEN_W; x++) {
+            Rgb8 c = colour[y * SCREEN_W + x];
+            s->lin[y][x][0] = lut[c.r];
+            s->lin[y][x][1] = lut[c.g];
+            s->lin[y][x][2] = lut[c.b];
+        }
+    }
 }
 
 /* ---- the encodes ---- */
@@ -663,7 +684,8 @@ bool crt_tables_build(const CrtPlan *p, CrtTables *t)
     t->across_w = p->out_w;
     t->mask_w   = 2 * p->triad;
     t->mask_h   = k;
-    t->beam   = calloc((size_t)CRT_LEVELS * (size_t)t->beam_w, sizeof(float));
+    t->beam   = calloc((size_t)CRT_BEAM_ROWS * (size_t)t->beam_w,
+                       sizeof(float));
     t->across = calloc((size_t)3 * (size_t)t->across_w * 4, sizeof(float));
     t->mask   = calloc((size_t)t->mask_w * (size_t)t->mask_h * 4,
                        sizeof(float));
@@ -674,10 +696,12 @@ bool crt_tables_build(const CrtPlan *p, CrtTables *t)
 
     /* Down: a line's light in the row at offset d from its top (d = row -
      * line x k, from -3k to 4k-1): the level times beam_row, which is a
-     * function of d alone (line 0 at row d is line j at row jk + d). Level
-     * 0 is no light, as crt_render skips it. */
-    for (int n = 1; n < CRT_LEVELS; n++) {
-        double level = crt_level_linear(n);
+     * function of d alone (line 0 at row d is line j at row jk + d). Value
+     * 0 is no light, as crt_render skips it. (build 141a) A row for each
+     * 8-bit value a gun can have in the colour plane: the ladder's eight
+     * are the rows the eight levels had, the same numbers. */
+    for (int n = 1; n < CRT_BEAM_ROWS; n++) {
+        double level = crt_value_linear((u8)n);
         double sigma = beam_sigma(k, level);
         for (int c = 0; c < t->beam_w; c++) {
             int d = c - CRT_LINE_REACH * k;
@@ -756,9 +780,9 @@ int crt_tables_row(const CrtTables *t, int y, int *dividend)
 }
 
 /* The down pass at source column i, display row y: src/shaders/
- * crt_down.frag.hlsl, line for line. */
-static void down_texel(const CrtTables *t, const u8 *index,
-                       const u8 (*levels)[3], int i, int y, float out[3])
+ * crt_down_rgb.frag.hlsl, line for line. */
+static void down_texel(const CrtTables *t, const Rgb8 *colour, int i, int y,
+                       float out[3])
 {
     int   r0   = y - t->pic_y;
     int   jmid = floor_div(r0, t->k);
@@ -767,10 +791,10 @@ static void down_texel(const CrtTables *t, const u8 *index,
         int j = jmid + dj;
         if (j >= 0 && j < SCREEN_H) {
             int col = r0 - j * t->k + CRT_LINE_REACH * t->k;
-            int idx = index[j * SCREEN_W + i];
-            for (int c = 0; c < 3; c++) {
-                acc[c] += t->beam[levels[idx][c] * t->beam_w + col];
-            }
+            Rgb8 v = colour[j * SCREEN_W + i];
+            acc[0] += t->beam[v.r * t->beam_w + col];
+            acc[1] += t->beam[v.g * t->beam_w + col];
+            acc[2] += t->beam[v.b * t->beam_w + col];
         }
     }
     out[0] = acc[0];
@@ -778,15 +802,14 @@ static void down_texel(const CrtTables *t, const u8 *index,
     out[2] = acc[2];
 }
 
-void crt_tables_render(const CrtTables *t, const u8 *index,
-                       const u8 (*levels)[3], int x0, int y0, int w, int h,
-                       float *out)
+void crt_tables_render(const CrtTables *t, const Rgb8 *colour, int x0,
+                       int y0, int w, int h, float *out)
 {
     float *down = malloc(sizeof(float) * 3 * SCREEN_W);
     for (int oy = 0; oy < h; oy++) {
         int y = y0 + oy;
         for (int i = 0; i < SCREEN_W; i++) {
-            down_texel(t, index, levels, i, y, down + i * 3);
+            down_texel(t, colour, i, y, down + i * 3);
         }
         int my = crt_tables_row(t, y, NULL);
         for (int ox = 0; ox < w; ox++) {

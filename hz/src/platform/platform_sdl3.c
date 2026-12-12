@@ -125,7 +125,8 @@ struct Platform {
     bool           comp_ok[4];
     int            hdr_said;        /* the HDR state last said: -1 none yet */
     CrtSettings    crt;             /* the CRT page's */
-    u8             frame[SCREEN_W * SCREEN_H];  /* the indices sent up */
+    Rgb8           palette_frame[SCREEN_W * SCREEN_H];  /* (session 86)
+                                       HZ_DRAW=palette's colours */
     /* The SDL_Renderer fallback. */
     SDL_Renderer *renderer;
     SDL_Texture  *texture;
@@ -810,6 +811,10 @@ Platform *platform_create(const char *title, int scale)
             (video_driver != NULL) ? video_driver : "?", drawing,
             (mode != NULL) ? (double)mode->refresh_rate : 0.0,
             p->vsync ? "on" : "off (pacing with sleep)");
+    if (video_draw_palette()) {
+        fprintf(stderr, "display: HZ_DRAW=palette, the palette path's "
+                "colours\n");
+    }
 
     pace_init(&p->pace, 1.0 / PACE_HZ, platform_now(p));
     p->pace_log = SDL_getenv("HZ_PACE") != NULL;
@@ -1434,25 +1439,13 @@ static void say_chain(Platform *p, const CrtPlan *plan, int w, int h)
     }
 }
 
-/* The SDL_GPU chain. True when it waited on the display (the swapchain's
- * vsync), false when there was nothing to draw into (a minimised window)
- * and the caller must pace. The palette is CRAM's 64 words and the Esc
- * screen's 16; an index past them is taken as the renderer takes it. */
-static bool present_gpu(Platform *p, const u8 *indices, const u16 *cram,
-                        const u16 *overlay)
+/* The SDL_GPU chain, on the frame's colours (session 86: the colour
+ * plane, PS2's build 141a; the palette path's with HZ_DRAW=palette). True
+ * when it waited on the display (the swapchain's vsync), false when there
+ * was nothing to draw into (a minimised window) and the caller must
+ * pace. */
+static bool present_gpu(Platform *p, const Rgb8 *colour)
 {
-    Cram palette[FB_INDICES];
-    for (int i = 0; i < FB_INDICES; i++) {
-        if (i < VIDEO_COLOURS) {
-            palette[i] = cram[i];
-        } else {
-            palette[i] = (overlay != NULL) ? overlay[i - OVERLAY_BASE] : 0;
-        }
-    }
-    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
-        u8 v = indices[i];
-        p->frame[i] = (v < FB_INDICES) ? v : (u8)(v & (VIDEO_COLOURS - 1));
-    }
     gpu_follow_hdr(p);
     follow_power(p);                            /* (session 82) */
     SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(p->gpu);
@@ -1472,8 +1465,7 @@ static bool present_gpu(Platform *p, const u8 *indices, const u16 *cram,
     }
     CrtPlan plan;
     bool    crt = crt_plan_now(p, (int)w, (int)h, &plan);
-    if (!crt_gpu_upload(p->crt_gpu, cmd, p->frame, palette,
-                        crt ? &plan : NULL)) {
+    if (!crt_gpu_upload(p->crt_gpu, cmd, colour, crt ? &plan : NULL)) {
         crt = false;
     }
     say_chain(p, crt ? &plan : NULL, (int)w, (int)h);
@@ -1490,28 +1482,12 @@ static bool present_gpu(Platform *p, const u8 *indices, const u16 *cram,
     return true;
 }
 
-/* The SDL_Renderer fallback: the flat picture. */
-static void present_renderer(Platform *p, const u8 *indices,
-                             const u16 *cram, const u16 *overlay)
+/* The SDL_Renderer fallback: the flat picture, of the frame's colours. */
+static void present_renderer(Platform *p, const Rgb8 *colour)
 {
-    /* The 64 CRAM words and the menu's 16 through the DAC ladder once a
-     * frame, not once a pixel. */
-    u32 lut[OVERLAY_BASE + OVERLAY_COLOURS];
-    for (int i = 0; i < OVERLAY_BASE + OVERLAY_COLOURS; i++) {
-        u16 word = 0;
-        if (i < VIDEO_COLOURS) {
-            word = cram[i];
-        } else if (overlay != NULL) {
-            word = overlay[i - OVERLAY_BASE];
-        }
-        u8 rgb[3];
-        cram_rgb(word, rgb);
-        lut[i] = ((u32)rgb[0] << 16) | ((u32)rgb[1] << 8) | (u32)rgb[2];
-    }
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
-        u8 v = indices[i];
-        p->pixels[i] = lut[(v < OVERLAY_BASE + OVERLAY_COLOURS)
-                           ? v : (v & (VIDEO_COLOURS - 1))];
+        p->pixels[i] = ((u32)colour[i].r << 16) | ((u32)colour[i].g << 8)
+                     | (u32)colour[i].b;
     }
     SDL_UpdateTexture(p->texture, NULL, p->pixels,
                       SCREEN_W * (int)sizeof(u32));
@@ -1546,13 +1522,18 @@ static void present_renderer(Platform *p, const u8 *indices,
 /* The frame to the display: true when presents wait for its refresh
  * (vsync), false when nothing does (no vsync, or a minimised window with
  * nothing to draw into): then the pace's clock sleeps. */
-static bool draw(Platform *p, const u8 *indices, const u16 *cram,
-                 const u16 *overlay)
+static bool draw(Platform *p, const PlatformFrame *f)
 {
-    if (p->gpu != NULL) {
-        return present_gpu(p, indices, cram, overlay);
+    const Rgb8 *colour = f->colour;
+    if (video_draw_palette()) {
+        video_frame_palette(f->indices, f->cram, f->overlay,
+                            p->palette_frame);
+        colour = p->palette_frame;
     }
-    present_renderer(p, indices, cram, overlay);
+    if (p->gpu != NULL) {
+        return present_gpu(p, colour);
+    }
+    present_renderer(p, colour);
     return p->vsync;
 }
 
@@ -1565,13 +1546,12 @@ double platform_now(Platform *p)
 /* (Session 63) The frame, as often as the pace says: not at all when the
  * clock is a frame ahead, again at each refresh before the next is due,
  * then a sleep to it when nothing waited (pace.h). */
-void platform_present(Platform *p, const u8 *indices, const u16 *cram,
-                      const u16 *overlay)
+void platform_present(Platform *p, const PlatformFrame *f)
 {
     if (pace_frame(&p->pace, platform_now(p))) {
         for (;;) {
             double before = platform_now(p);
-            bool vsync = draw(p, indices, cram, overlay);
+            bool vsync = draw(p, f);
             double now = platform_now(p);
             PaceStep step = pace_presented(&p->pace, now, vsync,
                                            now - before >= PACE_WAITED);
@@ -1595,10 +1575,9 @@ void platform_present(Platform *p, const u8 *indices, const u16 *cram,
     }
 }
 
-void platform_show(Platform *p, const u8 *indices, const u16 *cram,
-                   const u16 *overlay)
+void platform_show(Platform *p, const PlatformFrame *f)
 {
-    draw(p, indices, cram, overlay);
+    draw(p, f);
     pace_aside(&p->pace, platform_now(p));
 }
 

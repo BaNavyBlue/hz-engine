@@ -1,10 +1,12 @@
-// (build 107) The picture with the CRT off: what the SDR placeholder drew
-// through SDL_Renderer, now on the GPU. The frame nearest to the whole
+// (build 107; build 141a the colour frame) The picture with the CRT off:
+// what the SDR placeholder draws through SDL_Renderer, on the GPU. The frame nearest to the whole
 // multiple step_w x step_h (320 m across, 224 k down), then linear down to
 // the frame's place (dst) -- at most one blended column at each pixel's
 // edge at a 32:35 or 14:15 pixel, nothing blended at 1:1. The colours are
-// the DAC ladder's 8-bit values, as the placeholder's texture held them,
-// written to the SDR swapchain as they are. Black outside dst.
+// the frame's colour plane as it is (build 141a; until then the index plane
+// through a palette texture of DAC levels and the ladder's 8-bit values,
+// crt_sharp.frag.hlsl), written to the SDR swapchain as they are. Black
+// outside dst.
 //
 // crt.c's crt_sharp_layout gives dst and the step (platform_sdl3.c's
 // frame_layout); tools/crt_gpu_check.c has this in C.
@@ -15,16 +17,13 @@
 // Rec.2020 and ST 2084, or scRGB's linear. crt.c's crt_encode_flat_f is
 // that part in C.
 
-Texture2D<float4> Frame   : register(t0, space2); // 320x224 R8: index / 255
+Texture2D<float4> Frame   : register(t0, space2); // 320x224 RGBA8: colour / 255
 SamplerState      FrameS  : register(s0, space2);
-Texture2D<float4> Palette : register(t1, space2); // 80x1 RGBA8: DAC levels / 255
-SamplerState      PaletteS: register(s1, space2);
 
 cbuffer Sharp : register(b0, space3)
 {
     float4 dst;         // x, y, w, h in the target's pixels
     int4   step;        // step_w, step_h, 320, 224
-    float4 ladder[8];   // .x: the DAC's level n / 255
     float4 to2020_0;    // (build 108) Rec.709 to Rec.2020, row by row (xyz)
     float4 to2020_1;
     float4 to2020_2;
@@ -74,11 +73,9 @@ float4 encode_out(float3 code)
 // Pixel (c, r) of the whole-multiple step: the source pixel under it.
 float3 step_texel(int c, int r)
 {
-    int    sx  = (c * step.z) / step.x;
-    int    sy  = (r * step.w) / step.y;
-    int    idx = (int)(Frame.Load(int3(sx, sy, 0)).r * 255.0 + 0.5);
-    int3   lv  = (int3)(Palette.Load(int3(idx, 0, 0)).rgb * 255.0 + 0.5);
-    return float3(ladder[lv.r].x, ladder[lv.g].x, ladder[lv.b].x);
+    int sx = (c * step.z) / step.x;
+    int sy = (r * step.w) / step.y;
+    return Frame.Load(int3(sx, sy, 0)).rgb;
 }
 
 // (build 108a) The pixel centre's place in the step, exactly. With dst's

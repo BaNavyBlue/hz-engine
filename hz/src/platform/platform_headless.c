@@ -4,7 +4,12 @@
  *
  * Environment:
  *   HZ_FRAMES      frames to present before asking to quit (default 120)
- *   HZ_OUT         PNG of the last frame presented (default frame.png)
+ *   HZ_OUT         PNG of the last frame presented (default frame.png):
+ *                  (session 86) its colour plane, the colour path's, as
+ *                  the window shows it
+ *   HZ_DRAW        (session 86) "palette": the PNGs from the palette path
+ *                  instead (the frame's indices through its palette, as
+ *                  every build to session 85 wrote them)
  *   HZ_OUT_INDEXED 1: that PNG indexed, as PS2's route PNGs are -- the
  *                  frame's palette indices and a PLTE of its 80 colours
  *                  (CRAM's 64 and the Esc screen's 16) through the DAC
@@ -263,6 +268,10 @@ Platform *platform_create(const char *title, int scale)
     p->frames_dir = getenv("HZ_FRAMES_DIR");
     const char *indexed = getenv("HZ_OUT_INDEXED");
     p->indexed = indexed != NULL && strcmp(indexed, "1") == 0;
+    if (video_draw_palette()) {
+        fprintf(stderr, "headless: HZ_DRAW=palette, the palette path's "
+                "colours\n");
+    }
     p->aspect = ASPECT_TV;
     if (!parse_script("HZ_KEYS", &p->keys)
         || !parse_script("HZ_PAD1", &p->pad[0])
@@ -454,22 +463,28 @@ bool platform_pump(Platform *p, Input *in)
     return true;
 }
 
-void platform_present(Platform *p, const u8 *indices, const u16 *cram,
-                      const u16 *overlay)
+/* (Session 86) The PNGs are the colour plane, as the window shows it, or
+ * with HZ_DRAW=palette the palette path's colours; HZ_OUT_INDEXED's is
+ * the palette path's indices and PLTE. */
+void platform_present(Platform *p, const PlatformFrame *f)
 {
+    static Rgb8 palette[SCREEN_W * SCREEN_H];
+    const Rgb8 *shown = f->colour;
+    if (video_draw_palette()) {
+        video_frame_palette(f->indices, f->cram, f->overlay, palette);
+        shown = palette;
+    }
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
-        u8 v = indices[i];
-        u16 word = cram[v & (VIDEO_COLOURS - 1)];
-        if (v >= OVERLAY_BASE && v < OVERLAY_BASE + OVERLAY_COLOURS) {
-            word = (overlay != NULL) ? overlay[v - OVERLAY_BASE] : 0;
-        }
-        cram_rgb(word, p->rgb + i * 3);
+        u8 v = f->indices[i];
+        p->rgb[i * 3 + 0] = shown[i].r;
+        p->rgb[i * 3 + 1] = shown[i].g;
+        p->rgb[i * 3 + 2] = shown[i].b;
         p->index[i] = (v < OVERLAY_BASE + OVERLAY_COLOURS)
                     ? v : (u8)(v & (VIDEO_COLOURS - 1));
     }
     for (int i = 0; i < OVERLAY_BASE + OVERLAY_COLOURS; i++) {
-        u16 word = (i < VIDEO_COLOURS) ? cram[i]
-                 : ((overlay != NULL) ? overlay[i - OVERLAY_BASE] : 0);
+        u16 word = (i < VIDEO_COLOURS) ? f->cram[i]
+                 : ((f->overlay != NULL) ? f->overlay[i - OVERLAY_BASE] : 0);
         cram_rgb(word, p->plte + i * 3);
     }
     p->have_frame = true;
@@ -490,10 +505,9 @@ void platform_present(Platform *p, const u8 *indices, const u16 *cram,
 
 /* (Session 63) No pace here: a frame shown aside is a frame presented, as
  * it was before platform_show; the clock is the frames presented. */
-void platform_show(Platform *p, const u8 *indices, const u16 *cram,
-                   const u16 *overlay)
+void platform_show(Platform *p, const PlatformFrame *f)
 {
-    platform_present(p, indices, cram, overlay);
+    platform_present(p, f);
 }
 
 double platform_now(Platform *p)

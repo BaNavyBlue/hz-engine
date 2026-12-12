@@ -1,7 +1,8 @@
 # The CRT simulation
 
 **In this port (Herzog Zwei).** Everything below is the PS2 port's account
-(its builds 105-108a), brought over with the code: `src/core/crt.c` and
+(its builds 105-108a, and since session 86 its build 141a: the chain on
+the colour plane), brought over with the code: `src/core/crt.c` and
 `crt.h`, `src/platform/crt_gpu.c` and `crt_gpu.h`, the shaders
 (`src/shaders/*.hlsl`, compiled in `shaders/`), `tools/crt_ref.c` and
 `tools/crt_gpu_check.c`, line for line so a fix can go either way. Both
@@ -27,8 +28,16 @@ here unchanged. What differs:
   (`src/game/sysmenu.c`); `make menu` (`tools/hzmenu_check.py`) drives
   them headless with `HZ_DISPLAY` in place of the route probe's `display`
   and `expect crt`.
-* **The palette.** 80 entries as PS2's: CRAM's 64, then the Esc screen's
-  16 (`FB_INDICES`, crt_gpu.h).
+* **The frame.** (Session 86, PS2's build 141a) The colour plane, the
+  colour path's (`video_frame_colour`, docs/hackable.md step 3 piece 2):
+  the game's colours and the Esc screen's as they are. Until session 86
+  the index plane and 80 palette entries as PS2's had them: CRAM's 64,
+  then the Esc screen's 16 (`FB_INDICES`, crt_gpu.h). `HZ_DRAW=palette`
+  hands the chain the palette path's colours instead (PS2's
+  `PS2_DRAW=palette`). The read-back check's and the sim check's third
+  crop, `every_value`, is PS2's: a made-up frame with every 8-bit value
+  in each channel, most of them off the ladder, as painted art will have
+  them.
 * **The shaders.** Read from `shaders/` on the disk (PS2 looks in its pack
   first). PS2's tree had the DXIL files empty (0 bytes); an empty file is
   taken as none, so a Direct3D 12 device falls back to SDL_Renderer until
@@ -40,7 +49,15 @@ here unchanged. What differs:
 * **Results here** (session 34, no GPU in the sandbox): `make crt_check` 27
   of 27, `make crt_sim_check` 38 of 38 on HZ's frames; `make sdl-syntax`
   clean against the SDL3 stub. `crt_gpu_check` and the chain on a real GPU
-  are for a machine with SDL3.
+  are for a machine with SDL3. (Session 86, the colour plane, on the
+  Windows PC: an RTX 3080 Ti, Direct3D 12, SDL 3.4.18) `make crt_check` 27
+  of 27, its report byte for byte the one before; `make crt_sim_check` 40
+  of 40, the title's and the HUD's lines byte for byte the ones before, the
+  every-value crop within one code of the model (SDR worst 1, 27 of
+  1,992,840 codes; HDR worst 1, 253 of 494,160), as PS2's 141a found it;
+  `./crt_gpu_check` 105 of 105, its 84 earlier lines the ones before to
+  the digit. The compiled `crt_down_rgb` and `crt_sharp_rgb` (`make
+  shaders`) are PS2's byte for byte in all three formats.
 
 ---
 
@@ -390,12 +407,15 @@ across x the pixel's level x its line's beam share of the row. The weight
 across depends on neither j nor the level, so the sum can be taken down
 first and across second, exactly:
 
-1. **Down** (`crt_down.frag.hlsl`), into a float target 320 wide and as
-   tall as the output (RGBA32 float; 16 only where 32 cannot be a target):
-   at column i, row y, the seven lines around y, each gun's value from the
-   **beam table** -- by the gun's DAC level (8) and the row's offset from
-   the line's top (-3k .. 4k-1): the level x `beam_row` with the level's
-   `beam_sigma` and the plan's scan depth.
+1. **Down** (`crt_down_rgb.frag.hlsl`; `crt_down.frag.hlsl` until build
+   141a, HZ session 86), into a float target 320 wide and as tall as the
+   output (RGBA32 float; 16 only where 32 cannot be a target): at column
+   i, row y, the seven lines around y, each gun's value from the **beam
+   table** -- by the gun's 8-bit value in the colour plane (256 rows,
+   build 141a; by its DAC level, 8 rows, before) and the row's offset from
+   the line's top (-3k .. 4k-1): the value's drive x `beam_row` with that
+   drive's `beam_sigma` and the plan's scan depth. The ladder's eight
+   values have the rows the eight levels had, the same numbers.
 2. **Across** (`crt_across.frag.hlsl`), into the swapchain: eight columns
    of the down pass from the display column's first (`lo`), each times its
    weight from the **across table** (`across_weight`: the source pixel's
@@ -419,9 +439,14 @@ first and across second, exactly:
 `crt_render` for it, its crops byte for byte the same -- so tuning the model
 moves the GPU with it, and a shader has no constant of its own. The tables
 are made again only when the plan changes (a resize, FULLSCREEN, a setting);
-every frame uploads only the 320x224 index plane and the 80 palette entries'
-levels (the game's 64 and the Escape menu's overlay line). The index frame
-is R8 (index / 255), the palette 80x1 RGBA8 (each gun's level / 255).
+every frame uploads only the frame: (build 141a, HZ session 86) its colour
+plane, 320x224 RGBA8 (each gun's 8-bit value / 255), the game's colours and
+the Escape menu's overlay as they are -- the colour path's. Until then it
+was the index plane, R8 (index / 255), and the 80 palette entries' levels,
+80x1 RGBA8 (the game's 64 and the overlay's line). The flat picture
+(`crt_sharp_rgb.frag.hlsl`) takes the colour as it is; with
+`HZ_DRAW=palette` the platform hands the chain the palette path's colours
+instead, the reference.
 
 **The shaders** are HLSL, `src/shaders/`, compiled offline by `make
 shaders` with SDL_shadercross into `shaders/<name>.spv | .dxil | .msl`

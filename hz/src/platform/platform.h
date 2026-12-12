@@ -12,9 +12,9 @@
  * PS2 port, whose platform layer this follows). The core and game layers
  * include no platform headers, so the game builds and runs headless.
  *
- * What differs from PS2's: the frame is the draw layer's (video_compose:
- * palette indices 0-63 and the 64 colours, no colour plane yet), and the
- * input is two controllers'
+ * What differs from PS2's: the frame is the draw layer's (PlatformFrame:
+ * since session 86 its colour plane, as PS2's since its build 141), and
+ * the input is two controllers'
  * worth -- the keyboard and up to two gamepads, handed over as they are;
  * which player each drives is main.c's choice, since it depends on the
  * game mode. The sound is src/core/audio.c's, which the platform only
@@ -32,7 +32,8 @@
  * and BUTTONS (platform_set_controls); the menu also reads the fixed keys
  * and (session 54) every gamepad's d-pad and left stick in Input.nav, so
  * it can always be worked whatever is bound. It draws in
- * frame indices 64-79, with their colours handed to platform_present. */
+ * frame indices 64-79 (OVERLAY_BASE, video.h), with their colours handed
+ * to platform_present. */
 
 #define PLATFORM_PADS 2
 
@@ -78,10 +79,6 @@ typedef struct {
     int     key;
     int     pad_input;
 } Input;
-
-/* The colours of the menu's frame indices: OVERLAY_BASE + 0..15. */
-#define OVERLAY_BASE   64
-#define OVERLAY_COLOURS 16
 
 typedef struct Platform Platform;
 
@@ -133,23 +130,35 @@ void      platform_destroy(Platform *p);
  * aspect; Escape is Input.menu. */
 bool platform_pump(Platform *p, Input *in);
 
-/* Hands over a finished frame: SCREEN_W x SCREEN_H palette indices and the
- * CRAM they index (0-63), and for indices 64-79 the colours in `overlay`
- * (16 CRAM words; NULL when nothing uses them). (Session 63) Paces the
+/* (Session 86) A finished frame, as the platforms take it (docs/hackable.md,
+ * step 3, piece 2): its colour plane (video_frame_colour), SCREEN_W x
+ * SCREEN_H colours, which they show; and beside it the palette path's --
+ * the palette indices (0-63 the palette's, OVERLAY_BASE + 0..15 the Esc
+ * screen's), the palette's 64 CRAM words and the Esc screen's 16 (NULL
+ * when nothing uses them) -- which they show instead with HZ_DRAW=palette
+ * (video_draw_palette, saying so on stderr), and the headless platform's
+ * indexed PNG (HZ_OUT_INDEXED) writes. Until session 86 the platforms
+ * took the palette path alone and worked out the colours themselves. */
+typedef struct {
+    const Rgb8 *colour;
+    const u8   *indices;
+    const u16  *cram;
+    const u16  *overlay;
+} PlatformFrame;
+
+/* Hands over a finished frame. (Session 63) Paces the
  * game (src/core/pace.h): returns when the next frame is due -- at the
  * display's next refresh when it runs within 1% of the game's 59.92 Hz,
  * else on the clock, the frame shown at every refresh before the next is
  * due, or not at all when the clock is a frame ahead (until session 63 it
  * waited for the display's refresh, whatever its rate). The SDL3
  * platform writes a line of what it did every 5 s with HZ_PACE=1. */
-void platform_present(Platform *p, const u8 *indices, const u16 *cram,
-                      const u16 *overlay);
+void platform_present(Platform *p, const PlatformFrame *f);
 
 /* (Session 63) A frame shown outside the game's (a notice over the last
  * one while the network game waits): once, unpaced. The headless
  * platform takes it as any presented frame. */
-void platform_show(Platform *p, const u8 *indices, const u16 *cram,
-                   const u16 *overlay);
+void platform_show(Platform *p, const PlatformFrame *f);
 
 /* (Session 63) Seconds from some fixed moment on the platform's fine
  * clock (the headless platform's: its frames at the game's rate). */

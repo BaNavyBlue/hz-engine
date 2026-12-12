@@ -366,15 +366,56 @@ void video_shades(Video *v, int first, const Shade *shades, int n)
     }
 }
 
-void video_compose_colour(const Video *v, const u8 *idx, Rgb8 *out)
+/* The entry a frame index stands for: the palette's 64 (0 to 63), the Esc
+ * screen's 16 (64 to 79), and past them the palette's again, index & 63
+ * (as the platforms always took it; nothing draws there). */
+static int frame_entry(u8 v)
 {
-    Rgb8 lut[VIDEO_COLOURS];
+    return (v < OVERLAY_BASE + OVERLAY_COLOURS) ? v : (v & (VIDEO_COLOURS - 1));
+}
+
+void video_frame_colour(const Video *v, const u8 *idx, const Cram *overlay,
+                        Rgb8 *out)
+{
+    Rgb8 lut[OVERLAY_BASE + OVERLAY_COLOURS];
     for (int i = 0; i < VIDEO_COLOURS; i++) {
         lut[i] = shade_colour(&v->shades[i]);
     }
-    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
-        out[i] = lut[idx[i] & (VIDEO_COLOURS - 1)];
+    for (int i = 0; i < OVERLAY_COLOURS; i++) {
+        lut[OVERLAY_BASE + i] = cram_to_rgb8((overlay != NULL) ? overlay[i]
+                                                               : 0);
     }
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        out[i] = lut[frame_entry(idx[i])];
+    }
+}
+
+void video_frame_palette(const u8 *idx, const Cram *cram, const Cram *overlay,
+                         Rgb8 *out)
+{
+    Rgb8 lut[OVERLAY_BASE + OVERLAY_COLOURS];
+    for (int i = 0; i < OVERLAY_BASE + OVERLAY_COLOURS; i++) {
+        Cram c = 0;
+        if (i < VIDEO_COLOURS) {
+            c = cram[i];
+        } else if (overlay != NULL) {
+            c = overlay[i - OVERLAY_BASE];
+        }
+        lut[i] = cram_to_rgb8(c);
+    }
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        out[i] = lut[frame_entry(idx[i])];
+    }
+}
+
+bool video_draw_palette(void)
+{
+    static int said = -1;
+    if (said < 0) {
+        const char *e = getenv("HZ_DRAW");
+        said = e != NULL && strcmp(e, "palette") == 0;
+    }
+    return said != 0;
 }
 
 void video_colour_check_begin(VideoColourCheck *c)

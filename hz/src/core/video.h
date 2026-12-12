@@ -299,9 +299,35 @@ void video_load_colours(Video *v, int first, const Cram *colours, int n);
 void video_glow(Video *v, int index, Cram colour);
 void video_shades(Video *v, int first, const Shade *shades, int n);
 
-/* (Session 85, for the checks) The colour plane of a composed frame: each
- * pixel the colour its entry's shade shows. */
-void video_compose_colour(const Video *v, const u8 *idx, Rgb8 *out);
+/* The Esc screen's colours (src/game/sysmenu.c): frame indices
+ * OVERLAY_BASE + 0..15, drawn over a composed frame (which video_compose
+ * leaves below VIDEO_COLOURS) with colours of their own, 16 CRAM words
+ * beside the palette, so nothing the game drew changes colour while the
+ * menu is up. (Platform.h's until session 86.) */
+#define OVERLAY_BASE    VIDEO_COLOURS
+#define OVERLAY_COLOURS 16
+
+/* (Session 86) A frame's colour plane, what the platforms show
+ * (docs/hackable.md, step 3, piece 2): the game's pixels the colours their
+ * entries' shades show (session 85's video_compose_colour, which this
+ * replaces), the Esc screen's their colours in
+ * `overlay` through the DAC (black with no overlay); an index past the
+ * Esc screen's taken as its entry in the palette's 64, as the platforms
+ * always took it. */
+void video_frame_colour(const Video *v, const u8 *idx, const Cram *overlay,
+                        Rgb8 *out);
+
+/* (Session 86) The palette path's colours of the same frame: each pixel
+ * its entry in `cram` (the palette's 64) or `overlay` through the DAC
+ * ladder -- what the platforms drew until session 86, and draw again with
+ * HZ_DRAW=palette (video_draw_palette). The colour check proves the two
+ * alike. */
+void video_frame_palette(const u8 *idx, const Cram *cram, const Cram *overlay,
+                         Rgb8 *out);
+
+/* (Session 86) HZ_DRAW=palette: the platforms draw the palette path's
+ * colours (video_frame_palette) instead of the colour plane. Read once. */
+bool video_draw_palette(void);
 
 /* (Session 85, for the checks) HZ_COLOUR_CHECK set (not 0): every frame
  * a tool composes, its colour plane against the palette's colours through

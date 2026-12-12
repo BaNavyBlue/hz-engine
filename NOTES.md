@@ -296,6 +296,30 @@ Nothing changes on screen and nothing a network game compares changed, so
   the game's data.
 * **Identity:** as before; none of the owner's words in the changed files.
 
+### The second sync of 2026-12-12 (not tagged)
+
+From the private tree's commit "Step 3's piece 2: the platforms show the
+colour plane, and the CRT chain takes it ...". The window and the headless
+game now draw each frame's colour plane (`PlatformFrame`,
+`hz/src/platform/platform.h`) in place of the palette and its indices;
+`HZ_DRAW=palette` draws the old path as the reference. The CRT chain takes
+the colour plane as PS2's does: its beam table is by 8-bit value, and
+`crt_down_rgb` and `crt_sharp_rgb` replace `crt_down` and `crt_sharp`
+(`hz/docs/crt.md`). Every headless frame was proved byte for byte the
+same as before, so nothing changes on screen and nothing a network game
+compares changed: `NET_GAME_CODE` stays 16 and no release is cut.
+
+* **The sync:** 286 files, the author's name put as "the owner" 223
+  times, and nothing left for its checks to refuse; 31 files changed, new
+  or gone (the shaders renamed).
+* **The files:** `hz_assets IMAGE` made 144; 149 of 149 as proved. The
+  network id is `DFAE7776C330B955`, the private commit's and v0.1.4's.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` build
+  with no warnings (MSYS2 UCRT64, Q v1.5.4).
+* **The leak check:** the 23 changed or new files and the sync's mark,
+  none with the game's data.
+* **Identity:** as before; none of the owner's words in the changed files.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)

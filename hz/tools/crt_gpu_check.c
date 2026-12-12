@@ -1,5 +1,6 @@
 /* The PS2 port's tools/crt_gpu_check.c (its builds 107-108), brought over
- * line for line but for its two frames -- here the headless game's, which
+ * line for line (and its build 141a's colour frame, in HZ session 86) but
+ * for its two frames -- here the headless game's, which
  * `make crt_check` writes (crt_reference/title.png and game.png: the
  * title's logo and the HUD, where PS2 had the title's logo and Rudo's HP
  * box) -- its output folder (crt_reference/gpu_check/), its debug variable
@@ -78,6 +79,9 @@ static const struct {
 } CROPS[] = {
     { "title_logo", "crt_reference/title.png", 52, 40, 32, 20 },
     { "hud", "crt_reference/game.png", 0, 2, 32, 20 },
+    /* (build 141a) No PNG: every 8-bit value a channel can have, off the
+     * DAC ladder too, in the crop (as crt_ref's sim check). */
+    { "every_value", NULL, 0, 0, 32, 20 },
 };
 #define CROP_COUNT ((int)(sizeof CROPS / sizeof CROPS[0]))
 
@@ -88,10 +92,10 @@ static const char *const SUB_KEY[CRT_SUBPIXELS_COUNT] = {
     "rgb", "bgr", "other"
 };
 
+/* (build 141a) A frame as the game hands it over: its colour plane (until
+ * 141a, the index plane and each index's CRAM word and levels). */
 typedef struct {
-    u8   index[SCREEN_W * SCREEN_H];
-    Cram cram[FB_INDICES];
-    u8   levels[FB_INDICES][3];
+    Rgb8 colour[SCREEN_W * SCREEN_H];
 } Frame;
 
 typedef struct {
@@ -135,10 +139,25 @@ static void verdict(bool ok, const char *fmt, ...)
     }
 }
 
-/* A frame PNG as the game hands a frame over: indices, and each index's
- * CRAM word (the PLTE turned back into CRAM, as crt_ref does). */
+/* A frame PNG as the game hands a frame over: (build 141a) its colour
+ * plane, each pixel's PLTE colour through CRAM and back, as crt_ref reads
+ * it; black past the PLTE. With no path, the every-value frame: pixel n of
+ * each 32x20 block (row by row) red n, green 7n, blue 255 - n, modulo 256. */
 static bool load_frame(const char *path, Frame *f)
 {
+    memset(f, 0, sizeof *f);
+    if (path == NULL) {
+        for (int y = 0; y < SCREEN_H; y++) {
+            for (int x = 0; x < SCREEN_W; x++) {
+                int   n = (y % 20) * 32 + (x % 32);
+                Rgb8 *c = &f->colour[y * SCREEN_W + x];
+                c->r = (u8)(n & 0xFF);
+                c->g = (u8)((n * 7) & 0xFF);
+                c->b = (u8)((255 - n) & 0xFF);
+            }
+        }
+        return true;
+    }
     PngImage img;
     if (!png_load_indexed(&img, path)) {
         return false;
@@ -147,33 +166,28 @@ static bool load_frame(const char *path, Frame *f)
         png_free(&img);
         return false;
     }
-    memset(f, 0, sizeof *f);
-    for (int i = 0; i < img.pal_count && i < FB_INDICES; i++) {
-        f->cram[i] = cram_from_rgb8(img.pal[i][0], img.pal[i][1],
-                                    img.pal[i][2]);
-        f->levels[i][0] = cram_r(f->cram[i]);
-        f->levels[i][1] = cram_g(f->cram[i]);
-        f->levels[i][2] = cram_b(f->cram[i]);
+    Rgb8 lut[PNG_MAX_PALETTE];
+    memset(lut, 0, sizeof lut);
+    for (int i = 0; i < img.pal_count; i++) {
+        lut[i] = cram_to_rgb8(cram_from_rgb8(img.pal[i][0], img.pal[i][1],
+                                             img.pal[i][2]));
     }
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
-        f->index[i] = (img.px[i] < FB_INDICES) ? img.px[i] : 0;
+        f->colour[i] = lut[img.px[i]];
     }
     png_free(&img);
     return true;
 }
 
+static const char *frame_name(const char *path)
+{
+    return (path != NULL) ? path : "every 8-bit value";
+}
+
 static CrtSource *source_of(const Frame *f)
 {
     CrtSource *s = malloc(sizeof *s);
-    for (int y = 0; y < SCREEN_H; y++) {
-        for (int x = 0; x < SCREEN_W; x++) {
-            double lin[3];
-            crt_cram_linear(f->cram[f->index[y * SCREEN_W + x]], lin);
-            for (int c = 0; c < 3; c++) {
-                s->lin[y][x][c] = (float)lin[c];
-            }
-        }
-    }
+    crt_source_colour(s, f->colour);
     return s;
 }
 
@@ -222,7 +236,7 @@ static void show(Ctx *c)
         return;
     }
     if (swap != NULL
-        && crt_gpu_upload(c->g, cmd, c->shown->index, c->shown->cram, NULL)) {
+        && crt_gpu_upload(c->g, cmd, c->shown->colour, NULL)) {
         CrtSharp l;
         crt_sharp_layout((int)w, (int)h, crt_pixel_aspect(2), &l);
         crt_gpu_draw_sharp(c->g, cmd, swap, &l, NULL);
@@ -339,7 +353,7 @@ static int *draw_and_read(Ctx *c, const Frame *f, const CrtPlan *plan,
         }
         return NULL;
     }
-    bool drew = crt_gpu_upload(c->g, cmd, f->index, f->cram, plan);
+    bool drew = crt_gpu_upload(c->g, cmd, f->colour, plan);
     if (drew && plan != NULL) {
         crt_gpu_draw_crt(c->g, cmd, target);
     } else if (drew) {
@@ -483,8 +497,7 @@ static int *mirror_codes(const CrtPlan *p, const Frame *f, int x0, int y0,
         return NULL;
     }
     float *lin = malloc(sizeof(float) * 3 * (size_t)w * (size_t)h);
-    crt_tables_render(&t, f->index, (const u8 (*)[3])f->levels, x0, y0, w,
-                      h, lin);
+    crt_tables_render(&t, f->colour, x0, y0, w, h, lin);
     int *out = malloc((size_t)w * (size_t)h * 3 * sizeof(int));
     for (long i = 0; i < (long)w * h; i++) {
         float  e[3];
@@ -497,17 +510,13 @@ static int *mirror_codes(const CrtPlan *p, const Frame *f, int x0, int y0,
     return out;
 }
 
-/* crt_sharp.frag.hlsl in C: the blended code, then (build 108)
+/* crt_sharp_rgb.frag.hlsl in C: the blended code, then (build 108)
  * crt_encode_flat_f for the target's encode; (build 108a) the place in
  * the step in whole numbers, as the shader now takes it. */
 static int *sharp_codes(const Frame *f, const CrtSharp *l,
                         const CrtEncodeParams *enc, double unit, int w,
                         int h)
 {
-    float ladder[CRT_LEVELS];
-    for (int n = 0; n < CRT_LEVELS; n++) {
-        ladder[n] = cram_to_rgb8(cram_make((u8)n, 0, 0)).r / 255.0f;
-    }
     int *out = malloc((size_t)w * (size_t)h * 3 * sizeof(int));
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
@@ -530,12 +539,12 @@ static int *sharp_codes(const Frame *f, const CrtSharp *l,
                 float tex[2][2][3];
                 for (int a = 0; a < 2; a++) {
                     for (int b = 0; b < 2; b++) {
-                        int sx  = (cs[b] * SCREEN_W) / l->step_w;
-                        int sy  = (rs[a] * SCREEN_H) / l->step_h;
-                        int idx = f->index[sy * SCREEN_W + sx];
-                        for (int ch = 0; ch < 3; ch++) {
-                            tex[a][b][ch] = ladder[f->levels[idx][ch]];
-                        }
+                        int  sx = (cs[b] * SCREEN_W) / l->step_w;
+                        int  sy = (rs[a] * SCREEN_H) / l->step_h;
+                        Rgb8 v  = f->colour[sy * SCREEN_W + sx];
+                        tex[a][b][0] = v.r / 255.0f;
+                        tex[a][b][1] = v.g / 255.0f;
+                        tex[a][b][2] = v.b / 255.0f;
                     }
                 }
                 for (int ch = 0; ch < 3; ch++) {
@@ -655,10 +664,10 @@ static void check_crops(Ctx *c, const char *out)
     say("\n## 1-2. The CRT in SDR: the crops against the model and the "
         "mirror; the title whole against the mirror\n\n");
     for (int ci = 0; ci < CROP_COUNT; ci++) {
-        Frame f;
+        static Frame f;
         if (!load_frame(CROPS[ci].png, &f)) {
             verdict(false, "cannot read %s (run from the tree's top)",
-                    CROPS[ci].png);
+                    frame_name(CROPS[ci].png));
             continue;
         }
         c->shown = &f;
@@ -707,9 +716,9 @@ static void check_hdr_crops(Ctx *c, const char *out)
         c->dev, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
         SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
     for (int ci = 0; ci < CROP_COUNT; ci++) {
-        Frame f;
+        static Frame f;
         if (!load_frame(CROPS[ci].png, &f)) {
-            verdict(false, "cannot read %s", CROPS[ci].png);
+            verdict(false, "cannot read %s", frame_name(CROPS[ci].png));
             continue;
         }
         c->shown = &f;
@@ -766,9 +775,9 @@ static void check_sharp(Ctx *c, const char *out)
     };
     static const char *const ASPECT[3] = { "square", "4_3", "tv" };
     say("\n## 4. The CRT off: the flat picture, whole, against its mirror\n\n");
-    Frame f;
+    static Frame f;
     if (!load_frame(CROPS[0].png, &f)) {
-        verdict(false, "cannot read %s", CROPS[0].png);
+        verdict(false, "cannot read %s", frame_name(CROPS[0].png));
         return;
     }
     c->shown = &f;

@@ -113,6 +113,8 @@ typedef struct {
     RumbleVoice test[PLATFORM_PADS];    /* the GAMEPAD page's buzz */
     u8        idx[SCREEN_W * SCREEN_H];
     u8        composed[SCREEN_W * SCREEN_H];   /* the frame + the menu */
+    Rgb8      colour[SCREEN_W * SCREEN_H];     /* (session 86) the colour
+                                                  plane handed over */
 
     /* (Session 56) The network game. */
     NetClient   net;
@@ -144,6 +146,24 @@ typedef struct {
     bool        recording;
     bool        replays_off;    /* HZ_REPLAYS=0 */
 } Host;
+
+/* (Session 86) A frame to the platform (docs/hackable.md, step 3, piece
+ * 2): `idx` (the game's frame, or it with the Esc screen or a notice over
+ * it: `overlay`, the Esc screen's colours, NULL with none) and its colour
+ * plane, made from the colour path (video_frame_colour), which the
+ * platforms show. `aside`: platform_show's, a frame outside the game's
+ * pace. */
+static void hand_over(Host *h, const HzGame *g, const u8 *idx,
+                      const u16 *overlay, bool aside)
+{
+    video_frame_colour(g->video, idx, overlay, h->colour);
+    PlatformFrame f = { h->colour, idx, g->video->colours, overlay };
+    if (aside) {
+        platform_show(h->platform, &f);
+    } else {
+        platform_present(h->platform, &f);
+    }
+}
 
 static void pad_from_buttons(HzPad *to, const Buttons *b)
 {
@@ -682,8 +702,7 @@ static bool run_menu(Host *h, HzGame *g, Input *in)
     menu_begin(h, in);
     while (h->menu.open) {
         menu_compose(h);
-        platform_present(h->platform, h->composed, g->video->colours,
-                         h->menu.colours);
+        hand_over(h, g, h->composed, h->menu.colours, false);
         if (!platform_pump(h->platform, in) || !menu_step(h, g, in)) {
             return false;
         }
@@ -789,7 +808,7 @@ static void present_notice(Host *h, HzGame *g, const char *line1,
 {
     memcpy(h->composed, h->idx, sizeof h->composed);
     sysmenu_draw_notice(&h->menu, h->composed, line1, line2);
-    platform_show(h->platform, h->composed, g->video->colours, h->menu.colours);
+    hand_over(h, g, h->composed, h->menu.colours, true);
 }
 
 /* (Session 66) The Esc screen in a network game: a tick a pump beside
@@ -853,8 +872,7 @@ static bool net_wait_rival(Host *h, HzGame *g)
             pumped = now;
             if (h->menu.open) {
                 menu_compose(h);
-                platform_show(h->platform, h->composed, g->video->colours,
-                              h->menu.colours);
+                hand_over(h, g, h->composed, h->menu.colours, true);
             } else if (now - began >= 250) {
                 present_notice(h, g, "WAITING FOR RIVAL", c->rival);
             }
@@ -926,10 +944,9 @@ static void net_frame(Host *h, HzGame *g)
     }
     if (h->menu.open) {
         menu_compose(h);
-        platform_present(h->platform, h->composed, g->video->colours,
-                         h->menu.colours);
+        hand_over(h, g, h->composed, h->menu.colours, false);
     } else {
-        platform_present(h->platform, h->idx, g->video->colours, NULL);
+        hand_over(h, g, h->idx, NULL, false);
     }
     Input in;
     if (!platform_pump(h->platform, &in)) {
@@ -1003,7 +1020,7 @@ static void on_frame(HzGame *g, void *user)
         net_frame(h, g);        /* (session 56) */
         return;
     }
-    platform_present(h->platform, h->idx, g->video->colours, NULL);
+    hand_over(h, g, h->idx, NULL, false);
     Input in;
     if (!platform_pump(h->platform, &in)) {
         h->quit_program = true;
@@ -1076,8 +1093,7 @@ static void net_after_page(Host *h, HzGame *g)
     }
     while (h->menu.open) {
         menu_compose(h);
-        platform_present(h->platform, h->composed, g->video->colours,
-                         h->menu.colours);
+        hand_over(h, g, h->composed, h->menu.colours, false);
         if (!platform_pump(h->platform, &in)) {
             h->quit_program = true;
             break;

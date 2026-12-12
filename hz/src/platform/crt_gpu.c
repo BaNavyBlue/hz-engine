@@ -24,9 +24,12 @@ static const struct {
     Uint32             uniforms;
 } SHADER[SH_COUNT] = {
     { "crt_fullscreen.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0 },
-    { "crt_down.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1 },
+    /* (build 141a) The colour plane's: the frame and the beam by value,
+     * and the frame alone (crt_down and crt_sharp took the index plane and
+     * a palette texture, three and two). */
+    { "crt_down_rgb.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1 },
     { "crt_across.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1 },
-    { "crt_sharp.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1 },
+    { "crt_sharp_rgb.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1 },
 };
 
 /* The uniform blocks, laid out as the shaders' cbuffers: every member a
@@ -47,7 +50,6 @@ typedef struct {
 typedef struct {
     float  dst[4];
     Sint32 step[4];
-    float  ladder[CRT_LEVELS][4];
     float  to2020[3][4];            /* (build 108) as AcrossParams */
     float  enc[4];                  /* x: into the encode, y: WHITE */
     Sint32 mode[4];                 /* x: CrtEncode */
@@ -69,11 +71,10 @@ static void put_encode(const CrtEncodeParams *e, float to2020[3][4],
     enc[3] = 0.0f;
 }
 
-/* The frame's upload: the index plane, then the palette's levels at the
- * next 512 bytes (Direct3D 12's placement alignment). */
-#define FRAME_BYTES    (SCREEN_W * SCREEN_H)
-#define PALETTE_OFFSET (((FRAME_BYTES) + 511) / 512 * 512)
-#define UPLOAD_BYTES   (PALETTE_OFFSET + FB_INDICES * 4)
+/* The frame's upload: (build 141a) the colour plane, four bytes a pixel
+ * (until 141a the index plane, then the palette's levels). */
+#define FRAME_BYTES    (SCREEN_W * SCREEN_H * 4)
+#define UPLOAD_BYTES   FRAME_BYTES
 
 struct CrtGpu {
     SDL_GPUDevice          *dev;
@@ -84,8 +85,7 @@ struct CrtGpu {
     SDL_GPUTextureFormat    down_format;    /* RGBA32 float, else 16 */
     SDL_GPUSampler         *nearest;
 
-    SDL_GPUTexture         *frame;          /* 320x224 R8: index / 255   */
-    SDL_GPUTexture         *palette;        /* 80x1 RGBA8: levels / 255  */
+    SDL_GPUTexture         *frame;          /* 320x224 RGBA8: colour     */
     SDL_GPUTransferBuffer  *upload;
 
     /* The plan's: remade when it changes. */
@@ -228,17 +228,15 @@ CrtGpu *crt_gpu_create(SDL_GPUDevice *dev, const char *dir)
                         "16-bit float\n");
     }
 
-    g->frame   = make_texture(dev, SDL_GPU_TEXTUREFORMAT_R8_UNORM, SCREEN_W,
-                              SCREEN_H, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    g->palette = make_texture(dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                              FB_INDICES, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    g->frame   = make_texture(dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                              SCREEN_W, SCREEN_H,
+                              SDL_GPU_TEXTUREUSAGE_SAMPLER);
     SDL_GPUTransferBufferCreateInfo tb;
     SDL_zero(tb);
     tb.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
     tb.size  = UPLOAD_BYTES;
     g->upload = SDL_CreateGPUTransferBuffer(dev, &tb);
-    if (g->nearest == NULL || g->frame == NULL || g->palette == NULL
-        || g->upload == NULL) {
+    if (g->nearest == NULL || g->frame == NULL || g->upload == NULL) {
         fprintf(stderr, "crt: SDL_GPU resources failed (%s)\n",
                 SDL_GetError());
         crt_gpu_destroy(g);
@@ -321,7 +319,6 @@ void crt_gpu_destroy(CrtGpu *g)
     drop_plan(g);
     release_texture(g, &g->down);
     release_texture(g, &g->frame);
-    release_texture(g, &g->palette);
     release_pipelines(g);
     if (g->upload != NULL) {
         SDL_ReleaseGPUTransferBuffer(g->dev, g->upload);
@@ -391,7 +388,7 @@ static bool make_plan(CrtGpu *g, SDL_GPUCopyPass *pass, const CrtPlan *p)
     }
     const CrtTables *t = &g->tables;
     g->beam   = make_texture(g->dev, SDL_GPU_TEXTUREFORMAT_R32_FLOAT,
-                             t->beam_w, CRT_LEVELS,
+                             t->beam_w, CRT_BEAM_ROWS,
                              SDL_GPU_TEXTUREUSAGE_SAMPLER);
     g->across = make_texture(g->dev, SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT,
                              t->across_w, 3, SDL_GPU_TEXTUREUSAGE_SAMPLER);
@@ -411,7 +408,8 @@ static bool make_plan(CrtGpu *g, SDL_GPUCopyPass *pass, const CrtPlan *p)
         return false;
     }
 
-    Uint32 beam_bytes   = (Uint32)(sizeof(float) * t->beam_w * CRT_LEVELS);
+    Uint32 beam_bytes   = (Uint32)(sizeof(float) * t->beam_w
+                                   * CRT_BEAM_ROWS);
     Uint32 across_bytes = (Uint32)(sizeof(float) * 4 * t->across_w * 3);
     Uint32 mask_bytes   = (Uint32)(sizeof(float) * 4 * t->mask_w * t->mask_h);
     Uint32 at_across    = align512(beam_bytes);
@@ -435,7 +433,7 @@ static bool make_plan(CrtGpu *g, SDL_GPUCopyPass *pass, const CrtPlan *p)
     memcpy(map + at_across, t->across, across_bytes);
     memcpy(map + at_mask, t->mask, mask_bytes);
     SDL_UnmapGPUTransferBuffer(g->dev, tb);
-    upload_region(pass, tb, 0, g->beam, t->beam_w, CRT_LEVELS);
+    upload_region(pass, tb, 0, g->beam, t->beam_w, CRT_BEAM_ROWS);
     upload_region(pass, tb, at_across, g->across, t->across_w, 3);
     upload_region(pass, tb, at_mask, g->mask, t->mask_w, t->mask_h);
     /* Released now, freed by SDL once the copy has run. */
@@ -446,20 +444,19 @@ static bool make_plan(CrtGpu *g, SDL_GPUCopyPass *pass, const CrtPlan *p)
     return true;
 }
 
-bool crt_gpu_upload(CrtGpu *g, SDL_GPUCommandBuffer *cmd, const u8 *index,
-                    const Cram *palette, const CrtPlan *plan)
+bool crt_gpu_upload(CrtGpu *g, SDL_GPUCommandBuffer *cmd, const Rgb8 *colour,
+                    const CrtPlan *plan)
 {
     Uint8 *map = SDL_MapGPUTransferBuffer(g->dev, g->upload, true);
     if (map == NULL) {
         return false;
     }
-    memcpy(map, index, FRAME_BYTES);
-    for (int i = 0; i < FB_INDICES; i++) {
-        Uint8 *o = map + PALETTE_OFFSET + i * 4;
-        o[0] = cram_r(palette[i]);
-        o[1] = cram_g(palette[i]);
-        o[2] = cram_b(palette[i]);
-        o[3] = 0;
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        Uint8 *o = map + i * 4;
+        o[0] = colour[i].r;
+        o[1] = colour[i].g;
+        o[2] = colour[i].b;
+        o[3] = 255;
     }
     SDL_UnmapGPUTransferBuffer(g->dev, g->upload);
 
@@ -468,8 +465,6 @@ bool crt_gpu_upload(CrtGpu *g, SDL_GPUCommandBuffer *cmd, const u8 *index,
         return false;
     }
     upload_region(pass, g->upload, 0, g->frame, SCREEN_W, SCREEN_H);
-    upload_region(pass, g->upload, PALETTE_OFFSET, g->palette, FB_INDICES,
-                  1);
     bool ok = true;
     if (plan != NULL && !(g->have_plan && same_plan(&g->plan, plan))) {
         ok = make_plan(g, pass, plan);
@@ -515,7 +510,7 @@ void crt_gpu_draw_crt(CrtGpu *g, SDL_GPUCommandBuffer *cmd,
     }
     DownParams dp = { t->pic_y, t->k, CRT_LINE_REACH, SCREEN_H };
     SDL_BindGPUGraphicsPipeline(pass, g->down_pipe);
-    bind3(g, pass, g->frame, g->palette, g->beam, 3);
+    bind3(g, pass, g->frame, g->beam, NULL, 2);
     SDL_PushGPUFragmentUniformData(cmd, 0, &dp, sizeof dp);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
@@ -566,14 +561,10 @@ void crt_gpu_draw_sharp(CrtGpu *g, SDL_GPUCommandBuffer *cmd,
     sp.step[1] = l->step_h;
     sp.step[2] = SCREEN_W;
     sp.step[3] = SCREEN_H;
-    for (int n = 0; n < CRT_LEVELS; n++) {
-        /* The placeholder's colours: the ladder's 8-bit values. */
-        sp.ladder[n][0] = cram_to_rgb8(cram_make((u8)n, 0, 0)).r / 255.0f;
-    }
     put_encode(enc, sp.to2020, sp.enc);
     sp.mode[0] = (Sint32)enc->encode;
     SDL_BindGPUGraphicsPipeline(pass, g->sharp_pipe);
-    bind3(g, pass, g->frame, g->palette, NULL, 2);
+    bind3(g, pass, g->frame, NULL, NULL, 1);
     SDL_PushGPUFragmentUniformData(cmd, 0, &sp, sizeof sp);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);

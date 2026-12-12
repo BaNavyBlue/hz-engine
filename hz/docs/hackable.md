@@ -569,7 +569,9 @@ goes.
 by the entry -- the art's own colour as loaded, a colour an effect writes
 (a *glow*), or the art's colour under up to three steps of the game's
 fades -- and `shade_colour` works out what it shows. `video_compose_colour`
-makes a frame's colour plane from the shades, never from the palette.
+made a frame's colour plane from the shades, never from the palette
+(`video_frame_colour` since session 86, the Esc screen's colours with
+it).
 The steps are the game's palette arithmetic in levels on the DAC ladder
 (`cram_level`, `cram_level_value`: a value between two of the ladder's
 is a level between theirs, so a painted colour fades as smoothly as a
@@ -613,6 +615,65 @@ every frame as the palette and every seed hashed as before; the title
 left alone and both endings, 30,000 frames each; `make shots units pans`,
 142,968 frames. (Give the variable to make, `make HZ_COLOUR_CHECK=1 X`:
 on Windows an exported one does not reach the recipes.)
+
+**Piece 2 (session 86), the platforms show the colour plane.** The frame
+the game hands over is a `PlatformFrame` (src/platform/platform.h): its
+colour plane, and beside it the palette path's indices and colours.
+`video_frame_colour` makes the colour plane from the colour path: the
+game's pixels their entries' shades, the Esc screen's (frame indices
+`OVERLAY_BASE` + 0..15, now in video.h) its own colours through the DAC.
+The platforms draw the colour plane and no longer work out colours from
+the palette:
+- the SDL3 platform's SDL_GPU chain and its SDL_Renderer fallback;
+- the headless platform's PNGs (`HZ_OUT`, `HZ_FRAMES_DIR`). Its indexed
+  PNG (`HZ_OUT_INDEXED`) is still the palette path's indices and PLTE:
+  those are the CRT tools' sources.
+
+`HZ_DRAW=palette` draws the palette path instead (`video_frame_palette`),
+the platforms saying so on stderr: the reference, as PS2's
+`PS2_DRAW=palette`.
+
+The CRT chain takes the colour plane, as PS2's build 141a, brought over
+line for line (docs/crt.md, "The frame"):
+- the model's source is the colour plane (`crt_source_colour`,
+  `crt_value_linear`);
+- the beam table has a row for each 8-bit value (`CRT_BEAM_ROWS` 256);
+  the ladder's eight values have the rows the eight levels had;
+- `crt_gpu_upload` sends the colour plane up as RGBA8, with no palette
+  texture;
+- two shaders replace two: `crt_down_rgb` and `crt_sharp_rgb` for
+  `crt_down` and `crt_sharp`. Their compiled files are PS2's byte for
+  byte;
+- `crt_ref` and `crt_gpu_check` read the frames' colour planes and have
+  PS2's third crop, `every_value`: every 8-bit value in each channel,
+  most of them off the ladder.
+
+hz_shot's PNGs are still the palette path's: they are held to the
+cartridge's, and the colour check (`HZ_COLOUR_CHECK=1`) holds the two
+paths alike.
+
+**The proof**, every result against the tree before (6061287, built from
+`git archive` in a scratch folder, the same machine):
+- The headless game, every frame's PNG and the last frame's indexed PNG
+  byte for byte the same, 27,606 frames in six runs: the title left
+  alone; the Esc screen over the SEGA logo and the title, and Start into
+  the menus; a split game on map 0 with the mech driven and the Esc
+  screen open over it; map 5 wide, left to the CPU; both endings. The
+  same again with `HZ_DRAW=palette`.
+- `make crt_check` 27 of 27, its report byte for byte.
+- `make crt_sim_check` 40 of 40: the title's and the HUD's lines byte for
+  byte, and the every-value crop within one code of the model (SDR worst
+  1, 27 of 1,992,840 codes; HDR worst 1, 253 of 494,160).
+- `./crt_gpu_check` on Direct3D 12 (an RTX 3080 Ti): 105 of 105, the 84
+  lines it had before the same to the digit.
+- The checks that drive the headless game: `make menu` 51 of 51,
+  `mods_check` 20 of 20, `replay_check` (every game as recorded),
+  `netplay_check` (all alike) and `q_check` (all agree).
+- The window started three ways: the CRT chain on SDL_GPU, `HZ_GPU=0`
+  (SDL_Renderer) and `HZ_DRAW=palette`, each saying what it draws.
+
+Not looked at: the picture in the window. The headless frames are the
+same bytes; how the window looks at the machine is the owner's to see.
 
 ## Answered by the owner (2026-11-26, session 81)
 

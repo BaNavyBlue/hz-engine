@@ -390,8 +390,8 @@ crt_gpu_check: tools/crt_gpu_check.c $(GPU_SRC) $(CRT_CORE) $(HDRS) \
 # build 142b): make and the game would take an empty file for a shader.
 SHADERCROSS    ?= shadercross
 SHADER_FORMATS ?= spv dxil msl
-SHADER_STEMS   := crt_fullscreen.vert crt_down.frag crt_across.frag \
-                  crt_sharp.frag
+SHADER_STEMS   := crt_fullscreen.vert crt_down_rgb.frag crt_across.frag \
+                  crt_sharp_rgb.frag
 
 shaders:
 	@command -v "$(SHADERCROSS)" >/dev/null 2>&1 || { \

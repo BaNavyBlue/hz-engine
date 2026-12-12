@@ -23,7 +23,10 @@
  *
  * A route PNG is indexed: its PLTE is the frame's colours through the DAC
  * ladder, which cram_from_rgb8 turns back into CRAM exactly, so the chain
- * starts from the same CRAM words the game had. */
+ * starts from the same CRAM words the game had. (build 141a; HZ session
+ * 86) The chain takes the frame's colour plane: each pixel's colour, read
+ * from the PNG through its PLTE (png_colour_plane), as the game's colour
+ * plane holds it. */
 
 #include "../src/core/crt.h"
 #include "../src/core/cram.h"
@@ -128,7 +131,13 @@ static CrtSource *source_flat(float level)
     return s;
 }
 
-static CrtSource *source_png(const char *path)
+/* (build 141a) A frame PNG's colour plane: each pixel's PLTE colour,
+ * through CRAM and back (the ladder's 8-bit values, as the game's colour
+ * plane has them); black past the PLTE. NULL if it cannot be read or is
+ * not 320x224; free() the result. (PS2 reads its route PNGs as RGBA since
+ * its build 148, for its pictures; the headless game's frames here are
+ * indexed, HZ_OUT_INDEXED.) */
+static Rgb8 *png_colour_plane(const char *path)
 {
     PngImage img;
     if (!png_load_indexed(&img, path)) {
@@ -139,22 +148,29 @@ static CrtSource *source_png(const char *path)
         png_free(&img);
         return NULL;
     }
-    double lut[PNG_MAX_PALETTE][3];
+    Rgb8 lut[PNG_MAX_PALETTE];
+    memset(lut, 0, sizeof lut);
     for (int i = 0; i < img.pal_count; i++) {
-        Cram c = cram_from_rgb8(img.pal[i][0], img.pal[i][1], img.pal[i][2]);
-        crt_cram_linear(c, lut[i]);
+        lut[i] = cram_to_rgb8(cram_from_rgb8(img.pal[i][0], img.pal[i][1],
+                                             img.pal[i][2]));
     }
-    CrtSource *s = malloc(sizeof *s);
-    for (int y = 0; y < SCREEN_H; y++) {
-        for (int x = 0; x < SCREEN_W; x++) {
-            int i = img.px[y * SCREEN_W + x];
-            for (int c = 0; c < 3; c++) {
-                s->lin[y][x][c] = (i < img.pal_count) ? (float)lut[i][c]
-                                                      : 0.0f;
-            }
-        }
+    Rgb8 *colour = malloc(sizeof(Rgb8) * SCREEN_W * SCREEN_H);
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        colour[i] = lut[img.px[i]];
     }
     png_free(&img);
+    return colour;
+}
+
+static CrtSource *source_png(const char *path)
+{
+    Rgb8 *colour = png_colour_plane(path);
+    if (colour == NULL) {
+        return NULL;
+    }
+    CrtSource *s = malloc(sizeof *s);
+    crt_source_colour(s, colour);
+    free(colour);
     return s;
 }
 
@@ -661,33 +677,49 @@ static int run_crops(const char *in, const char *out, const char *name,
 
 /* ---- (build 107) the GPU passes' mirror against the model ---- */
 
-/* A route PNG as the GPU takes it: the index plane, and each index's three
- * DAC levels (the PLTE turned back into CRAM, as source_png does). */
+/* A frame PNG as the GPU takes it: (build 141a) the colour plane (until
+ * 141a, the index plane and each index's three DAC levels). */
 typedef struct {
-    u8 index[SCREEN_W * SCREEN_H];
-    u8 levels[PNG_MAX_PALETTE][3];
+    Rgb8 *colour;
 } SimSource;
 
 static SimSource *sim_source_png(const char *path)
 {
-    PngImage img;
-    if (!png_load_indexed(&img, path)) {
-        return NULL;
-    }
-    if (img.width != SCREEN_W || img.height != SCREEN_H) {
-        png_free(&img);
+    Rgb8 *colour = png_colour_plane(path);
+    if (colour == NULL) {
         return NULL;
     }
     SimSource *s = calloc(1, sizeof *s);
-    for (int i = 0; i < img.pal_count; i++) {
-        Cram c = cram_from_rgb8(img.pal[i][0], img.pal[i][1], img.pal[i][2]);
-        s->levels[i][0] = cram_r(c);
-        s->levels[i][1] = cram_g(c);
-        s->levels[i][2] = cram_b(c);
-    }
-    memcpy(s->index, img.px, sizeof s->index);
-    png_free(&img);
+    s->colour = colour;
     return s;
+}
+
+/* (build 141a) A colour plane with every 8-bit value in each channel
+ * inside the 32x20 crop at the top left: pixel n of it (row by row) is
+ * red n, green 7n, blue 255 - n, modulo 256 -- most of them colours the
+ * DAC ladder cannot make, which full-colour art can. */
+static SimSource *sim_source_values(void)
+{
+    SimSource *s = calloc(1, sizeof *s);
+    s->colour = malloc(sizeof(Rgb8) * SCREEN_W * SCREEN_H);
+    for (int y = 0; y < SCREEN_H; y++) {
+        for (int x = 0; x < SCREEN_W; x++) {
+            int  n = (y % 20) * 32 + (x % 32);
+            Rgb8 *c = &s->colour[y * SCREEN_W + x];
+            c->r = (u8)(n & 0xFF);
+            c->g = (u8)((n * 7) & 0xFF);
+            c->b = (u8)((255 - n) & 0xFF);
+        }
+    }
+    return s;
+}
+
+static void sim_source_free(SimSource *s)
+{
+    if (s != NULL) {
+        free(s->colour);
+        free(s);
+    }
 }
 
 /* One crop as crt_ref's `crop` writes it (write_crop's rectangle and
@@ -713,8 +745,7 @@ static void sim_crop(const CrtPlan *p, const CrtSource *src,
         free(sim);
         return;
     }
-    crt_tables_render(&t, ss->index, (const u8 (*)[3])ss->levels, x0, y0, w,
-                      h, sim);
+    crt_tables_render(&t, ss->colour, x0, y0, w, h, sim);
     crt_tables_free(&t);
 
     int  worst  = 0;
@@ -809,8 +840,7 @@ static void sim_crop_hdr(const CrtPlan *p, const CrtSource *src,
         free(sim);
         return;
     }
-    crt_tables_render(&t, ss->index, (const u8 (*)[3])ss->levels, x0, y0, w,
-                      h, sim);
+    crt_tables_render(&t, ss->colour, x0, y0, w, h, sim);
     int  worst  = 0;
     long differ = 0;
     for (long i = 0; i < (long)w * h; i++) {
@@ -858,6 +888,9 @@ static int run_sim(const char *out)
     } CROPS[] = {
         { "title_logo", g_title_png, 52, 40, 32, 20 },
         { "hud", g_game_png, 0, 2, 32, 20 },
+        /* (build 141a) No PNG: every 8-bit value a channel can have, off
+         * the DAC ladder too (sim_source_values), in the crop. */
+        { "every_value", NULL, 0, 0, 32, 20 },
     };
     if (out != NULL) {
         make_dir(out);
@@ -910,15 +943,22 @@ static int run_sim(const char *out)
     }
 
     for (size_t ci = 0; ci < sizeof CROPS / sizeof CROPS[0]; ci++) {
-        CrtSource *src = source_png(CROPS[ci].png);
-        SimSource *ss  = sim_source_png(CROPS[ci].png);
+        const char *png = (CROPS[ci].png != NULL) ? CROPS[ci].png
+                                                  : "every 8-bit value";
+        SimSource *ss  = (CROPS[ci].png != NULL)
+                       ? sim_source_png(CROPS[ci].png) : sim_source_values();
+        CrtSource *src = NULL;
+        if (ss != NULL) {
+            src = malloc(sizeof *src);
+            crt_source_colour(src, ss->colour);
+        }
         if (src == NULL || ss == NULL) {
-            check(false, "%s: cannot read %s", CROPS[ci].name, CROPS[ci].png);
+            check(false, "%s: cannot read %s", CROPS[ci].name, png);
             free(src);
-            free(ss);
+            sim_source_free(ss);
             continue;
         }
-        say("\n## %s (%s)\n\n", CROPS[ci].name, CROPS[ci].png);
+        say("\n## %s (%s)\n\n", CROPS[ci].name, png);
         int  worst  = 0;
         long differ = 0, codes = 0;
         for (int si = 0; si < SCREEN_COUNT; si++) {
@@ -980,7 +1020,7 @@ static int run_sim(const char *out)
               "model (worst %d; %ld of %ld differ)", CROPS[ci].name, hworst,
               hdiffer, hcodes);
         free(src);
-        free(ss);
+        sim_source_free(ss);
     }
     say("\n%d checks passed, %d failed\n", g_passed, g_failed);
     if (g_report != NULL) {
