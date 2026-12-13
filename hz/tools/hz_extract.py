@@ -489,6 +489,14 @@ def extract_map(rom, n, root):
     write_palette(os.path.join(folder, 'palette.png'), pal)
     write_tile_sheet(os.path.join(folder, 'tiles.png'), tiles, 512, pal,
                      False)
+    # (Session 88) The radar's picture, as the options screen shows it.
+    radar = rom.data[rom.at('RadarImages') + n * 0x800:][:0x800]
+    write_art(root, '%d_%s' % (n, name),
+              art_canvas(radar, in_order(0, 64), 8, 8), pal,
+              'RadarImages %d in MapPalettes %d: MapSelect_Preview, the '
+              'window (26, 3), 8 x 8 cells from tile $100, palette line 3; '
+              "the order menu's map radar, palette line 0 (not the colour "
+              "cycle's colours 2 and $B)" % (n, n), kind='radar')
 
     blocks = [[w16(blocks_b, b * 32 + i * 2) for i in range(16)]
               for b in range(512)]
@@ -737,6 +745,19 @@ def extract_tiles(rom, root):
         'changes nothing.',
     ], [' '.join(hexw(w) for w in row) for row in rows])
 
+    # (Session 88) Its picture, as the window shows the cells: each a tile
+    # of the HUD's, in palette line 1.
+    cells = []
+    for w in (w for row in rows for w in row):
+        if not 0x500 <= w & 0x7FF <= 0x5FF or (w >> 13) & 3 != 1:
+            sys.exit('HUDFrameTiles: %04X is not a HUD tile in line 1' % w)
+        cells.append(((w & 0x7FF) - 0x500, bool(w & 0x800),
+                      bool(w & 0x1000)))
+    write_art(root, 'hud_frame', art_canvas(hud_tiles, cells, 40, 4), line1,
+              'HUDTiles in GamePalettes line 1: Screen_InitGame, the window '
+              "(0, 0), 40 x 4 cells by HUDFrameTiles' words "
+              '(screens/hud_frame.txt), palette line 1')
+
 
 # -- the title and the options screen ($53000 module) ---------------------
 
@@ -770,21 +791,27 @@ def write_picture(path, tiles, across, rows, pal_words):
 
 def art_canvas(tiles, cells, across, rows):
     """An indexed picture of `rows` rows of `across` cells: cell n draws
-    tile cells[n] of `tiles` (None: nothing), as the screen lays them."""
+    tile cells[n] of `tiles` (None: nothing; (session 88) or a tuple (tile,
+    hflip, vflip)), as the screen lays them."""
     img = Image.new('P', (across * 8, rows * 8), 0)
     for n, t in enumerate(cells):
-        if t is not None:
-            put_tile(img, tiles, t, (n % across) * 8, (n // across) * 8)
+        if t is None:
+            continue
+        t, hflip, vflip = t if isinstance(t, tuple) else (t, False, False)
+        put_tile(img, tiles, t, (n % across) * 8, (n // across) * 8,
+                 hflip, vflip)
     return img
 
 
-def write_art(root, thing, img, pal_words, source, slots=()):
-    """art/screens/THING/: THING.png, the indexed picture `img` in full
+def write_art(root, thing, img, pal_words, source, slots=(),
+              kind='screens'):
+    """art/KIND/THING/: THING.png, the indexed picture `img` in full
     colour (its palette `pal_words` through the DAC, colour 0 clear);
     THING_slots.png, its glow mask, where any colour of `slots` (the
     colours an effect writes) is drawn: that colour, 0 elsewhere, a grey
-    ramp to look at; THING.json, its size, the mask and its source."""
-    folder = os.path.join(root, 'art', 'screens', thing)
+    ramp to look at; THING.json, its size, (session 88) the palette it was
+    made with, the mask and its source."""
+    folder = os.path.join(root, 'art', kind, thing)
     os.makedirs(folder, exist_ok=True)
     rgb = rgb_list(pal_words)
     w, h = img.size
@@ -795,7 +822,7 @@ def write_art(root, thing, img, pal_words, source, slots=()):
             else bytes(4)
     Image.frombytes('RGBA', (w, h), bytes(out)).save(
         os.path.join(folder, thing + '.png'))
-    desc = {'size': [w, h]}
+    desc = {'size': [w, h], 'palette': ['$%04X' % c for c in pal_words]}
     if slots:
         mask = Image.new('P', (w, h), 0)
         mask.putpalette([v for i in range(16) for v in (i * 17,) * 3])

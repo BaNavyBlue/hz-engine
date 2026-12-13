@@ -109,13 +109,16 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `new_song_file` | `sounds.txt` naming `songs/my_title.txt`, the `song` edit | both in use; the `song` case's WAV |
 | `song_too_big` | song 3 grown by 29 KB, and song 1 | both set aside (the refusal names neither) |
 | `sounds_broken` | `effects $8010` | set aside |
-| `png` | `palettes/title.png` with its colours inverted | in use; the title screen differs |
+| `png` | `palettes/title.png` with its colours inverted | in use; the title screen differs (session 88: the copyright line is a picture, made with the colours this replaced, so the inverted ones show, as the tiles would) |
 | `png_broken` | `palettes/title.png` not a PNG | set aside; the same |
+| `art` | (session 88) the title logo's picture (`art/screens/title_logo/title_logo.png`) all magenta | in use; the title screen differs |
+| `art_broken` | that picture 8 x 8 pixels | set aside; the same |
 | `json_broken` | `data/units.json` with a stray `}` | set aside; a CPU game the same |
 | `json_refused` | `data/units.json` with no units | set aside; the same |
 | `map` | ABGRUND's palette inverted | in use; the game's frame differs |
 | `map_broken` | ABGRUND's `layout.tmx` without its layers | set aside; the same |
 | `unread` | files the game doesn't read | 0 in use, the same |
 
-20 of 20 agree, the three no-mods runs included (title, title screen,
+22 of 22 agree (20 of 20 before session 88), the three no-mods runs
+included (title, title screen,
 game). `make roundtrip`, `make sound` and `make menu` hold.

@@ -123,9 +123,9 @@ typedef struct {
     bool      lit;      /* (session 87) the glow is a colour cycle's, whose
                            pixels a picture's glow mask names */
     const Cram *art;    /* (session 87) the colour it was loaded from, in
-                           the assets (shade_art): a picture made with
-                           that colour shows its own there (Picture's
-                           `palette`); NULL: none */
+                           the assets (shade_art); NULL: none. (Session
+                           88) A picture made with the same colour there
+                           (Picture's `palette`) shows its own */
     u8        count;    /* steps, applied in order */
     ShadeStep step[SHADE_STEPS];
 } Shade;
@@ -162,12 +162,14 @@ typedef struct {
                            palette line it is drawn in) an effect writes
                            at the pixel, 0 where none does; NULL when no
                            effect touches it */
-    const Cram *palette;    /* the 16 colours it was made with, in the
-                           assets: a pixel shows its own colour while its
-                           entry holds that palette's colour (Shade's
-                           `art`, through the fades); otherwise -- a line
-                           cleared, or another screen's palette left in
-                           it, a glow -- the entry's, as its tile would */
+    Rgb8 palette[16];   /* (session 88) the colours it was made with (its
+                           JSON's "palette", through the DAC): a pixel
+                           shows its own colour while its entry holds the
+                           same colour, loaded from the assets (Shade's
+                           `art` and `own`, through the fades); otherwise
+                           -- a line cleared, another screen's palette
+                           left in it, a palette a mod changed, a glow --
+                           the entry's, as its tile would */
 } Picture;
 
 /* (Session 87) A picture bound over the cells it was made from (PS2's
@@ -368,8 +370,10 @@ Cram video_colour(const Video *v, int index);
 /* (Session 85) The colour path's writes. video_set_colour(s) writes the
  * palette alone; every palette write the game makes comes with its shade,
  * so a write left without one shows in the colour check. Loads and glows
- * are both at once: `n` colours from `first` loaded as the art's own; one
- * colour an effect writes (`colours` NULL: black). video_shades sets the colour path alone, for a
+ * are both at once: `n` colours from `first` loaded as the art's own
+ * (`colours` NULL: black; (session 88) else each entry's shade knows the
+ * colour it was loaded from, shade_art, so `colours` is the assets', kept);
+ * one colour an effect writes. video_shades sets the colour path alone, for a
  * palette written with video_set_colours from a copy whose shades the
  * caller keeps (the map's palette, the menus' m_palette). */
 void video_load_colours(Video *v, int first, const Cram *colours, int n);

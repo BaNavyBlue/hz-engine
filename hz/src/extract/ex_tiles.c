@@ -113,5 +113,26 @@ bool ex_tiles(HzEx *x)
     }
     ok = ex_write_buf(x, "screens/hud_frame.txt", &b);
     exb_free(&b);
-    return ok;
+
+    /* (Session 88) Its picture, as the window shows the cells: each a
+     * tile of the HUD's, in palette line 1. */
+    int cells[4 * 40];
+    for (u32 i = 0; i < 4 * 40 && ok; i++) {
+        u16 w = ex_w(x, EXR_HUDFrameTiles + i * 2);
+        if ((w & 0x7FF) < 0x500 || (w & 0x7FF) > 0x5FF
+            || ((w >> 13) & 3) != 1) {
+            ok = ex_fail(x, "HUDFrameTiles: %04X is not a HUD tile in "
+                            "line 1", (unsigned)w);
+            break;
+        }
+        cells[i] = (int)((w & 0x7FF) - 0x500)
+                 | ((w & 0x800) ? EX_ART_HFLIP : 0)
+                 | ((w & 0x1000) ? EX_ART_VFLIP : 0);
+    }
+    return ok
+        && ex_write_art(x, "screens", "hud_frame", hud, 0x2000, cells, 0, 40,
+                        4, line1, 0,
+                        "HUDTiles in GamePalettes line 1: Screen_InitGame, "
+                        "the window (0, 0), 40 x 4 cells by HUDFrameTiles' "
+                        "words (screens/hud_frame.txt), palette line 1");
 }

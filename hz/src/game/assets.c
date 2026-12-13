@@ -172,8 +172,9 @@ static bool load_picture(const char *path, u8 *out, int across, int rows,
 /* (Session 87) A picture of the art (docs/hackable.md, step 3, piece 3):
  * assets/art/<kind>/<thing>/<thing>.json, the PNG beside it
  * (<thing>.png) and the glow mask the JSON's "slots" names. Refused,
- * naming the file, when the JSON's "size" is not w x h or the PNG's, and
- * when the mask is another size or holds a colour past 15. The files are
+ * naming the file, when the JSON's "size" is not w x h or the PNG's, when
+ * (session 88) its "palette" is not 16 colours (CRAM words, as "$0EEE"),
+ * and when the mask is another size or holds a colour past 15. The files are
  * read outside the network game's id (png.h): they change nothing a
  * network game compares. */
 static bool json_number(const JsonValue *v, long *out);
@@ -215,6 +216,21 @@ static bool load_art(const char *dir, const char *kind, const char *thing,
            && json_number(json_at(sz, 1), &dh);
     if (!ok || dw != w || dh != h) {
         ok = fail(read, "needs \"size\": [%d, %d]", w, h);
+    }
+    /* (Session 88) the colours it was made with */
+    const JsonValue *pal = json_get(desc, "palette");
+    if (ok && (pal == NULL || json_length(pal) != 16)) {
+        ok = fail(read, "needs \"palette\": the 16 colours it was made "
+                        "with");
+    }
+    for (int i = 0; ok && i < 16; i++) {
+        long c = 0;
+        if (!json_number(json_at(pal, i), &c) || (c & ~0x0EEEL) != 0) {
+            ok = fail(read, "\"palette\" colour %d is not a colour (as "
+                            "\"$0EEE\")", i);
+        } else {
+            p->palette[i] = cram_to_rgb8((Cram)c);
+        }
     }
     const char *slots = json_str(desc, "slots", NULL);
 
@@ -1482,6 +1498,10 @@ static bool load_map(const char *dir, int n, HzMapAssets *m)
     if (!load_tile_sheet(path, m->radar, HZ_RADAR_IMAGE / 32)) {
         return false;
     }
+    /* (Session 88) its picture */
+    if (!load_art(dir, "radar", MAP_FOLDERS[n], 64, 64, &m->art_radar)) {
+        return false;
+    }
     join(path, folder, "demo.json");
     if (!load_demo(path, &m->demo)) {
         return false;
@@ -1705,13 +1725,6 @@ static bool load_title(const char *dir, HzMenuAssets *m)
                      &m->art_winner_photo)) {
         return false;
     }
-    /* Each made with its palette line as loaded (Picture's `palette`). */
-    m->art_title_photo.palette = m->tank_photo_palette;
-    m->art_title_logo.palette = m->title_logo_palette;
-    m->art_sega_logo.palette = m->sega_palette;
-    m->art_copyright[0].palette = m->copyright_palette;
-    m->art_copyright[1].palette = m->copyright_palette;
-    m->art_winner_photo.palette = m->winner_photo_palette;
     join(path, dir, "data/menu.json");
     return load_menu(path, m);
 }
@@ -1945,10 +1958,6 @@ static bool load_ending(const char *dir, HzEndingAssets *e)
         || !load_art(dir, "screens", "ende", 128, 32, &e->art_ende)) {
         return false;
     }
-    e->art_pictures[0].palette = e->picture_palettes[0];
-    e->art_pictures[1].palette = e->picture_palettes[1];
-    e->art_forest.palette = e->forest_palette;
-    e->art_ende.palette = e->text_palette;
     static const char *const STORIES[2] = { "story_p1.txt", "story_p2.txt" };
     for (int n = 0; n < 2; n++) {
         join(path, folder, STORIES[n]);
@@ -2020,6 +2029,10 @@ static void art_free_all(HzAssets *a)
     art_free(&a->ending.art_pictures[1]);
     art_free(&a->ending.art_forest);
     art_free(&a->ending.art_ende);
+    art_free(&a->art_hud_frame);                /* (session 88) */
+    for (int n = 0; n < HZ_MAPS; n++) {
+        art_free(&a->map[n].art_radar);
+    }
 }
 
 bool hz_assets_load(HzAssets *a, const char *dir)
@@ -2051,6 +2064,9 @@ bool hz_assets_load(HzAssets *a, const char *dir)
     join(path, dir, "screens/hud_frame.txt");
     STEP(load_hex_rows(path, &a->hud_frame[0][0], HZ_HUD_ROWS,
                        HZ_HUD_COLS));
+    /* (Session 88) the strip's picture */
+    STEP(load_art(dir, "screens", "hud_frame", HZ_HUD_COLS * 8,
+                  HZ_HUD_ROWS * 8, &a->art_hud_frame));
     join(path, dir, "data/units.json");
     STEP(load_units(path, a));
     join(path, dir, "data/turrets.json");

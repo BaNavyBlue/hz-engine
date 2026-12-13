@@ -582,7 +582,8 @@ static void draw_map_names(HzGame *g)
 
 /* MapSelect_Preview ($55F20): the map's radar picture in a palette-1 box
  * at (25, 2): the map's palette into CRAM line 3, its radar into
- * tiles $100-$13F, drawn 8 x 8 at (26, 3). */
+ * tiles $100-$13F, drawn 8 x 8 at (26, 3); (session 88) its picture
+ * bound over them. */
 static void map_preview(HzGame *g)
 {
     HzFront *f = &g->front;
@@ -594,6 +595,7 @@ static void map_preview(HzGame *g)
     front_upload_lines(g, 0x8);
     front_tiles(g, 0x100, map->radar, HZ_RADAR_IMAGE);
     front_picture(g, LAYER_W, 26, 3, 0xE100, 8, 8);
+    front_bind(g, &map->art_radar, LAYER_W, 26, 3, 0xE100, 8, 8, 0);
 }
 
 /* MapSelect_Highlight ($55E80): the old name plain (QUIRK: plain even if

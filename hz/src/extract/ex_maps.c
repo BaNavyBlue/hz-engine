@@ -181,6 +181,19 @@ bool ex_map(HzEx *x, int n)
         ok = ok && exc_save(x, rel, &c, pal, 16, false);
         exc_free(&c);
     }
+    if (ok) {
+        /* (Session 88) The radar's picture, as the options screen shows
+         * it. */
+        char thing[32], source[320];
+        snprintf(thing, sizeof thing, "%d_%s", n, name);
+        snprintf(source, sizeof source,
+                 "RadarImages %d in MapPalettes %d: MapSelect_Preview, the "
+                 "window (26, 3), 8 x 8 cells from tile $100, palette line "
+                 "3; the order menu's map radar, palette line 0 (not the "
+                 "colour cycle's colours 2 and $B)", n, n);
+        ok = ex_write_art(x, "radar", thing, radar, 0x800, NULL, 0, 8, 8,
+                          pal, 0, source);
+    }
     free(tiles);
     free(layout);
     free(blocks);

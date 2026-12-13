@@ -1,6 +1,8 @@
 #include "game.h"
 #include "tables.h"
 
+#include <string.h>
+
 /* VDP_Init ($9A2): the game's screen (VDPInitRegs: the HUD strip over the
  * top 4 rows, and in a split screen view B's side from cell 18; the
  * backdrop colour 0 of line 2; HInt after line 30), everything cleared --
@@ -70,6 +72,17 @@ void screen_init_game(HzGame *g)
             video_set_word(v, LAYER_W, i, row, hud[i]);
         }
     }
+    /* (Session 88) The strip's picture over those cells (docs/hackable.md,
+     * step 3, piece 3), by their words: a cell the HUD writes a value
+     * into is drawn from its tile. */
+    VideoPicture strip;
+    memset(&strip, 0, sizeof strip);
+    strip.picture = &g->assets->art_hud_frame;
+    strip.layer = LAYER_W;
+    strip.across = HZ_HUD_COLS;
+    strip.rows = HZ_HUD_ROWS;
+    strip.words = &g->assets->hud_frame[0][0];
+    video_picture_bind(v, &strip);
 
     video_divider(v, g->split_screen != 0, cell_from_word(0xA500));
     video_sprites_begin(v);

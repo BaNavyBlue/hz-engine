@@ -374,7 +374,10 @@ void video_load_colours(Video *v, int first, const Cram *colours, int n)
     for (int i = 0; i < n; i++) {
         Cram c = (colours != NULL) ? colours[i] : 0;
         video_set_colour(v, first + i, c);
-        v->shades[(first + i) & (VIDEO_COLOURS - 1)] = shade_load(c);
+        /* (session 88) the art's, so a picture made with these colours
+         * knows them (Picture's `palette`) */
+        v->shades[(first + i) & (VIDEO_COLOURS - 1)] =
+            (colours != NULL) ? shade_art(&colours[i]) : shade_load(0);
     }
 }
 
@@ -744,10 +747,11 @@ static void picture_px(const Video *v, int b, Cell c, int px, int py, u8 n,
         const u8 *q = p->rgba + at * 4;
         drawn = q[3] != 0;
         if (drawn && n != 0) {
-            /* Its own colour while the entry holds its palette's colour;
-             * else the entry's (shade_apply of the shade's own colour). */
+            /* Its own colour while the entry holds, from the assets, the
+             * colour the picture was made with there; else the entry's
+             * (shade_apply of the shade's own colour). */
             const Shade *s = &v->shades[(c.pal * 16 + n) & 63];
-            bool own = p->palette != NULL && s->art == &p->palette[n];
+            bool own = s->art != NULL && rgb_same(s->own, p->palette[n]);
             out->pic = (u8)(b + 1);
             out->rgb = own ? (Rgb8){ q[0], q[1], q[2] } : s->own;
             out->slot = (p->slots != NULL) ? p->slots[at] : 0;

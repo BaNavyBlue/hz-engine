@@ -550,7 +550,8 @@ goes.
    `make crt_check`, `crt_gpu_check`.
 3. **The screens' pictures**: the title's photo and logo, the SEGA logo
    and the copyright line (each with its glow mask), WINNER and its photo,
-   the endings' pictures, the HUD strip's frame: `assets/art/screens/`,
+   the endings' pictures, the HUD strip's frame (and, session 88, the
+   options screen's radar): `assets/art/screens/`,
    each bound over its cells, its tiles kept as the reference until
    proved, then their loaders out.
 4. **Sprites**: a folder a unit type (its headings as frames, its
@@ -703,7 +704,8 @@ How a picture is drawn (src/core/video.h, PS2's build 142):
   pixel through its entry's shade (`shade_apply`): the fades and the
   TOWARD steps work on the picture's colours. A glow stands in for it,
   as for a tile.
-- **Whose colours**: a picture is made with a palette line of the assets
+- **Whose colours** (session 88: now by value, below): a picture is made
+  with a palette line of the assets
   (Picture's `palette`: the photo's TankPhotoPalette, the logo's own
   line), and a shade says which assets' colour its entry was loaded from
   (`art`, set by `shade_art` through `front_palette_load` and
@@ -734,6 +736,89 @@ Every result against the tree before (4b074e4, built from `git archive` in a scr
 - A mod, the title photo with its channels swapped (`mods/art/screens/title_photo/title_photo.png`): the title shows it, the logo and the copyright line as they were; the colour check stops at its first frame, as it should.
 
 Not shown by any run: the Japanese copyright line's picture (the port is always an overseas machine, `hw_version` $A0); it is written, loaded and held by `assets_check`. Not looked at: the window at the machine.
+
+**Piece 3, second part (session 88): the HUD strip's frame and the
+radar; and whose colours, by value.** Two more pictures, each bound where
+the game draws it:
+- `art/screens/hud_frame/`: the HUD strip's frame, 320 x 32, made from
+  the HUD's tiles by `screens/hud_frame.txt`'s words (HUDFrameTiles),
+  each flipped as its word says, in GamePalettes line 1. Screen_InitGame
+  (screen.c) binds it over window rows 0-3 by those words -- a binding
+  with a table of words, as the copyright line's. The gauges the HUD
+  writes into the strip (hud.c, HUD_FlushBars) put other words in their
+  cells, so those cells are drawn from their tiles; the rest of the strip
+  is the picture's for the whole game (about 6,800 to 7,700 pixels a
+  frame on average in the runs below).
+- `art/radar/<n>_<name>/`: each map's radar, 64 x 64, from its
+  `radar.png` in the map's palette. MapSelect_Preview (options.c) binds
+  it over the preview's 8 x 8 cells at window (26, 3), palette line 3,
+  each time the cursor moves to a map. The order menu's radar draws the
+  same image in a game, in line 0, from tile numbers that move with the
+  view (radar_tile_at): that binding is piece 4's, with the menu's icons.
+  No radar uses the colour cycle's colours 2 and $B, so none has a glow
+  mask.
+
+The game's palettes (lines 1-3, `video_load_colours` at the load) are
+loaded as the art's now (`shade_art`), as the menus' were in the first
+part.
+
+**Whose colours, by value.** Session 87 tied a picture to the palette
+array its entries were loaded from (a pointer): its pixels showed their
+own colours whenever the entry came from that array. A mod of the
+palette file fills the same array, so the SEGA logo and the copyright
+line kept the picture's colours under a palette mod: `make mods_check`'s
+`png` case (`palettes/title.png` inverted) failed from 55d9828 on (the
+session did not run it). Now each picture's JSON says which colours it was made
+with (`"palette"`, 16 CRAM words as `"$0EEE"`; the loader refuses a
+picture without them), and a pixel shows its own colour while its entry
+holds the same colour, loaded from the assets (Shade's `art` and `own`),
+through the fades; otherwise the entry's, as the tile would -- a line
+cleared, another screen's palette left in it (WINNER's photo), or a
+palette a mod changed. A mod of a picture shows; a mod of the palette it
+was made with recolours the screen as before pictures. `make
+mods_check` has two cases more: `art`, the title logo's picture all
+magenta (the title differs), and `art_broken`, that picture 8 x 8 (set
+aside, the title the same). With stock files nothing on screen
+changes: wherever the old test said "its own" the new one does too, and
+where only the new one does, the picture's colour and the entry's are
+the same colour.
+
+Both extractors write the pictures (`write_art` and `ex_write_art`, which
+now take the kind's folder, a cell's flips and the glow mask's colours as
+a set, and write the `palette`); `make assets_check` holds the C one to
+the Python one, 190 of 190 files. The tiles and `radar.png` are still
+loaded and drawn: the palette path stays the reference until piece 7.
+
+**The proof**, every result against the tree before (55d9828, built from
+`git archive` in a scratch folder, the same machine):
+- `hz_headless`, every frame's PNG hashed, 21,000 frames in three runs:
+  the title, Start, the map select stepped through all eight maps and
+  back (each radar's preview), ABGRUND on TYPE B, the game driven and the
+  Esc screen opened over it, 7,000 frames; a split game on map 0, both
+  pads driven, the Esc screen opened and moved in, 6,000; map 5 wide, P1
+  the computer, 8,000. Every frame the same bytes. The colour check on
+  all three: 73,382,354, 40,042,240 and 54,152,960 picture pixels in
+  6,689, 5,878 and 7,998 frames, no difference.
+- `hz_netcheck`, seeds 1-8 of 200,000 frames: 8 of 8 seeds hashed as
+  55d9828's (7.4 hours of play: 16 games, 8 game overs and their end
+  screens, an attract demo), and the colour check on every frame:
+  10,800,599,955 picture pixels in 1,575,013 of the 1,600,000 frames, no
+  difference.
+- `make assets_check`: 190 of 190 files the same (172 and the 18 new),
+  the game id DFAE7776C330B955 as before; `make roundtrip`: 151 regions
+  identical.
+- `make mods_check` 22 of 22 (55d9828 under the same check: 21 of 22, the
+  `png` case); `make menu`: all agree; `make replay_check`: all the games
+  recorded; `make HZ_COLOUR_CHECK=1 shots units pans` 142,968 frames, every one as the palette's (981,501,952 picture pixels in 142,616 frames: the strip in every game shot), the units and pans checks all ok.
+- A mod of `palettes/game.png`, its colours inverted: a game's frame byte
+  for byte as 55d9828's (the strip follows the palette, as its tiles
+  did).
+- A mod, the strip's picture and STRAND's radar with their channels
+  swapped: the game's strip and the map select's preview show them, the
+  gauges as they were; the colour check stops at the strip's first frame
+  (frame 3 of a game started on STRAND), as it should.
+
+Not looked at: the window at the machine.
 
 ## Answered by the owner (2026-11-26, session 81)
 

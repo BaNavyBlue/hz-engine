@@ -336,23 +336,27 @@ folder a thing, `art/<kind>/<thing>/`, holding `<thing>.png`, the picture
 in full colour as the screen shows it (RGBA, 8 bits a channel; alpha 0
 where nothing is drawn and what is behind shows through), and
 `<thing>.json`, its description: `size` (pixels, which the game checks),
-`slots` (its glow mask, when an effect recolours some of its pixels) and
-`source` (what it was made from; nothing reads it). The glow mask,
+`palette` (session 88: the 16 colours of the palette line it was made
+with, as CRAM words, `"$0EEE"`), `slots` (its glow mask, when an effect
+recolours some of its pixels) and `source` (what it was made from;
+nothing reads it). The glow mask,
 `<thing>_slots.png`, is an indexed PNG the picture's size: at each pixel
 the colour of the picture's palette line (1-15) a colour cycle writes
 there, 0 where none does; its grey ramp is only so it can be looked at.
 
 The game binds each picture over the cells it was made from and takes
-those pixels' colours from it; the tiles in `title/` and `ending/` are
-still loaded beside it, and drawn wherever the picture is not bound. So
+those pixels' colours from it; the tiles in `title/`, `ending/`, `tiles/`
+and `maps/` are still loaded beside it, and drawn wherever the picture is not bound. So
 for now a picture edited here shows where the screen draws it, and the
 tiles still decide where something is drawn (an edit that draws where the
 tiles have nothing, or rubs out where they have something, is flagged by
 the colour check, `HZ_COLOUR_CHECK=1`). A picture is made with one
-palette line (the one its tiles' PNG carries): its pixels show their own
-colours while that line holds that palette, through the fades, and the
-line's colours otherwise (cleared to black, or another screen's), as the
-tiles would. The colour cycles work on the colours its glow mask names. The pictures are not in the
+palette line (its `palette`, the colours its tiles' palette held): a
+pixel shows its own colour while its entry holds the same colour, loaded
+from the assets, through the fades; and the entry's colour otherwise
+(the line cleared to black, another screen's palette left in it, or a
+palette a mod changed), as the tiles would. So a mod of a picture shows,
+and a mod of the palette it was made with still recolours the screen. The colour cycles work on the colours its glow mask names. The pictures are not in the
 network game's id: they change nothing a network game compares.
 
 `art/screens/`: the menus' pictures, each from its tiles and its palette
@@ -369,13 +373,22 @@ line as loaded:
 | `still_life`, `grave` | `ending/` | the story's picture, window (0, 0) |
 | `forest` | `ending/forest.png` | behind the staff roll and ENDE, window (0, 0) |
 | `ende` | `ending/ende.png` | ENDE, layer B (12, 12) |
+| `hud_frame` | `tiles/hud.png`'s tiles by `screens/hud_frame.txt`'s words, flipped as they say | (session 88) the HUD strip's frame, window (0, 0), in a game: bound by the cells' words, so a cell the HUD writes a gauge (or anything else) into is drawn from its tile |
+
+`art/radar/`: (session 88) each map's radar, `<n>_<name>/` (as `maps/`),
+from `maps/<n>_<name>/radar.png` in the map's palette: the options
+screen's preview of the map, window (26, 3), 8 x 8 cells in palette line
+3. (The order menu's radar draws the same image in a game, in line 0; it
+is not bound there yet. No radar uses the colour cycle's colours 2 and
+$B, so none has a glow mask.)
 
 ## screens/
 
 `hud_frame.txt`: `HUDFrameTiles`, the HUD strip: window rows 0-3, 40
 nametable words a row (tile in bits 0-10, $800 h-flip, $1000 v-flip,
 $6000 palette line, $8000 priority). `Screen_InitGame` writes it.
-`hud_frame.png` is a *view* of it.
+`hud_frame.png` is a *view* of it; the picture the game draws over those
+cells is `art/screens/hud_frame/` (session 88).
 
 ## data/
 

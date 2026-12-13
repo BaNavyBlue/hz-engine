@@ -357,6 +357,45 @@ for byte the same as before, and they are read outside the network id:
   Say so in the release's notes; a mark that names the files' version
   would make them again by itself.
 
+### The sync of 2026-12-13 (not tagged)
+
+From the private tree's commit "Step 3's piece 3, second part: the HUD
+strip's frame and each map's radar are pictures ...". Two more kinds of
+picture, `hz/assets/art/screens/hud_frame/` (bound over the strip in
+every game, by its cells' words, so the gauges are drawn from their
+tiles) and `hz/assets/art/radar/<n>_<name>/` (the map select's preview),
+made by `hz_assets` from the image with the rest. And a fix to the third
+sync of 2026-12-12: a picture now says in its JSON which 16 colours it
+was made with (`"palette"`), and shows its own colours only while its
+entry holds those colours, so a mod of a palette recolours a picture's
+screen again (from db0dcf8 on, a palette mod no longer changed the title
+screen's pictures; never in a release). Every headless frame was proved
+byte for byte the same as before in the private tree, and the pictures
+are read outside the network id: `NET_GAME_CODE` stays 16 and no release
+is cut.
+
+* **The sync:** 286 files, the author's name put as "the owner" 223
+  times, and nothing left for its checks to refuse; 18 files changed.
+* **The files:** `hz_assets IMAGE` made 185, the 18 pictures' files new
+  and the ten pictures' JSONs with their `palette`; 190 of 190 the same
+  as the private commit's (PNGs by picture), and `tools/assets.sha256`
+  written again from them (190; of the old list's 172, the 161 others
+  the same, and the ten JSONs and `README.md`, the port's own, changed).
+  The network id is `DFAE7776C330B955`, the private commit's and
+  v0.1.4's. The headless game's frame 900 of a game on STRAND (the strip
+  through its picture, the colour check on: 6,895,360 picture pixels, no
+  difference) and frame 1,030 of the map select (STRAND's radar) are the
+  private build's, byte for byte.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` build
+  with no warnings (MSYS2 UCRT64, Q v1.5.4).
+* **The leak check:** the 18 changed files and the list: only
+  `hz/assets/README.md` lit, as the private tree's own README (kept, as
+  before).
+* **Identity:** as before; none of the owner's words in the changed files.
+* **For the next release:** as the third sync of 2026-12-12 says, an old
+  folder lacks the pictures (18 more files now): the game says to delete
+  `data/units.json` and start again. Say so in the release's notes.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)

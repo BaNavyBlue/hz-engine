@@ -279,9 +279,9 @@ bool ex_write_sprite_sheet(HzEx *x, const char *folder, const char *name,
 
 /* ---- (session 87) the art as pictures (docs/hackable.md, step 3) ---- */
 
-bool ex_write_art(HzEx *x, const char *thing, const u8 *tiles, u32 len,
-                  const int *cells, int first, int across, int rows,
-                  const u16 *pal, int slot_lo, int slot_hi,
+bool ex_write_art(HzEx *x, const char *kind, const char *thing,
+                  const u8 *tiles, u32 len, const int *cells, int first,
+                  int across, int rows, const u16 *pal, u16 slots,
                   const char *source)
 {
     ExCanvas c;
@@ -292,8 +292,9 @@ bool ex_write_art(HzEx *x, const char *thing, const u8 *tiles, u32 len,
     for (int n = 0; n < across * rows && ok; n++) {
         int t = (cells != NULL) ? cells[n] : first + n;
         if (t >= 0) {
-            ok = exc_tile(x, &c, tiles, len, (u32)t, (n % across) * 8,
-                          (n / across) * 8, false, false);
+            ok = exc_tile(x, &c, tiles, len, (u32)(t & 0xFFFF),
+                          (n % across) * 8, (n / across) * 8,
+                          (t & EX_ART_HFLIP) != 0, (t & EX_ART_VFLIP) != 0);
         }
     }
     size_t count = (size_t)c.w * (size_t)c.h;
@@ -315,21 +316,21 @@ bool ex_write_art(HzEx *x, const char *thing, const u8 *tiles, u32 len,
                 o[3] = 255;
             }
         }
-        snprintf(rel, sizeof rel, "art/screens/%s/%s.png", thing, thing);
+        snprintf(rel, sizeof rel, "art/%s/%s/%s.png", kind, thing, thing);
         ok = ex_write_rgba(x, rel, c.w, c.h, rgba);
     }
     free(rgba);
-    if (ok && slot_lo > 0) {
+    if (ok && slots != 0) {
         u8 grey[16 * 3];
         for (int i = 0; i < 16; i++) {
             grey[i * 3] = grey[i * 3 + 1] = grey[i * 3 + 2] = (u8)(i * 17);
         }
         for (size_t i = 0; i < count; i++) {
-            if (c.px[i] < slot_lo || c.px[i] > slot_hi) {
+            if (((slots >> (c.px[i] & 15)) & 1) == 0) {
                 c.px[i] = 0;
             }
         }
-        snprintf(rel, sizeof rel, "art/screens/%s/%s_slots.png", thing,
+        snprintf(rel, sizeof rel, "art/%s/%s/%s_slots.png", kind, thing,
                  thing);
         ok = ex_write_png(x, rel, c.w, c.h, c.px, grey, 16, false);
     }
@@ -337,11 +338,16 @@ bool ex_write_art(HzEx *x, const char *thing, const u8 *tiles, u32 len,
         ExJson *size = exj_push(exj_push(exj_array(), exj_int(c.w)),
                                 exj_int(c.h));
         ExJson *desc = exj_set(exj_object(), "size", size);
-        if (slot_lo > 0) {
+        ExJson *made = exj_array();             /* (session 88) */
+        for (int i = 0; i < 16; i++) {
+            made = exj_push(made, exj_strf("$%04X", (unsigned)pal[i]));
+        }
+        desc = exj_set(desc, "palette", made);
+        if (slots != 0) {
             desc = exj_set(desc, "slots", exj_strf("%s_slots.png", thing));
         }
         desc = exj_set(desc, "source", exj_str(source));
-        snprintf(rel, sizeof rel, "art/screens/%s/%s.json", thing, thing);
+        snprintf(rel, sizeof rel, "art/%s/%s/%s.json", kind, thing, thing);
         ok = ex_write_json(x, rel, desc);
     }
     exc_free(&c);

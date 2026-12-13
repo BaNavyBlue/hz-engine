@@ -248,6 +248,9 @@ typedef struct {
     u16 palette[16];                /* MapPalettes: CRAM line 0 */
     u8  radar[HZ_RADAR_IMAGE];      /* RadarImages: the order menu's map
                                        radar, tiles as VRAM holds them */
+    Picture art_radar;              /* (session 88) its picture (assets/
+                                       art/radar/: docs/hackable.md, step
+                                       3) */
     u16 buyable;                    /* UnitAvailByMap: a bit per unit type
                                        the order menu offers */
     HzDemoRecording demo;           /* DemoData: the attract demo here */
@@ -270,6 +273,8 @@ typedef struct {
     u8  mech_rows[HZ_MECH_FRAMES][16][8];
     u8  font_tiles[HZ_FONT_TILES * 32];
     u16 hud_frame[HZ_HUD_ROWS][HZ_HUD_COLS];
+    Picture art_hud_frame;          /* (session 88) the strip's picture
+                                       (assets/art/screens/) */
 
     HzUnitStats unit_stats[HZ_UNIT_TYPES];
     u16 unit_sprites[HZ_UNIT_SPRITE_TYPES][16];  /* UnitDirTable: sprite

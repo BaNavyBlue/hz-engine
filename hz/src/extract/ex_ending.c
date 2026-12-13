@@ -78,20 +78,23 @@ static bool pictures(HzEx *x)
       && ex_write_picture(x, "ending/forest.png", forest, n4, 40, 28,
                           forest_pal, 16)
       /* (Session 87) The pictures, each as the screen shows its cells. */
-      && ex_write_art(x, "ende", ende, n1, NULL, 0, 16, 4, text, 0, 0,
+      && ex_write_art(x, "screens", "ende", ende, n1, NULL, 0, 16, 4, text,
+                      0,
                       "RLE_MenuGfx 4 in EndingTextPalette: the staff roll's "
                       "end, layer B (12, 12), 16 x 4 cells from tile $80, "
                       "palette line 2")
-      && ex_write_art(x, "still_life", p0, n2, NULL, 0, 40, 28, still, 0, 0,
+      && ex_write_art(x, "screens", "still_life", p0, n2, NULL, 0, 40, 28,
+                      still, 0,
                       "RLE_EndingPictures 0 in EndingPaletteStillLife: "
                       "Ending_ShowPicture, the window (0, 0), 40 x 28 cells "
                       "from tile $100, palette line 3")
-      && ex_write_art(x, "grave", p1, n3, NULL, 0, 40, 28, grave, 0, 0,
+      && ex_write_art(x, "screens", "grave", p1, n3, NULL, 0, 40, 28,
+                      grave, 0,
                       "RLE_EndingPictures 1 in EndingPaletteGrave: "
                       "Ending_ShowPicture, the window (0, 0), 40 x 28 cells "
                       "from tile $100, palette line 3")
-      && ex_write_art(x, "forest", forest, n4, NULL, 0, 40, 28, forest_pal,
-                      0, 0,
+      && ex_write_art(x, "screens", "forest", forest, n4, NULL, 0, 40, 28,
+                      forest_pal, 0,
                       "pack_forest (LZW) in ForestPalette: "
                       "Ending_ShowForest, the window (0, 0), 40 x 28 cells "
                       "from tile $100, palette line 3");

@@ -13,6 +13,9 @@ aside named) and what it plays and shows: the WAV and the last frame the
 same as with no mods folder, or (a good mod) the one it changes different.
 A song's mod is its text (read over the game's tracker) or its tracker
 (read over both); the tracker's edit plays as the same edit in the text.
+(Session 88) A picture's mod (art/) shows where the picture is bound, and
+a palette's mod still recolours a screen whose picture was made with the
+palette it replaced, as the tiles would.
 """
 import hashlib
 import os
@@ -169,6 +172,31 @@ def png_broken(r):
     put(r, 'palettes/title.png', b'not a png\n')
 
 
+def rgba_png(w, h, colour):
+    """(Session 88) A w x h RGBA PNG all `colour` (4 bytes)."""
+    def chunk(kind, data):
+        return (len(data).to_bytes(4, 'big') + kind + data
+                + zlib.crc32(kind + data).to_bytes(4, 'big'))
+    raw = b''.join(b'\0' + colour * w for _ in range(h))
+    return (b'\x89PNG\r\n\x1a\n'
+            + chunk(b'IHDR', w.to_bytes(4, 'big') + h.to_bytes(4, 'big')
+                    + bytes([8, 6, 0, 0, 0]))
+            + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+
+
+LOGO_ART = 'art/screens/title_logo/title_logo.png'
+
+
+def art_good(r):
+    """(Session 88) The title logo's picture all magenta: the title shows
+    it where the logo is drawn (docs/hackable.md, step 3)."""
+    put(r, LOGO_ART, rgba_png(232, 88, b'\xff\x00\xff\xff'))
+
+
+def art_broken(r):
+    put(r, LOGO_ART, rgba_png(8, 8, b'\xff\x00\xff\xff'))
+
+
 def json_broken(r):
     put(r, 'data/units.json', own('data/units.json') + '\n}\n')
 
@@ -212,6 +240,8 @@ CASES = [
     ('sounds_broken', 'title', sounds_broken, [], ['sound/sounds.txt'], ''),
     ('png', 'logo', png_good, ['palettes/title.png'], [], 'png'),
     ('png_broken', 'title', png_broken, [], ['palettes/title.png'], ''),
+    ('art', 'logo', art_good, [LOGO_ART], [], 'png'),
+    ('art_broken', 'logo', art_broken, [], [LOGO_ART], ''),
     ('json_broken', 'game', json_broken, [], ['data/units.json'], ''),
     ('json_refused', 'game', json_refused, [], ['data/units.json'], ''),
     ('map', 'game', map_good, ['maps/0_abgrund/palette.png'], [], 'png'),

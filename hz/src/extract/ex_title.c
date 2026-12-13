@@ -98,17 +98,18 @@ static bool art(HzEx *x, const u8 *tank, u32 n0, const u8 *logo, u32 n1,
         logo_pal[i] = (u16)((logo[319 * 32 + i * 2] << 8)
                             | logo[319 * 32 + i * 2 + 1]);
     }
-    bool ok = ex_write_art(x, "title_photo", tank, n0, NULL, 0, 40, 28,
-                           photo, 0, 0,
+    bool ok = ex_write_art(x, "screens", "title_photo", tank, n0, NULL, 0,
+                           40, 28, photo, 0,
                            "RLE_TankPhotos 0 in TankPhotoPalette: "
                            "Title_ShowTankPhoto, layer B (0, 0), 40 x 28 "
                            "cells from tile 0, palette line 1")
-      && ex_write_art(x, "title_logo", logo, n1, NULL, 0, 29, 11, logo_pal,
-                      0, 0,
+      && ex_write_art(x, "screens", "title_logo", logo, n1, NULL, 0, 29, 11,
+                      logo_pal, 0,
                       "RLE_MenuGfx 2 in its last tile's colours: "
                       "Title_DrawLogo, the window (6, 4), 29 x 11 cells "
                       "from tile $580, palette line 0")
-      && ex_write_art(x, "sega_logo", gfx, n2, NULL, 0, 12, 4, title, 2, 12,
+      && ex_write_art(x, "screens", "sega_logo", gfx, n2, NULL, 0, 12, 4,
+                      title, 0x1FFC,
                       "RLE_MenuGfx 1 in SegaLogoPalette: Title_SegaLogo, "
                       "the window (14, 12), 12 x 4 cells from tile $480, "
                       "palette line 0; Title_CycleSegaColours writes "
@@ -134,12 +135,12 @@ static bool art(HzEx *x, const u8 *tank, u32 n0, const u8 *logo, u32 n1,
                  "machine, the window (8, 22), 16 cells from tile $%X over "
                  "24, palette line 3; Title_CycleCopyright writes colours "
                  "6-14", LINES[k].who, (unsigned)LINES[k].first);
-        ok = ex_write_art(x, LINES[k].thing, gfx, n2, cells, 0, 24, 2,
-                          title + 16, 6, 14, source);
+        ok = ex_write_art(x, "screens", LINES[k].thing, gfx, n2, cells, 0,
+                          24, 2, title + 16, 0x7FC0, source);
     }
     return ok
-        && ex_write_art(x, "winner_photo", tank2, n5, NULL, 0, 40, 28,
-                        photo2, 0, 0,
+        && ex_write_art(x, "screens", "winner_photo", tank2, n5, NULL, 0,
+                        40, 28, photo2, 0,
                         "RLE_TankPhotos 1 in WinnerPhotoPalette: "
                         "Winner_Show, the window (0, 0), 40 x 28 cells from "
                         "tile $100, palette line 3");

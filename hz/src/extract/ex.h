@@ -136,15 +136,19 @@ bool ex_write_palette(HzEx *x, const char *rel, const u16 *words, int n,
 /* write_tile_sheet: `count` tiles 16 across, row by row. */
 bool ex_write_tile_sheet(HzEx *x, const char *rel, const u8 *tiles, u32 len,
                          int count, const u16 *pal, int n, bool transparent);
-/* (Session 87) write_art: art/screens/THING/ -- THING.png, the picture of
+/* (Session 87) write_art: art/KIND/THING/ -- THING.png, the picture of
  * `rows` rows of `across` cells, cell n drawing tile cells[n] of `tiles`
- * (-1: nothing; cells NULL: tile first + n), in full colour (`pal`, 16
- * CRAM words; colour 0 clear); THING_slots.png, its glow mask, where a
- * colour from slot_lo to slot_hi is drawn (slot_lo 0: no mask);
- * THING.json, its size, the mask and `source`. */
-bool ex_write_art(HzEx *x, const char *thing, const u8 *tiles, u32 len,
-                  const int *cells, int first, int across, int rows,
-                  const u16 *pal, int slot_lo, int slot_hi,
+ * (-1: nothing; cells NULL: tile first + n; (session 88) EX_ART_HFLIP and
+ * EX_ART_VFLIP added: the tile flipped), in full colour (`pal`, 16 CRAM
+ * words; colour 0 clear); THING_slots.png, its glow mask, where a colour
+ * of `slots` (bit n: colour n, written by an effect) is drawn (0: no
+ * mask); THING.json, its size, (session 88) the palette it was made
+ * with (`pal`), the mask and `source`. */
+#define EX_ART_HFLIP 0x10000
+#define EX_ART_VFLIP 0x20000
+bool ex_write_art(HzEx *x, const char *kind, const char *thing,
+                  const u8 *tiles, u32 len, const int *cells, int first,
+                  int across, int rows, const u16 *pal, u16 slots,
                   const char *source);
 
 /* write_picture: `rows` rows of `across` consecutive tiles, no
