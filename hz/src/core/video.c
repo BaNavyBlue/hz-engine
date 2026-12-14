@@ -497,7 +497,10 @@ bool video_colour_check(const Video *v, const u8 *idx,
         int i = pics->stray_at;
         int e = idx[i] & (VIDEO_COLOURS - 1);
         return colour_differs(c, i, e, want[e], pics->rgb[i],
-                              "a picture and its tile differ on drawing");
+                              (pics->stray_why != NULL)
+                                  ? pics->stray_why
+                                  : "a picture and its tile differ on "
+                                    "drawing");
     }
     u32 pixels = 0;
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
@@ -509,6 +512,7 @@ bool video_colour_check(const Video *v, const u8 *idx,
             continue;
         }
         pixels++;
+        c->sprite_pixels += pics->pic[i] == VIDEO_PIC_SPRITE;
         const Shade *s = &v->shades[e];
         Rgb8 got = shade_apply(s, pics->rgb[i]);
         if (!rgb_same(got, want[e])) {
@@ -538,10 +542,12 @@ bool video_colour_report(VideoColourCheck *c, const char *who)
     c->said = true;
     if (c->differ == 0) {
         fprintf(stderr, "%s: colour check: %llu frames, the colour plane "
-                "as the palette's; %llu picture pixels in %llu frames\n",
+                "as the palette's; %llu picture pixels in %llu frames, "
+                "%llu of them sprites'\n",
                 who, (unsigned long long)c->frames,
                 (unsigned long long)c->picture_pixels,
-                (unsigned long long)c->picture_frames);
+                (unsigned long long)c->picture_frames,
+                (unsigned long long)c->sprite_pixels);
         return true;
     }
     fprintf(stderr, "%s: colour check: %llu of %llu frames differ; the "
@@ -726,6 +732,7 @@ typedef struct {
     u8   slot;
     bool stray;
     Rgb8 rgb;
+    const char *why;    /* (session 89) a stray's kind; NULL: the drawing */
 } Px;
 
 /* (Session 87) The picture of binding `b` at layer pixel (px, py), whose
@@ -803,8 +810,67 @@ static Px scrolled_px(const Video *v, const Bound *bound, LayerId layer,
                     (y + v->scroll_y[layer]) & (PLANE_ROWS * 8 - 1));
 }
 
+/* (Session 89) A stray pixel of a sprite's picture: kept with its kind. */
+static void sprite_stray(Px *out, const char *why)
+{
+    if (!out->stray) {
+        out->why = why;
+    }
+    out->stray = true;
+}
+
+/* (Session 89) The sprite's picture (Sprite's `art`) at its pixel (sx,
+ * sy), flipped as the sprite is, whose tile's colour is `n`: the
+ * picture's colour, as a picture over cells shows it (picture_px), or at
+ * a pixel its team mask names the side's colour -- the entry's own in the
+ * palette line the sprite is drawn in. A stray where the picture and the
+ * tile disagree on drawing, where the team mask names another colour than
+ * the tile's, and where the mask leaves out a pixel drawn in one of the
+ * colours its thing's masks name (`team_colours`). (Not by the entry's
+ * colour: under a palette mod no entry holds the picture's colour, and
+ * every pixel rightly shows the entry's.) */
+static void sprite_art_px(const Video *v, const Sprite *s, int sx, int sy,
+                          u8 n, Px *out)
+{
+    const Picture *p = s->art;
+    int x = s->art_col * TILE_W + sx;
+    int y = s->art_row * TILE_H + sy;
+    bool drawn = false;
+    size_t at = 0;
+    if (x < p->w && y < p->h) {
+        at = (size_t)y * (size_t)p->w + (size_t)x;
+        drawn = p->rgba[at * 4 + 3] != 0;
+    }
+    if (drawn != (n != 0)) {
+        sprite_stray(out, NULL);
+        return;
+    }
+    if (!drawn) {
+        return;
+    }
+    const Shade *e = &v->shades[(s->pal * 16 + n) & 63];
+    u8 team = (p->team != NULL) ? p->team[at] : 0;
+    if (team != 0) {
+        out->rgb = v->shades[(s->pal * 16 + team) & 63].own;
+        if (team != n) {
+            sprite_stray(out, "a team mask names another colour");
+        }
+    } else {
+        bool own = e->art != NULL && rgb_same(e->own, p->palette[n]);
+        const u8 *q = p->rgba + at * 4;
+        out->rgb = own ? (Rgb8){ q[0], q[1], q[2] } : e->own;
+        if ((p->team_colours >> n) & 1) {
+            sprite_stray(out, "a side's colour its team mask leaves out");
+        }
+    }
+    out->pic = VIDEO_PIC_SPRITE;
+    out->slot = 0;
+}
+
 /* One sprite's pixels on line y (`sy` lines into it), the first `draw` of
- * its columns, where no sprite before it has put one. */
+ * its columns, where no sprite before it has put one. (Session 89) A
+ * sprite with a picture gives its pixels' colours from it; one through a
+ * colour table is drawn from its tiles. */
 static void sprite_line(const Video *v, Px spr[SCREEN_W], const Sprite *s,
                         int sy, int draw)
 {
@@ -812,6 +878,7 @@ static void sprite_line(const Video *v, Px spr[SCREEN_W], const Sprite *s,
     const u8 *map = (s->colours != 0
                      && ((v->sprite_colours_on >> s->colours) & 1))
                         ? v->sprite_colours[s->colours] : NULL;
+    bool art = s->art != NULL && s->art->rgba != NULL && map == NULL;
     if (s->flip_v) {
         sy = s->h * TILE_H - 1 - sy;
     }
@@ -825,6 +892,9 @@ static void sprite_line(const Video *v, Px spr[SCREEN_W], const Sprite *s,
         u8 c = tile_px(v, tile, sx & 7, sy & 7);
         if (c && map != NULL) {
             c = map[c];
+        }
+        if (art) {
+            sprite_art_px(v, s, sx, sy, c, &spr[x]);
         }
         if (c) {
             spr[x].idx = (u8)(s->pal * 16 + c);
@@ -897,6 +967,7 @@ void video_compose_pictures(const Video *v, u8 *out, VideoPictureFrame *pics)
         pics->pixels = 0;
         pics->stray = 0;
         pics->stray_at = 0;
+        pics->stray_why = NULL;
         if (v->picture_count > 0) {
             bound_cells(v, bound_cells_now);
             bound = (const Bound *)&bound_cells_now;
@@ -936,12 +1007,13 @@ void video_compose_pictures(const Video *v, u8 *out, VideoPictureFrame *pics)
                 win = &b;
             }
             row[x] = (win != NULL) ? win->idx : back;
-            if (bound == NULL) {
+            if (pics == NULL) {
                 continue;
             }
             int i = y * SCREEN_W + x;
-            if ((a.stray || b.stray) && pics->stray++ == 0) {
+            if ((a.stray || b.stray || s->stray) && pics->stray++ == 0) {
                 pics->stray_at = i;
+                pics->stray_why = s->stray ? s->why : NULL;
             }
             if (win != NULL && win->pic != 0) {
                 pics->pic[i] = win->pic;

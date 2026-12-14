@@ -151,6 +151,18 @@ bool ex_write_art(HzEx *x, const char *kind, const char *thing,
                   int across, int rows, const u16 *pal, u16 slots,
                   const char *source);
 
+/* (Session 89) write_frames: art/KIND/THING/ -- a picture a frame,
+ * THING_KEY.png for keys[k]: the w x h tiles sprite from tile firsts[k]
+ * of `tiles` (its tiles down each column, as the sprites draw them), in
+ * full colour (`pal`; colour 0 clear); with `team` (bit n: colour n, the
+ * colours a side's palette line gives it) each frame's team mask,
+ * THING_KEY_team.png; THING.json: the frames' size, the palette they
+ * were made with, each frame's files and `source`. */
+bool ex_write_frames(HzEx *x, const char *kind, const char *thing,
+                     const u8 *tiles, u32 len, int w, int h,
+                     const char *const *keys, const int *firsts, int n,
+                     const u16 *pal, u16 team, const char *source);
+
 /* write_picture: `rows` rows of `across` consecutive tiles, no
  * transparency. */
 bool ex_write_picture(HzEx *x, const char *rel, const u8 *tiles, u32 len,

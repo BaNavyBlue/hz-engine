@@ -18,19 +18,24 @@ static void load_tiles(HzGame *g, u16 first, const u8 *src, u32 bytes)
 
 /* LoadScreen_UploadSprites ($8F04): the two loading-screen entries, the
  * frame's sprites (on the cartridge 6 and 7 of the table, after the
- * divider's six). */
+ * divider's six); (session 89) each drawn from load_mech_frame's frame,
+ * the frame the mechs' tiles hold. */
 static void load_upload_sprites(HzGame *g)
 {
+    u16 f = (u16)(g->load_mech_frame & 0x7F);
+    const u16 frames[2] = { f, f };
     video_sprites_begin(g->video);
     video_sprites_game(g->video);
     for (int i = 0; i < 2; i++) {
-        sprites_show_one(g, &g->load_sprites[i]);
+        sprites_show_one(g, &g->load_sprites[i], frames);
     }
 }
 
 /* LoadScreen_UploadMech ($8F2A): MechFrames frame load_mech_frame (& $7F;
  * no frame past $3F is ever asked for, so the assets' & $3F), 16 tiles,
- * into P1's mech tiles and P2's, with the screen off. */
+ * into P1's mech tiles and P2's, with the screen off. (Session 89) The
+ * cartridge changes the mechs' look by their tiles alone; here each sprite
+ * names its frame, so the two are handed over again with the new one. */
 static void load_upload_mech(HzGame *g)
 {
     u16 f = (u16)(g->load_mech_frame & 0x7F);
@@ -38,6 +43,7 @@ static void load_upload_mech(HzGame *g)
     video_display(g->video, false);
     load_tiles(g, TILE_MECH1, src, HZ_MECH_FRAME_BYTES);
     load_tiles(g, TILE_MECH2, src, HZ_MECH_FRAME_BYTES);
+    load_upload_sprites(g);
 }
 
 /* LoadScreen_Start ($8E7A), from Game_LoadMap with the display off and

@@ -237,6 +237,25 @@ typedef struct {
     Picture art_ende;
 } HzEndingAssets;
 
+/* (Session 89) The sprites' pictures (assets/art/units/, art/sprites/:
+ * docs/hackable.md, step 3, piece 4), a Picture a frame in art_frames: the
+ * nine vehicles' and turrets' five headings each, INFANTRY's 48, the
+ * mech's 64, the explosion's 6 and the jet's shadow. */
+#define HZ_ART_UNITS     9          /* art/units/ with five headings */
+#define HZ_ART_INFANTRY  (HZ_ART_UNITS * 5)
+#define HZ_ART_MECH      (HZ_ART_INFANTRY + 48)
+#define HZ_ART_EXPLOSION (HZ_ART_MECH + HZ_MECH_FRAMES)
+#define HZ_ART_SHADOW    (HZ_ART_EXPLOSION + 6)
+#define HZ_ART_FRAMES    (HZ_ART_SHADOW + 1)
+
+/* (Session 89) A sprite tile's frame: the game's data names a frame by
+ * its first tile (UnitDirTable, ExplosionFrames, the drawers' own), and
+ * a sprite of one tile names a piece of it. */
+typedef struct {
+    u16 frame;          /* art_frames + 1; 0: none */
+    u8  col, row;       /* the piece, in tiles */
+} HzSpriteArt;
+
 /* One map: what Game_LoadMap's three LZW entries and MapPalettes hold. */
 typedef struct {
     u8  tiles[HZ_BLOCKS * 32];      /* 512 tiles, as VRAM $0000 gets them */
@@ -271,6 +290,11 @@ typedef struct {
      * tiles $240-$5FF (units, shots, blasts) and each mech frame's 16. */
     u8  tile_rows[HZ_MASK_TILES][8];
     u8  mech_rows[HZ_MECH_FRAMES][16][8];
+    /* (Session 89) the sprites' pictures; each sprite tile's frame,
+     * $240-$5FF (tile - HZ_MASK_FIRST); the mech's by its frame
+     * (art_frames[HZ_ART_MECH + frame]) */
+    Picture     art_frames[HZ_ART_FRAMES];
+    HzSpriteArt sprite_art[HZ_MASK_TILES];
     u8  font_tiles[HZ_FONT_TILES * 32];
     u16 hud_frame[HZ_HUD_ROWS][HZ_HUD_COLS];
     Picture art_hud_frame;          /* (session 88) the strip's picture

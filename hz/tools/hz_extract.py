@@ -715,14 +715,16 @@ def extract_tiles(rom, root):
     os.makedirs(folder, exist_ok=True)
     game_pal = palette_words(rom.block('GamePalettes', 0x60), 3)
     line1, line2 = game_pal[0:16], game_pal[16:32]
-    write_sprite_sheet(folder, 'mech', rom.block('MechFrames', 0x8000),
-                       0, 0x400, MECH_GROUPS, line2)
+    mech = rom.block('MechFrames', 0x8000)
+    write_sprite_sheet(folder, 'mech', mech, 0, 0x400, MECH_GROUPS, line2)
     sprite_tiles = rom.block('SpriteTiles', 0x5800)
     write_sprite_sheet(folder, 'sprites', sprite_tiles, 0x240, 0x2C0,
                        SPRITE_GROUPS, line2)
     hud_tiles = rom.block('HUDTiles', 0x2000)
     write_sprite_sheet(folder, 'hud', hud_tiles, 0x500, 0x100, HUD_GROUPS,
                        line1)
+    extract_sprite_art(root, mech, sprite_tiles, hud_tiles, line1, line2,
+                       game_pal[32:48])
     write_sprite_sheet(folder, 'order_icons', rom.block('HUDIcons', 0x800),
                        0, 0x40, ORDER_ICON_GROUPS, line1)
     write_tile_sheet(os.path.join(folder, 'font.png'),
@@ -831,6 +833,122 @@ def write_art(root, thing, img, pal_words, source, slots=(),
         desc['slots'] = thing + '_slots.png'
     desc['source'] = source
     write_json(os.path.join(folder, thing + '.json'), desc)
+
+
+def write_frames(root, kind, thing, frames, pal_words, source, team=()):
+    """(Session 89) art/KIND/THING/: a picture a frame, THING_KEY.png, in
+    full colour as write_art's (its palette `pal_words` through the DAC,
+    colour 0 clear); with `team` (the colours a side's palette line gives
+    it) each frame's team mask, THING_KEY_team.png: those colours where
+    drawn, 0 elsewhere, a grey ramp to look at; THING.json: the frames'
+    size, the palette they were made with, each frame's files and the
+    source. `frames`: (key, indexed picture) pairs, all one size."""
+    folder = os.path.join(root, 'art', kind, thing)
+    os.makedirs(folder, exist_ok=True)
+    rgb = rgb_list(pal_words)
+    w, h = frames[0][1].size
+    listing = {}
+    for key, img in frames:
+        if img.size != (w, h):
+            sys.exit('%s: frame %s is another size' % (thing, key))
+        name = '%s_%s' % (thing, key)
+        px = img.tobytes()
+        out = bytearray()
+        for i in px:
+            out += (bytes(rgb[i * 3:i * 3 + 3]) + bytes([255])) if i \
+                else bytes(4)
+        Image.frombytes('RGBA', (w, h), bytes(out)).save(
+            os.path.join(folder, name + '.png'))
+        entry = {'file': name + '.png'}
+        if team:
+            mask = Image.new('P', (w, h), 0)
+            mask.putpalette([v for i in range(16) for v in (i * 17,) * 3])
+            mask.frombytes(bytes(i if i in team else 0 for i in px))
+            mask.save(os.path.join(folder, name + '_team.png'))
+            entry['team'] = name + '_team.png'
+        listing[key] = entry
+    write_json(os.path.join(folder, thing + '.json'), {
+        'size': [w, h], 'palette': ['$%04X' % c for c in pal_words],
+        'frames': listing, 'source': source})
+
+
+def sprite_frame(tiles, first, w, h):
+    """An indexed picture of a w x h sprite from tile `first` of `tiles`,
+    its tiles down each column in turn, as the sprites draw them."""
+    return art_canvas(tiles, [first + (n % w) * h + n // w
+                              for n in range(w * h)], w, h)
+
+
+# (Session 89) The sprites as pictures (docs/hackable.md, step 3, piece 4):
+# each a thing's frames, keyed as the game names them, from the sheet's
+# tiles: (thing, w, h, [(key, tile)], what draws it).
+UNIT_ART = [
+    ('amr_51d', 3, 3, 0x240, 'AMR-51D'),
+    ('tax_52', 3, 3, 0x26D, 'TAX-52'),
+    ('sam_42', 3, 3, 0x29A, 'SAM-42'),
+    ('st_57u', 3, 3, 0x2C7, 'ST-57U'),
+    ('supply', 3, 3, 0x2F4, 'SUPPLY'),
+    ('grm_34a', 3, 3, 0x321, 'GRM-34A'),
+    ('tax_52_turret', 3, 3, 0x34E, "TAX-52's turret"),
+    ('st_57u_turret', 3, 3, 0x37B, "ST-57U's turret"),
+    ('fwa', 2, 2, 0x3EC, 'FWA'),
+]
+
+
+def team_colours(mine, theirs):
+    """The colours 1-15 two sides' palette lines differ in."""
+    return tuple(c for c in range(1, 16) if mine[c] != theirs[c])
+
+
+def extract_sprite_art(root, mech, sprite_tiles, hud_tiles, line1, line2,
+                       line3):
+    """(Session 89) The units', the mech's and the blasts' frames as
+    pictures (art/units/, art/sprites/), made in P1's palette line (2),
+    each with its team mask: the colours P2's line (3) gives instead."""
+    team = team_colours(line2, line3)
+    for thing, w, h, first, name in UNIT_ART:
+        size = w * h
+        frames = [('heading_%d' % d,
+                   sprite_frame(sprite_tiles, first - 0x240 + d * size, w, h))
+                  for d in range(5)]
+        write_frames(root, 'units', thing, frames, line2,
+                     'SpriteTiles $%X-$%X (%s: headings 0-4) in '
+                     "GamePalettes line 2, P1's; P2's in line 3, by the "
+                     "team masks. UnitDirTable (data/units.json's "
+                     '"sprites") gives each of the 16 headings one of '
+                     'them, mirrored or not' % (first, first + 5 * size - 1,
+                                                name), team)
+    frames = []
+    for key, first in (('heading_%d', 0x400), ('heading_%d_step', 0x440),
+                       ('dying_%d', 0x480)):
+        frames += [(key % d, sprite_frame(sprite_tiles,
+                                          first - 0x240 + d * 4, 2, 2))
+                   for d in range(16)]
+    write_frames(root, 'units', 'infantry', frames, line2,
+                 'SpriteTiles $400-$4BF in GamePalettes line 2, '
+                 "P1's; P2's in line 3, by the team masks. heading_N: "
+                 'INFANTRY aiming at heading N ($400 + 4N); heading_N_step: '
+                 'the other step of its walk ($440 + 4N), every other tick '
+                 'while it moves; dying_N: N = 15 - its HP, as it dies '
+                 '($480 + 4N)', team)
+    write_frames(root, 'sprites', 'mech',
+                 [('%02X' % f, sprite_frame(mech, f * 16, 4, 4))
+                  for f in range(64)], line2,
+                 "MechFrames in GamePalettes line 2, P1's (tiles $200); "
+                 "P2's in line 3 (tiles $210), by the team masks. Frames "
+                 '$00-$2F the robot, $30-$39 the jet, $3A-$3F transforming '
+                 "(the mech's frame, mech_frame); a destroyed mech's debris "
+                 'is its frame in 16 pieces, a tile each', team)
+    write_frames(root, 'sprites', 'explosion',
+                 [('%d' % n, sprite_frame(hud_tiles, 0x10 + n * 9, 3, 3))
+                  for n in range(6)], line1,
+                 'HUDTiles $510-$545 in GamePalettes line 1: a unit '
+                 'destroyed (ExplosionFrames, data/units.json\'s '
+                 '"explosion_frames": by 15 - its HP)')
+    write_art(root, 'jet_shadow', sprite_frame(hud_tiles, 0x70, 4, 4), line1,
+              "HUDTiles $570-$57F in GamePalettes line 1: a jet's shadow "
+              '(Sprites_DrawMechJet), its altitude to the right of the jet',
+              kind='sprites')
 
 
 def in_order(first, n):

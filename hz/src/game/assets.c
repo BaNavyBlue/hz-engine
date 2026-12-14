@@ -183,62 +183,49 @@ static void art_free(Picture *p)
 {
     free(p->rgba);
     free(p->slots);
+    free(p->team);                  /* (session 89) */
     memset(p, 0, sizeof *p);
 }
 
-static bool load_art(const char *dir, const char *kind, const char *thing,
-                     int w, int h, Picture *p)
+/* (Session 89) A picture's mask: FOLDER/FILE, an indexed PNG of w x h
+ * colours 0-15, into *out (malloc'd). */
+static bool art_mask(const char *folder, const char *file, int w, int h,
+                     u8 **out)
 {
-    char folder[PATH_MAX_LEN];
     char path[PATH_MAX_LEN];
-    char name[96];
-    snprintf(name, sizeof name, "art/%s/%s", kind, thing);
-    join(folder, dir, name);
-    snprintf(name, sizeof name, "%s.json", thing);
-    join(path, folder, name);
-
-    art_free(p);
-    char mod[PATH_MAX_LEN];
-    const char *read = hz_mods_resolve(path, mod, sizeof mod);
-    size_t size = 0;
-    char *text = (char *)hz_file_read_unhashed(read, &size);
-    JsonValue *desc = (text != NULL) ? json_parse(text, NULL) : NULL;
-    free(text);
-    if (desc == NULL) {
-        hz_mods_refused(read);
-        return fail(read, "can't be read as JSON");
+    PngImage mask;
+    join(path, folder, file);
+    bool ok = true;
+    if (!png_load_indexed_unhashed(&mask, path)) {
+        return fail(path, "can't be read as an indexed PNG");
     }
-    const JsonValue *sz = json_get(desc, "size");
-    long dw = 0;
-    long dh = 0;
-    bool ok = sz != NULL && json_length(sz) == 2
-           && json_number(json_at(sz, 0), &dw)
-           && json_number(json_at(sz, 1), &dh);
-    if (!ok || dw != w || dh != h) {
-        ok = fail(read, "needs \"size\": [%d, %d]", w, h);
+    if (mask.width != w || mask.height != h) {
+        ok = fail(path, "should be %d x %d pixels", w, h);
     }
-    /* (Session 88) the colours it was made with */
-    const JsonValue *pal = json_get(desc, "palette");
-    if (ok && (pal == NULL || json_length(pal) != 16)) {
-        ok = fail(read, "needs \"palette\": the 16 colours it was made "
-                        "with");
-    }
-    for (int i = 0; ok && i < 16; i++) {
-        long c = 0;
-        if (!json_number(json_at(pal, i), &c) || (c & ~0x0EEEL) != 0) {
-            ok = fail(read, "\"palette\" colour %d is not a colour (as "
-                            "\"$0EEE\")", i);
-        } else {
-            p->palette[i] = cram_to_rgb8((Cram)c);
+    for (int i = 0; ok && i < w * h; i++) {
+        if (mask.px[i] > 15) {
+            ok = fail(path, "colour %d at (%d, %d) is past 15", mask.px[i],
+                      i % w, i / w);
         }
     }
-    const char *slots = json_str(desc, "slots", NULL);
+    if (ok) {
+        *out = mask.px;
+        mask.px = NULL;
+    }
+    png_free(&mask);
+    return ok;
+}
 
+/* (Session 89) A picture's PNG: FOLDER/FILE, w x h, into p's pixels. */
+static bool art_png(const char *folder, const char *file, int w, int h,
+                    Picture *p)
+{
+    char path[PATH_MAX_LEN];
     PngRgba img;
     memset(&img, 0, sizeof img);
-    snprintf(name, sizeof name, "%s.png", thing);
-    join(path, folder, name);
-    if (ok && !png_load_rgba(&img, path)) {
+    join(path, folder, file);
+    bool ok = true;
+    if (!png_load_rgba(&img, path)) {
         ok = fail(path, "can't be read as a picture");
     }
     if (ok && (img.width != w || img.height != h)) {
@@ -251,30 +238,142 @@ static bool load_art(const char *dir, const char *kind, const char *thing,
         img.rgba = NULL;
     }
     png_rgba_free(&img);
+    return ok;
+}
 
+/* (Session 87) A picture's description: art/KIND/THING/THING.json (as
+ * the mods folder has it), its "size" w x h and (session 88) its
+ * "palette" into `made`. NULL, having said why, when it is not so. */
+static JsonValue *art_desc(const char *dir, const char *kind,
+                           const char *thing, int w, int h, char *folder,
+                           Rgb8 made[16])
+{
+    char path[PATH_MAX_LEN];
+    char name[96];
+    snprintf(name, sizeof name, "art/%s/%s", kind, thing);
+    join(folder, dir, name);
+    snprintf(name, sizeof name, "%s.json", thing);
+    join(path, folder, name);
+
+    char mod[PATH_MAX_LEN];
+    const char *read = hz_mods_resolve(path, mod, sizeof mod);
+    size_t size = 0;
+    char *text = (char *)hz_file_read_unhashed(read, &size);
+    JsonValue *desc = (text != NULL) ? json_parse(text, NULL) : NULL;
+    free(text);
+    if (desc == NULL) {
+        hz_mods_refused(read);
+        fail(read, "can't be read as JSON");
+        return NULL;
+    }
+    const JsonValue *sz = json_get(desc, "size");
+    long dw = 0;
+    long dh = 0;
+    bool ok = sz != NULL && json_length(sz) == 2
+           && json_number(json_at(sz, 0), &dw)
+           && json_number(json_at(sz, 1), &dh);
+    if (!ok || dw != w || dh != h) {
+        ok = fail(read, "needs \"size\": [%d, %d]", w, h);
+    }
+    const JsonValue *pal = json_get(desc, "palette");
+    if (ok && (pal == NULL || json_length(pal) != 16)) {
+        ok = fail(read, "needs \"palette\": the 16 colours it was made "
+                        "with");
+    }
+    for (int i = 0; ok && i < 16; i++) {
+        long c = 0;
+        if (!json_number(json_at(pal, i), &c) || (c & ~0x0EEEL) != 0) {
+            ok = fail(read, "\"palette\" colour %d is not a colour (as "
+                            "\"$0EEE\")", i);
+        } else {
+            made[i] = cram_to_rgb8((Cram)c);
+        }
+    }
+    if (!ok) {
+        json_free(desc);
+        return NULL;
+    }
+    return desc;
+}
+
+static bool load_art(const char *dir, const char *kind, const char *thing,
+                     int w, int h, Picture *p)
+{
+    char folder[PATH_MAX_LEN];
+    art_free(p);
+    JsonValue *desc = art_desc(dir, kind, thing, w, h, folder, p->palette);
+    if (desc == NULL) {
+        return false;
+    }
+    const char *slots = json_str(desc, "slots", NULL);
+    char name[96];
+    snprintf(name, sizeof name, "%s.png", thing);
+    bool ok = art_png(folder, name, w, h, p);
     if (ok && slots != NULL) {
-        PngImage mask;
-        join(path, folder, slots);
-        if (!png_load_indexed_unhashed(&mask, path)) {
-            ok = fail(path, "can't be read as an indexed PNG");
-        } else if (mask.width != w || mask.height != h) {
-            ok = fail(path, "should be %d x %d pixels", w, h);
-        }
-        for (int i = 0; ok && i < w * h; i++) {
-            if (mask.px[i] > 15) {
-                ok = fail(path, "colour %d at (%d, %d) is past 15",
-                          mask.px[i], i % w, i / w);
-            }
-        }
-        if (ok) {
-            p->slots = mask.px;
-            mask.px = NULL;
-        }
-        png_free(&mask);
+        ok = art_mask(folder, slots, w, h, &p->slots);
     }
     json_free(desc);
     if (!ok) {
         art_free(p);
+    }
+    return ok;
+}
+
+/* (Session 89) A thing's frames (docs/hackable.md, step 3, piece 4):
+ * art/KIND/THING/THING.json's "frames", each of keys[0..n-1] an object
+ * with its "file" (a w x h picture) and its "team" mask, if any, beside
+ * it; all made with the JSON's "palette". Into out[0..n-1], a Picture a
+ * frame. Refused, naming the file, as load_art, and for a key missing. */
+static bool load_frames(const char *dir, const char *kind, const char *thing,
+                        int w, int h, const char *const *keys, int n,
+                        Picture *out)
+{
+    char folder[PATH_MAX_LEN];
+    Rgb8 made[16];
+    for (int k = 0; k < n; k++) {
+        art_free(&out[k]);
+    }
+    JsonValue *desc = art_desc(dir, kind, thing, w, h, folder, made);
+    if (desc == NULL) {
+        return false;
+    }
+    const JsonValue *frames = json_get(desc, "frames");
+    bool ok = true;
+    for (int k = 0; ok && k < n; k++) {
+        const JsonValue *f = (frames != NULL) ? json_get(frames, keys[k])
+                                              : NULL;
+        const char *file = (f != NULL) ? json_str(f, "file", NULL) : NULL;
+        if (file == NULL) {
+            char path[PATH_MAX_LEN];
+            char name[96];
+            snprintf(name, sizeof name, "%s.json", thing);
+            join(path, folder, name);
+            ok = fail(path, "\"frames\" needs \"%s\" with its \"file\"",
+                      keys[k]);
+            break;
+        }
+        Picture *p = &out[k];
+        memcpy(p->palette, made, sizeof made);
+        ok = art_png(folder, file, w, h, p);
+        const char *team = json_str(f, "team", NULL);
+        if (ok && team != NULL) {
+            ok = art_mask(folder, team, w, h, &p->team);
+        }
+    }
+    json_free(desc);
+    u16 sides = 0;                  /* the colours the masks name */
+    for (int k = 0; ok && k < n; k++) {
+        for (int i = 0; out[k].team != NULL && i < w * h; i++) {
+            sides = (u16)(sides | (1u << out[k].team[i]));
+        }
+    }
+    for (int k = 0; ok && k < n; k++) {
+        out[k].team_colours = (u16)(sides & ~1u);
+    }
+    if (!ok) {
+        for (int k = 0; k < n; k++) {
+            art_free(&out[k]);
+        }
     }
     return ok;
 }
@@ -2016,9 +2115,95 @@ static void tile_rows_build(HzAssets *a)
     }
 }
 
+/* (Session 89) Tiles first .. first + w * h - 1 of the sprites, frame
+ * `frame`: a w x h sprite's tiles, down each column in turn. */
+static void sprite_art_name(HzAssets *a, int first, int w, int h, int frame)
+{
+    for (int k = 0; k < w * h; k++) {
+        HzSpriteArt *t = &a->sprite_art[first + k - HZ_MASK_FIRST];
+        t->frame = (u16)(frame + 1);
+        t->col = (u8)(k / h);
+        t->row = (u8)(k % h);
+    }
+}
+
+/* (Session 89) The sprites' pictures (docs/hackable.md, step 3, piece 4;
+ * the extractors' UNIT_ART and extract_sprite_art): art/units/<thing>/ and
+ * art/sprites/<thing>/, each frame named by the tile the game's data
+ * gives it (sprite_art). */
+static bool load_sprite_art(const char *dir, HzAssets *a)
+{
+    static const struct {
+        const char *thing;
+        int w, h, first;
+    } UNITS[HZ_ART_UNITS] = {
+        { "amr_51d", 3, 3, 0x240 },
+        { "tax_52", 3, 3, 0x26D },
+        { "sam_42", 3, 3, 0x29A },
+        { "st_57u", 3, 3, 0x2C7 },
+        { "supply", 3, 3, 0x2F4 },
+        { "grm_34a", 3, 3, 0x321 },
+        { "tax_52_turret", 3, 3, 0x34E },
+        { "st_57u_turret", 3, 3, 0x37B },
+        { "fwa", 2, 2, 0x3EC },
+    };
+    char names[64][24];
+    const char *keys[64];
+    for (int i = 0; i < 64; i++) {
+        keys[i] = names[i];
+    }
+    for (int u = 0; u < HZ_ART_UNITS; u++) {
+        int w = UNITS[u].w;
+        int h = UNITS[u].h;
+        for (int d = 0; d < 5; d++) {
+            snprintf(names[d], sizeof names[d], "heading_%d", d);
+            sprite_art_name(a, UNITS[u].first + d * w * h, w, h, u * 5 + d);
+        }
+        if (!load_frames(dir, "units", UNITS[u].thing, w * 8, h * 8, keys, 5,
+                         &a->art_frames[u * 5])) {
+            return false;
+        }
+    }
+    static const char *const INFANTRY[3] = {
+        "heading_%d", "heading_%d_step", "dying_%d"
+    };
+    for (int k = 0; k < 3; k++) {
+        for (int d = 0; d < 16; d++) {
+            snprintf(names[k * 16 + d], sizeof names[0], INFANTRY[k], d);
+            sprite_art_name(a, 0x400 + k * 0x40 + d * 4, 2, 2,
+                            HZ_ART_INFANTRY + k * 16 + d);
+        }
+    }
+    if (!load_frames(dir, "units", "infantry", 16, 16, keys, 48,
+                     &a->art_frames[HZ_ART_INFANTRY])) {
+        return false;
+    }
+    for (int f = 0; f < HZ_MECH_FRAMES; f++) {
+        snprintf(names[f], sizeof names[f], "%02X", (unsigned)f);
+    }
+    if (!load_frames(dir, "sprites", "mech", 32, 32, keys, HZ_MECH_FRAMES,
+                     &a->art_frames[HZ_ART_MECH])) {
+        return false;
+    }
+    for (int n = 0; n < 6; n++) {
+        snprintf(names[n], sizeof names[n], "%d", n);
+        sprite_art_name(a, 0x510 + n * 9, 3, 3, HZ_ART_EXPLOSION + n);
+    }
+    if (!load_frames(dir, "sprites", "explosion", 24, 24, keys, 6,
+                     &a->art_frames[HZ_ART_EXPLOSION])) {
+        return false;
+    }
+    sprite_art_name(a, 0x570, 4, 4, HZ_ART_SHADOW);
+    return load_art(dir, "sprites", "jet_shadow", 32, 32,
+                    &a->art_frames[HZ_ART_SHADOW]);
+}
+
 /* (Session 87) The pictures' memory, from a load before. */
 static void art_free_all(HzAssets *a)
 {
+    for (int f = 0; f < HZ_ART_FRAMES; f++) {     /* (session 89) */
+        art_free(&a->art_frames[f]);
+    }
     art_free(&a->menu.art_title_photo);
     art_free(&a->menu.art_title_logo);
     art_free(&a->menu.art_sega_logo);
@@ -2057,6 +2242,7 @@ bool hz_assets_load(HzAssets *a, const char *dir)
     STEP(load_sprite_sheet(tiles, "hud", a->hud_tiles, 0x500,
                            HZ_HUD_TILE_BYTES / 32));
     tile_rows_build(a);             /* (session 75) HZ_FIX_PIXELS */
+    STEP(load_sprite_art(dir, a));  /* (session 89) */
     STEP(load_sprite_sheet(tiles, "order_icons",&a->order_icons[0][0], 0,
                            HZ_ORDERS * HZ_ORDER_ICON_BYTES / 32));
     join(path, tiles, "font.png");

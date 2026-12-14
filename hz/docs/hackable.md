@@ -558,6 +558,8 @@ goes.
    turret), the mech (jet, robot, shadow, debris), shots, the HUD's
    sprites and alerts, the order menu's icons and radar; team colours by
    the team mask; the repair truck's colour tables as its masks.
+   (Session 89, the first part: the units, the mech, the blasts and the
+   jet's shadow; each sprite names its frame, below.)
 5. **Maps**: each map's tiles as full-colour tile pictures for Tiled, the
    colour cycle's glow mask, the animated tiles as frames.
 6. **The fonts**, and the menus' characters.
@@ -817,6 +819,117 @@ loaded and drawn: the palette path stays the reference until piece 7.
   swapped: the game's strip and the map select's preview show them, the
   gauges as they were; the colour check stops at the strip's first frame
   (frame 3 of a game started on STRAND), as it should.
+
+Not looked at: the window at the machine.
+
+**Piece 4, first part (session 89): the units and the mech, as frames
+the sprites name.** the owner, as it began: "FYI you should be
+completely moved away from any hardware emulation in PS2 and PS1". So
+a sprite's picture is not bound over tile numbers, which would keep
+track of what the tiles hold (the cartridge's VRAM by another name); each
+sprite the game hands over says which frame it shows, and is drawn from
+that frame. PS2 has not built this part (its docs/asset_format.md, step
+3: "a frame a facing and step, whole"; only the plan): this port is the
+first.
+
+The files (assets/README.md, "art/"): a picture a frame, a thing's
+frames listed in its JSON's `frames` (as PS2's tyler_monitor), the
+units' and the mech's each with its team mask:
+- `art/units/<type>/`: the six vehicles and the two turrets (headings
+  0-4, 24 x 24), the FWA (16 x 16) and INFANTRY (16 x 16: aiming at each
+  of 16 headings, the other step of its walk, dying);
+- `art/sprites/mech/` (its 64 frames, 32 x 32), `art/sprites/explosion/`
+  (a unit destroyed, 6 frames) and `art/sprites/jet_shadow/`.
+
+**Team colours** (The owner's answer 1, below): the frames are made in
+P1's palette line (GamePalettes line 2), and each has a team mask, an
+indexed PNG like the glow masks: at a pixel the colour (1-15) whose
+colour there is the side's, 0 where the picture's own shows. The masks
+name the colours lines 2 and 3 differ in (4, 5, 7, 8, $A, $B: the
+extractors work them out). A masked pixel shows the entry's colour in
+the line the sprite is drawn in -- line 2 for P1, line 3 for P2 -- so a
+frame is painted once for both sides, and a mod of a side's line
+recolours its units.
+
+**How a sprite names its frame.** `Sprite` (video.h) has `art`, the
+frame's picture, and `art_col`, `art_row`, the piece of it in tiles (0, 0
+for a whole frame; the debris's 1 x 1 sprites take a tile each of the
+mech's frame). The game's state keeps the cartridge's sprite words (the
+oracle checks compare them), and those name a frame by its first tile:
+UnitDirTable's words, ExplosionFrames, INFANTRY's $400 + 4 x heading, the
+shadow's $A570. So `sprite_art` (sprites.c) looks the tile up in a table
+the loader makes from the frames (HzAssets' `sprite_art`: each tile of
+each frame, its frame and piece), when the sprites are handed over
+(sprites_upload; the units behind too). The mechs' tiles ($200, $210)
+hold whichever frame each mech shows: their sprites name the mech's
+frame in `art_frames` by the mech's `frame` (the loading screen's:
+`load_mech_frame`). On the
+loading screen the cartridge changes the mechs' look by their tiles alone,
+the sprites left as they were; here load_upload_mech hands the two over
+again with the new frame. A sprite through a colour table (the repair
+truck, its mechanics) has no frame: piece 4's second part.
+
+**Drawing** (video.c, `sprite_art_px`): a sprite with a frame takes each
+pixel's colour from it -- flipped as the sprite is -- and its index from
+the tile, as a picture over cells: the tiles stay the reference until
+piece 7. The colour is the frame's own while its entry holds the colour
+the frame was made with there (Picture's `palette`, by value, session
+88), the entry's otherwise; at a pixel the team mask names, the entry's
+in the line it is drawn in. VideoPictureFrame marks the pixel the
+sprite's (`VIDEO_PIC_SPRITE`), and the colour check holds it as the
+pictures': through its entry's shade the palette's colour; a stray where
+the frame and the tile disagree on drawing, where the team mask names
+another colour than the tile's, and where the mask leaves out a pixel
+drawn in a side's colour -- one of the colours its thing's masks name,
+all its frames' (Picture's `team_colours`, worked out as they load)
+(`stray_why` says which). Its report now counts the sprites' pixels.
+The first way of that last stray -- the entry's colour not the frame's
+where the mask says nothing -- flagged every sprite under a palette mod,
+whose colours are rightly the entry's there: the palette mod's run below
+found it.
+
+Both extractors write the frames (`write_frames`, `sprite_frame`,
+`extract_sprite_art`; `ex_write_frames`, `ex_sprite_art`): 164 frames,
+334 files. The tiles are still loaded and drawn from: the palette path
+stays the reference until piece 7.
+
+**The proof**, every result against the tree before (1cc27e9, built from
+`git archive` in a scratch folder, the same machine), the last build's:
+- `hz_netcheck`, seeds 1-8 of 200,000 frames: 8 of 8 seeds hashed as
+  1cc27e9's (7.4 hours of play: 16 games, 8 game overs and their end
+  screens, an attract demo), and the colour check on every frame:
+  12,204,700,667 picture pixels in 1,575,013 of the 1,600,000 frames,
+  1,404,100,712 of them sprites', no difference. (The runner says exit
+  1 under the colour check: it counts any stderr as a seed failing, and
+  the check's report is on stderr; every seed exited 0.)
+- `hz_headless`, every frame's PNG hashed, 28,000 frames in four games
+  with seeded pads: map 5 wide, P1 the computer, 8,000; a split game on
+  map 0, both pads driven, 6,000; map 2, P2 the computer, 6,000; map 7
+  wide against the server's AI (`--cpu nightmare`), 8,000. Every frame
+  the same bytes, and the colour check on all four: 199,773,798 picture
+  pixels in 27,992 frames, 9,785,958 of them sprites', no difference.
+- A mod of `palettes/game.png`, its colours inverted (both sides' lines
+  with it), in a split game on ABGRUND and a game against the computer
+  on STADT, 3,000 frames each: every frame byte for byte as 1cc27e9's
+  under the same mod (the units recoloured as their tiles were, P2's
+  through the team masks), the colour check clean (5,221,054 sprite
+  pixels). The first rule for a side's colour left out stopped it at
+  frame 12; the rule by `team_colours` came from it.
+- Mods the colour check must stop: the AMR-51D's frames all magenta
+  (drawing where the tiles have nothing: "a picture and its tile differ
+  on drawing", frame 573, as an AMR-51D comes into view); the mech's team
+  masks emptied but one frame's ("a side's colour its team mask leaves
+  out", frame 14); all its masks colour 4 ("a team mask names another
+  colour", frame 12).
+- `make assets_check`: 524 of 524 files the same (190 and the 334 new),
+  the game id DFAE7776C330B955 as before; `make roundtrip`: 151 regions
+  identical.
+- `make mods_check` 25 of 25 (`sprite`, `sprite_broken` and `unit` new:
+  docs/mods.md); `make menu`: all agree; `make replay_check`: all the
+  games recorded; `make HZ_COLOUR_CHECK=1 shots units pans` 142,968
+  frames, every one as the palette's (1,096,493,970 picture pixels in
+  142,616 frames, 114,992,018 of them sprites'), the units and pans
+  checks all ok.
 
 Not looked at: the window at the machine.
 

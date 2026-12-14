@@ -113,12 +113,15 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `png_broken` | `palettes/title.png` not a PNG | set aside; the same |
 | `art` | (session 88) the title logo's picture (`art/screens/title_logo/title_logo.png`) all magenta | in use; the title screen differs |
 | `art_broken` | that picture 8 x 8 pixels | set aside; the same |
+| `sprite` | (session 89) the jet's shadow (`art/sprites/jet_shadow/jet_shadow.png`) all magenta | in use; a CPU game's frame differs |
+| `sprite_broken` | that picture 8 x 8 pixels | set aside; the same |
+| `unit` | (session 89) the AMR-51D's five headings (`art/units/amr_51d/`) all magenta, their team masks as they were | in use; a CPU game's frame differs (the CPU's guards) |
 | `json_broken` | `data/units.json` with a stray `}` | set aside; a CPU game the same |
 | `json_refused` | `data/units.json` with no units | set aside; the same |
 | `map` | ABGRUND's palette inverted | in use; the game's frame differs |
 | `map_broken` | ABGRUND's `layout.tmx` without its layers | set aside; the same |
 | `unread` | files the game doesn't read | 0 in use, the same |
 
-22 of 22 agree (20 of 20 before session 88), the three no-mods runs
+25 of 25 agree (22 of 22 before session 89, 20 of 20 before session 88), the three no-mods runs
 included (title, title screen,
 game). `make roundtrip`, `make sound` and `make menu` hold.

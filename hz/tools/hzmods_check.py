@@ -15,7 +15,8 @@ A song's mod is its text (read over the game's tracker) or its tracker
 (read over both); the tracker's edit plays as the same edit in the text.
 (Session 88) A picture's mod (art/) shows where the picture is bound, and
 a palette's mod still recolours a screen whose picture was made with the
-palette it replaced, as the tiles would.
+palette it replaced, as the tiles would. (Session 89) A sprite's picture
+too: the jet's shadow, a unit's headings.
 """
 import hashlib
 import os
@@ -197,6 +198,28 @@ def art_broken(r):
     put(r, LOGO_ART, rgba_png(8, 8, b'\xff\x00\xff\xff'))
 
 
+SHADOW_ART = 'art/sprites/jet_shadow/jet_shadow.png'
+AMR_ART = ['art/units/amr_51d/amr_51d_heading_%d.png' % d for d in range(5)]
+
+
+def sprite_good(r):
+    """(Session 89) The jet's shadow all magenta: a game shows it under
+    P1's jet (docs/hackable.md, step 3, piece 4)."""
+    put(r, SHADOW_ART, rgba_png(32, 32, b'\xff\x00\xff\xff'))
+
+
+def sprite_broken(r):
+    put(r, SHADOW_ART, rgba_png(8, 8, b'\xff\x00\xff\xff'))
+
+
+def unit_good(r):
+    """(Session 89) The AMR-51D's five headings all magenta, their team
+    masks as they were: the CPU's guards on ABGRUND show it, the pixels
+    the masks name in the side's colours."""
+    for rel in AMR_ART:
+        put(r, rel, rgba_png(24, 24, b'\xff\x00\xff\xff'))
+
+
 def json_broken(r):
     put(r, 'data/units.json', own('data/units.json') + '\n}\n')
 
@@ -242,6 +265,9 @@ CASES = [
     ('png_broken', 'title', png_broken, [], ['palettes/title.png'], ''),
     ('art', 'logo', art_good, [LOGO_ART], [], 'png'),
     ('art_broken', 'logo', art_broken, [], [LOGO_ART], ''),
+    ('sprite', 'game', sprite_good, [SHADOW_ART], [], 'png'),
+    ('sprite_broken', 'game', sprite_broken, [], [SHADOW_ART], ''),
+    ('unit', 'game', unit_good, AMR_ART, [], 'png'),
     ('json_broken', 'game', json_broken, [], ['data/units.json'], ''),
     ('json_refused', 'game', json_refused, [], ['data/units.json'], ''),
     ('map', 'game', map_good, ['maps/0_abgrund/palette.png'], [], 'png'),

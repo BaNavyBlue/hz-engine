@@ -71,7 +71,16 @@ typedef struct {
     u8  flip_v : 1;
 } Cell;
 
-/* A sprite: w x h tiles from `tile`, running down each column first. */
+typedef struct Picture Picture;
+
+/* A sprite: w x h tiles from `tile`, running down each column first.
+ * (Session 89) And the frame it is drawn from (docs/hackable.md, step 3,
+ * piece 4): `art`, a picture of the thing it shows -- a unit's heading,
+ * a mech's frame -- or the piece of one at (art_col, art_row) tiles in it
+ * (the debris), flipped as the sprite is. The compositor takes a pixel's
+ * colour from the picture and its index from the tile, as a picture over
+ * cells: the tiles stay the reference until piece 7, and the colour check
+ * proves the two alike. NULL: its tiles alone. */
 typedef struct {
     s16 x, y;           /* screen pixels, its top left */
     u16 tile;
@@ -82,6 +91,8 @@ typedef struct {
     u8  flip_v : 1;
     u8  colours;        /* (session 72) the colour table its pixels go
                            through (video_sprite_colours); 0: none */
+    const Picture *art; /* (session 89) its frame; NULL: none */
+    u8  art_col, art_row;
 } Sprite;
 
 /* (Session 85) The colour path (docs/hackable.md, step 3, piece 1), PS2's
@@ -155,7 +166,7 @@ Rgb8 shade_apply(const Shade *s, Rgb8 colour);
 /* (Session 87) A picture: art as the screen shows it, in full colour
  * (docs/hackable.md, step 3, piece 3; PS2's Picture, build 142), loaded
  * from assets/art/<kind>/<thing>/ (src/game/assets.c). */
-typedef struct {
+struct Picture {
     int  w, h;          /* pixels */
     u8  *rgba;          /* w * h * 4; alpha 0: nothing drawn there */
     u8  *slots;         /* its glow mask: w * h colours (1-15, of the
@@ -170,7 +181,21 @@ typedef struct {
                            -- a line cleared, another screen's palette
                            left in it, a palette a mod changed, a glow --
                            the entry's, as its tile would */
-} Picture;
+    u8  *team;          /* (session 89) its team mask: w * h colours
+                           (1-15) whose colour at the pixel is the side's,
+                           the entry's in the palette line it is drawn in
+                           (The owner, 2026-11-26: "one picture and a
+                           team mask"), 0 where the picture's own shows;
+                           NULL: none */
+    u16  team_colours;  /* (session 89) the colours its thing's team masks
+                           name, all its frames' (bit n: colour n): a
+                           pixel drawn in one that its mask leaves out is
+                           a stray (the colour check) */
+};
+
+/* (Session 89) A pixel a sprite's picture gave (VideoPictureFrame's
+ * `pic`), beside the bindings' 1 to VIDEO_PICTURES_MAX. */
+#define VIDEO_PIC_SPRITE 0xFF
 
 /* (Session 87) A picture bound over the cells it was made from (PS2's
  * VideoPicture). Where cell (c, r) of the binding -- layer cell (col + c,
@@ -212,6 +237,7 @@ typedef struct {
     u32  pixels;
     u32  stray;
     int  stray_at;
+    const char *stray_why;      /* (session 89) the first's kind */
 } VideoPictureFrame;
 
 /* The screen's layout: which screen the layers make. */
@@ -433,6 +459,7 @@ typedef struct {
     const char *why;        /* (session 87) the first difference's kind */
     u64  picture_pixels;    /* (session 87) the pixels pictures gave */
     u64  picture_frames;    /* frames with any */
+    u64  sprite_pixels;     /* (session 89) of them, the sprites' */
     bool said;
 } VideoColourCheck;
 

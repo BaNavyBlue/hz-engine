@@ -17,6 +17,8 @@
  *
  * The data is the assets' ending/ folder (HzEndingAssets). */
 
+#include <stddef.h>                 /* NULL (glibc's headers above lack it) */
+
 #include "front.h"
 
 /* The tiles, as Ending_Run lays them out. */

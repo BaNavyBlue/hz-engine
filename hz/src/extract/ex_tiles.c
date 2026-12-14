@@ -52,6 +52,117 @@ static const ExGroup ORDER_ICON_GROUPS[] = {   /* HUDIcons */
       false },
 };
 
+/* (Session 89) hz_extract.py's UNIT_ART: a thing's five headings, w x h
+ * tiles each from `first`. */
+static const struct {
+    const char *thing;
+    int w, h, first;
+    const char *name;
+} UNIT_ART[] = {
+    { "amr_51d", 3, 3, 0x240, "AMR-51D" },
+    { "tax_52", 3, 3, 0x26D, "TAX-52" },
+    { "sam_42", 3, 3, 0x29A, "SAM-42" },
+    { "st_57u", 3, 3, 0x2C7, "ST-57U" },
+    { "supply", 3, 3, 0x2F4, "SUPPLY" },
+    { "grm_34a", 3, 3, 0x321, "GRM-34A" },
+    { "tax_52_turret", 3, 3, 0x34E, "TAX-52's turret" },
+    { "st_57u_turret", 3, 3, 0x37B, "ST-57U's turret" },
+    { "fwa", 2, 2, 0x3EC, "FWA" },
+};
+
+/* (Session 89) extract_sprite_art: the units', the mech's and the
+ * blasts' frames as pictures (art/units/, art/sprites/), made in P1's
+ * palette line (2), each with its team mask: the colours P2's line (3)
+ * gives instead (team_colours). */
+static bool ex_sprite_art(HzEx *x, const u8 *mech, const u8 *sprite,
+                          const u8 *hud, const u16 *line1, const u16 *line2,
+                          const u16 *line3)
+{
+    u16 team = 0;
+    for (int c = 1; c < 16; c++) {
+        if (line2[c] != line3[c]) {
+            team |= (u16)(1u << c);
+        }
+    }
+    char names[64][24];
+    const char *keys[64];
+    int firsts[64];
+    for (int i = 0; i < 64; i++) {
+        keys[i] = names[i];
+    }
+    char source[512];
+    bool ok = true;
+    for (int u = 0; u < COUNT(UNIT_ART) && ok; u++) {
+        int size = UNIT_ART[u].w * UNIT_ART[u].h;
+        for (int d = 0; d < 5; d++) {
+            snprintf(names[d], sizeof names[d], "heading_%d", d);
+            firsts[d] = UNIT_ART[u].first - 0x240 + d * size;
+        }
+        snprintf(source, sizeof source,
+                 "SpriteTiles $%X-$%X (%s: headings 0-4) in GamePalettes "
+                 "line 2, P1's; P2's in line 3, by the team masks. "
+                 "UnitDirTable (data/units.json's \"sprites\") gives each "
+                 "of the 16 headings one of them, mirrored or not",
+                 (unsigned)UNIT_ART[u].first,
+                 (unsigned)(UNIT_ART[u].first + 5 * size - 1),
+                 UNIT_ART[u].name);
+        ok = ex_write_frames(x, "units", UNIT_ART[u].thing, sprite, 0x5800,
+                             UNIT_ART[u].w, UNIT_ART[u].h, keys, firsts, 5,
+                             line2, team, source);
+    }
+    static const char *const INFANTRY[3] = {
+        "heading_%d", "heading_%d_step", "dying_%d"
+    };
+    for (int k = 0; k < 3; k++) {
+        for (int d = 0; d < 16; d++) {
+            snprintf(names[k * 16 + d], sizeof names[0], INFANTRY[k], d);
+            firsts[k * 16 + d] = 0x400 + k * 0x40 - 0x240 + d * 4;
+        }
+    }
+    ok = ok
+      && ex_write_frames(x, "units", "infantry", sprite, 0x5800, 2, 2, keys,
+                         firsts, 48, line2, team,
+                         "SpriteTiles $400-$4BF in GamePalettes line 2, "
+                         "P1's; P2's in line 3, by the team masks. "
+                         "heading_N: INFANTRY aiming at heading N ($400 + "
+                         "4N); heading_N_step: the other step of its walk "
+                         "($440 + 4N), every other tick while it moves; "
+                         "dying_N: N = 15 - its HP, as it dies ($480 + 4N)");
+    for (int f = 0; f < 64; f++) {
+        snprintf(names[f], sizeof names[f], "%02X", (unsigned)f);
+        firsts[f] = f * 16;
+    }
+    ok = ok
+      && ex_write_frames(x, "sprites", "mech", mech, 0x8000, 4, 4, keys,
+                         firsts, 64, line2, team,
+                         "MechFrames in GamePalettes line 2, P1's (tiles "
+                         "$200); P2's in line 3 (tiles $210), by the team "
+                         "masks. Frames $00-$2F the robot, $30-$39 the jet, "
+                         "$3A-$3F transforming (the mech's frame, "
+                         "mech_frame); a destroyed mech's debris is its "
+                         "frame in 16 pieces, a tile each");
+    for (int n = 0; n < 6; n++) {
+        snprintf(names[n], sizeof names[n], "%d", n);
+        firsts[n] = 0x10 + n * 9;
+    }
+    ok = ok
+      && ex_write_frames(x, "sprites", "explosion", hud, 0x2000, 3, 3, keys,
+                         firsts, 6, line1, 0,
+                         "HUDTiles $510-$545 in GamePalettes line 1: a unit "
+                         "destroyed (ExplosionFrames, data/units.json's "
+                         "\"explosion_frames\": by 15 - its HP)");
+    int cells[16];
+    for (int n = 0; n < 16; n++) {
+        cells[n] = 0x70 + (n % 4) * 4 + n / 4;
+    }
+    return ok
+        && ex_write_art(x, "sprites", "jet_shadow", hud, 0x2000, cells, 0, 4,
+                        4, line1, 0,
+                        "HUDTiles $570-$57F in GamePalettes line 1: a jet's "
+                        "shadow (Sprites_DrawMechJet), its altitude to the "
+                        "right of the jet");
+}
+
 /* extract_tiles. */
 bool ex_tiles(HzEx *x)
 {
@@ -81,6 +192,7 @@ bool ex_tiles(HzEx *x)
            && ex_write_sprite_sheet(x, "tiles", "hud", hud, 0x2000, 0x500,
                                     0x100, HUD_GROUPS, COUNT(HUD_GROUPS),
                                     line1)
+           && ex_sprite_art(x, mech, sprite, hud, line1, line2, game + 32)
            && ex_write_sprite_sheet(x, "tiles", "order_icons", icons, 0x800,
                                     0, 0x40, ORDER_ICON_GROUPS,
                                     COUNT(ORDER_ICON_GROUPS), line1)

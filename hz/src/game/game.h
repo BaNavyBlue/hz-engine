@@ -1643,7 +1643,10 @@ void hud_flush_bars(HzGame *g);             /* HUD_FlushBars */
 void sprites_build(HzGame *g);              /* Sprites_Build */
 void sprites_upload(HzGame *g);             /* VDP_UploadSprites */
 Sprite sprite_from_ram(const HzSprite *s);
-bool sprites_show_one(HzGame *g, const HzSprite *s);
+bool sprites_show_one(HzGame *g, const HzSprite *s, const u16 frames[2]);
+/* (Session 89) The frame `s` is drawn from (Sprite's `art`), with the
+ * mechs' frames `frames` (P1's, P2's) for their tiles. */
+void sprite_art(const HzAssets *a, Sprite *s, const u16 frames[2]);
 
 /* The sound effects (the Z80 driver's numbers, SfxPriority's order). */
 enum {

@@ -382,6 +382,46 @@ screen's preview of the map, window (26, 3), 8 x 8 cells in palette line
 is not bound there yet. No radar uses the colour cycle's colours 2 and
 $B, so none has a glow mask.)
 
+(Session 89) **The sprites' frames.** A thing that is drawn in several
+frames -- a unit's headings, the mech's frames, a blast's steps -- has a
+picture a frame: `<thing>_<key>.png`, each the frame whole, and its
+`<thing>.json` lists them under `frames`, by key, each with its `file`
+and, for a side's thing, its `team` mask (`<thing>_<key>_team.png`). The
+frames are all the JSON's `size` and made with its one `palette`. A team
+mask is an indexed PNG the frame's size, like a glow mask: at each pixel
+the colour (1-15) whose colour there is the side's -- red for P1, blue for
+P2 -- 0 where the picture's own shows. The frames are made in P1's palette
+line (GamePalettes line 2); P2's units are drawn in line 3, and the pixels
+the masks name take line 3's colours (The owner, 2026-11-26: "one
+picture and a team mask"). So a frame is painted once, for both sides: a
+repaint keeps the side's colours wherever the mask names them, and a mod
+of `palettes/game.png`'s line 2 or 3 recolours that side. The game draws
+a sprite from its frame (a whole frame, mirrored as the sprite is, or one
+tile of it for the debris); its tiles in `tiles/` are still loaded beside
+it and still decide where it draws, as above.
+
+`art/units/`: each unit type's frames, from `tiles/sprites.png`:
+
+| Thing | Frames | Size | What |
+|---|---|---|---|
+| `amr_51d`, `tax_52`, `sam_42`, `st_57u`, `supply`, `grm_34a` | `heading_0` .. `heading_4` | 24 x 24 | the vehicle at headings 0-4; `data/units.json`'s `sprites` give each of the 16 headings one of the five, mirrored or not |
+| `tax_52_turret`, `st_57u_turret` | `heading_0` .. `heading_4` | 24 x 24 | the turret over its vehicle, by the turret's own heading |
+| `fwa` | `heading_0` .. `heading_4` | 16 x 16 | the FWA |
+| `infantry` | `heading_N`, `heading_N_step`, `dying_N` (N 0-15) | 16 x 16 | INFANTRY aiming at heading N; the other step of its walk; dying, N = 15 - its HP |
+
+`art/sprites/`: the rest of the game's sprites so far:
+
+| Thing | Frames | Size | What |
+|---|---|---|---|
+| `mech` | `00` .. `3F` (hex) | 32 x 32 | the mech's frames: `00`-`2F` the robot, `30`-`39` the jet, `3A`-`3F` transforming; a destroyed mech's debris is its frame in 16 pieces, a tile each. Team masks, as the units' |
+| `explosion` | `0` .. `5` | 24 x 24 | a unit destroyed (`data/units.json`'s `explosion_frames`), in line 1 |
+| `jet_shadow` | (one picture, as `screens/`) | 32 x 32 | a jet's shadow, in line 1 |
+
+Not pictures yet (docs/hackable.md, step 3, piece 4's second part): the
+shots, the HUD's sprites and alerts, the order menu's markers, icons and
+radar, and the repair truck and its mechanics, drawn through their colour
+tables.
+
 ## screens/
 
 `hud_frame.txt`: `HUDFrameTiles`, the HUD strip: window rows 0-3, 40

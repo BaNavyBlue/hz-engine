@@ -396,6 +396,52 @@ is cut.
   folder lacks the pictures (18 more files now): the game says to delete
   `data/units.json` and start again. Say so in the release's notes.
 
+### The sync of 2026-12-14 (v0.1.5)
+
+From the private tree's commit "ending.c includes <stddef.h> for its
+NULL ...", the one after "Step 3's piece 4, first part: the units, the
+mech, the blasts and the jet's shadow are pictures ...". The sprites'
+pictures: each unit type's headings, INFANTRY's, the mech's 64 frames,
+the blasts and the jet's shadow are a picture a frame
+(`hz/assets/art/units/<type>/`, `hz/assets/art/sprites/`), the units' and
+the mech's with a team mask (one picture for both sides, the side's
+colours where the mask says), made by `hz_assets` from the image with the
+rest; each sprite names its frame and is drawn from it. Every headless
+frame was proved byte for byte the same as before in the private tree, and
+the pictures are read outside the network id: `NET_GAME_CODE` stays 16.
+
+**The Linux build had failed since the sync of 2026-12-12** (a3c1942 on):
+`hz/src/game/ending.c` used `NULL` with no header defining it on glibc,
+and MinGW's headers define it by other routes, so the Windows builds here
+did not show it. The CI's Linux job will have failed on a3c1942, a55126c,
+db0dcf8 and 3ffab92 (no release was cut from them). The private commit
+includes `<stddef.h>` there; no other file lacks it, and the headless
+game, its tools and every other non-SDL C file built with gcc 13 on
+Ubuntu with no warnings before this sync.
+
+* **The sync:** 286 files, the author's name put as "the owner" 227
+  times, and nothing left for its checks to refuse; 17 files changed.
+* **The files:** `hz_assets IMAGE` made 519, the 334 frames' files new;
+  of the old list's 190 the 189 others the same, and `README.md`, the
+  port's own, changed. `tools/assets.sha256` written again from them
+  (524): the private commit's assets are 523 of 524 as it, the README
+  differing only by the sync's own change of the author's name. The
+  network id is `DFAE7776C330B955`, the private commit's and v0.1.4's.
+  The headless game's frame 900 of a game on STRAND (the mechs and the
+  units through their frames, the colour check on: 749,050 sprite
+  pixels, no difference) is the private build's, byte for byte.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` build
+  with no warnings (MSYS2 UCRT64, Q v1.5.4).
+* **The leak check:** the 17 changed files and the list, none with the
+  game's data.
+* **Identity:** as before; none of the owner's words in the changed files.
+* **The release:** `v0.1.5`, the first since v0.1.4, so it carries the
+  four untagged syncs' changes too (the colour path, the colour plane on
+  screen, the screens' pictures and these). Its notes (the workflow's)
+  now say to unpack an update into a new folder: over an old one the
+  game finds files lacking the pictures and says to delete the one it
+  names and start again.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -413,7 +459,8 @@ is cut.
 3. Each push of the private tree: sync from it, prove again (this file's
    list), then the next tag. `v0.1.1` was the first (2026-11-27), `v0.1.2`
    the next (the same day), `v0.1.3` on 2026-12-04 (`NET_GAME_CODE` 15),
-   `v0.1.4` on 2026-12-05 (`NET_GAME_CODE` 16).
+   `v0.1.4` on 2026-12-05 (`NET_GAME_CODE` 16), `v0.1.5` on 2026-12-14
+   (still 16: the sprites as pictures, and the Linux build mended).
 
 ## Open
 

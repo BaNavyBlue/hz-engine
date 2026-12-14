@@ -201,6 +201,10 @@ jobs:
              Drop it onto its window. It makes the game's files from it (a second or two) and the game starts.
              Nothing else is needed.
 
+          Updating from an earlier version: unpack it into a new folder. Put over an older one, it finds that
+          version's files, which lack this one's pictures, and says it can't load them: delete the file it names
+          and start it again, and it makes them anew from your image.
+
           README.txt in each package says more. Not affiliated with SEGA or Technosoft.
           NOTES
           gh release create "$GITHUB_REF_NAME" hz-engine-* SHA256SUMS.txt \

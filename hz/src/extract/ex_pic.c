@@ -353,3 +353,104 @@ bool ex_write_art(HzEx *x, const char *kind, const char *thing,
     exc_free(&c);
     return ok;
 }
+
+/* ---- (session 89) the sprites as pictures (docs/hackable.md, step 3,
+ * piece 4) ---- */
+
+/* The canvas in full colour, as write_frames' THING_KEY.png. */
+static bool canvas_rgba(HzEx *x, const ExCanvas *c, const u16 *pal,
+                        const char *rel)
+{
+    size_t count = (size_t)c->w * (size_t)c->h;
+    u8 *rgba = malloc(count * 4);
+    if (rgba == NULL) {
+        return ex_fail(x, "out of memory");
+    }
+    u8 rgb[16 * 3];
+    ex_rgb_list(pal, 16, rgb);
+    for (size_t i = 0; i < count; i++) {
+        u8 v = c->px[i];
+        u8 *o = rgba + i * 4;
+        if (v == 0) {
+            memset(o, 0, 4);
+        } else {
+            memcpy(o, rgb + (v & 15) * 3, 3);
+            o[3] = 255;
+        }
+    }
+    bool ok = ex_write_rgba(x, rel, c->w, c->h, rgba);
+    free(rgba);
+    return ok;
+}
+
+/* The canvas's colours in `colours` (bit n: colour n), 0 elsewhere, as a
+ * grey ramp: a mask (the canvas is changed). */
+static bool canvas_mask(HzEx *x, ExCanvas *c, u16 colours, const char *rel)
+{
+    u8 grey[16 * 3];
+    for (int i = 0; i < 16; i++) {
+        grey[i * 3] = grey[i * 3 + 1] = grey[i * 3 + 2] = (u8)(i * 17);
+    }
+    size_t count = (size_t)c->w * (size_t)c->h;
+    for (size_t i = 0; i < count; i++) {
+        if (((colours >> (c->px[i] & 15)) & 1) == 0) {
+            c->px[i] = 0;
+        }
+    }
+    return ex_write_png(x, rel, c->w, c->h, c->px, grey, 16, false);
+}
+
+bool ex_write_frames(HzEx *x, const char *kind, const char *thing,
+                     const u8 *tiles, u32 len, int w, int h,
+                     const char *const *keys, const int *firsts, int n,
+                     const u16 *pal, u16 team, const char *source)
+{
+    ExJson *frames = exj_object();
+    bool ok = true;
+    for (int k = 0; k < n && ok; k++) {
+        ExCanvas c;
+        if (!exc_new(x, &c, w * 8, h * 8)) {
+            ok = false;
+            break;
+        }
+        /* sprite_frame: cell (col, row) the tile col * h + row on */
+        for (int i = 0; i < w * h && ok; i++) {
+            int col = i % w;
+            int row = i / w;
+            ok = exc_tile(x, &c, tiles, len, (u32)(firsts[k] + col * h + row),
+                          col * 8, row * 8, false, false);
+        }
+        char rel[EX_PATH];
+        char name[96];
+        snprintf(name, sizeof name, "%s_%s", thing, keys[k]);
+        snprintf(rel, sizeof rel, "art/%s/%s/%s.png", kind, thing, name);
+        ok = ok && canvas_rgba(x, &c, pal, rel);
+        ExJson *entry = exj_set(exj_object(), "file",
+                                exj_strf("%s.png", name));
+        if (ok && team != 0) {
+            snprintf(rel, sizeof rel, "art/%s/%s/%s_team.png", kind, thing,
+                     name);
+            ok = canvas_mask(x, &c, team, rel);
+            entry = exj_set(entry, "team", exj_strf("%s_team.png", name));
+        }
+        frames = exj_set(frames, keys[k], entry);
+        exc_free(&c);
+    }
+    if (!ok) {
+        exj_free(frames);
+        return false;
+    }
+    ExJson *size = exj_push(exj_push(exj_array(), exj_int(w * 8)),
+                            exj_int(h * 8));
+    ExJson *desc = exj_set(exj_object(), "size", size);
+    ExJson *made = exj_array();
+    for (int i = 0; i < 16; i++) {
+        made = exj_push(made, exj_strf("$%04X", (unsigned)pal[i]));
+    }
+    desc = exj_set(desc, "palette", made);
+    desc = exj_set(desc, "frames", frames);
+    desc = exj_set(desc, "source", exj_str(source));
+    char rel[EX_PATH];
+    snprintf(rel, sizeof rel, "art/%s/%s/%s.json", kind, thing, thing);
+    return ex_write_json(x, rel, desc);
+}
