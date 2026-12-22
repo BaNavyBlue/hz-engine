@@ -84,7 +84,8 @@ void screen_init_game(HzGame *g)
     strip.words = &g->assets->hud_frame[0][0];
     video_picture_bind(v, &strip);
 
-    video_divider(v, g->split_screen != 0, cell_from_word(0xA500));
+    video_divider(v, g->split_screen != 0, cell_from_word(0xA500),
+                  &g->assets->art_frames[HZ_ART_DIVIDER]);
     video_sprites_begin(v);
     video_sprites_game(v);
 }

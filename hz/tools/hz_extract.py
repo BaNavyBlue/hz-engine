@@ -723,16 +723,19 @@ def extract_tiles(rom, root):
     hud_tiles = rom.block('HUDTiles', 0x2000)
     write_sprite_sheet(folder, 'hud', hud_tiles, 0x500, 0x100, HUD_GROUPS,
                        line1)
+    cycles = palette_words(rom.block('ColourCycles', 0x40), 2)
     extract_sprite_art(root, mech, sprite_tiles, hud_tiles, line1, line2,
-                       game_pal[32:48])
-    write_sprite_sheet(folder, 'order_icons', rom.block('HUDIcons', 0x800),
-                       0, 0x40, ORDER_ICON_GROUPS, line1)
+                       game_pal[32:48], cycles)
+    icons = rom.block('HUDIcons', 0x800)
+    write_sprite_sheet(folder, 'order_icons', icons, 0, 0x40,
+                       ORDER_ICON_GROUPS, line1)
+    extract_menu_art(root, sprite_tiles, icons, line1, line2,
+                     game_pal[32:48])
     write_tile_sheet(os.path.join(folder, 'font.png'),
                      rom.block('FontTiles', 0x9E0), 79, line1, True)
     os.makedirs(os.path.join(root, 'palettes'), exist_ok=True)
     write_palette(os.path.join(root, 'palettes', 'game.png'), game_pal)
-    write_palette(os.path.join(root, 'palettes', 'cycles.png'),
-                  palette_words(rom.block('ColourCycles', 0x40), 2))
+    write_palette(os.path.join(root, 'palettes', 'cycles.png'), cycles)
 
     hud = rom.at('HUDFrameTiles')
     rows = [[rom.w16(hud + (r * 40 + c) * 2) for c in range(40)]
@@ -835,14 +838,17 @@ def write_art(root, thing, img, pal_words, source, slots=(),
     write_json(os.path.join(folder, thing + '.json'), desc)
 
 
-def write_frames(root, kind, thing, frames, pal_words, source, team=()):
+def write_frames(root, kind, thing, frames, pal_words, source, team=(),
+                 slots=()):
     """(Session 89) art/KIND/THING/: a picture a frame, THING_KEY.png, in
     full colour as write_art's (its palette `pal_words` through the DAC,
     colour 0 clear); with `team` (the colours a side's palette line gives
     it) each frame's team mask, THING_KEY_team.png: those colours where
-    drawn, 0 elsewhere, a grey ramp to look at; THING.json: the frames'
-    size, the palette they were made with, each frame's files and the
-    source. `frames`: (key, indexed picture) pairs, all one size."""
+    drawn, 0 elsewhere, a grey ramp to look at; (session 90) with `slots`
+    (the colours an effect writes) each frame's glow mask likewise,
+    THING_KEY_slots.png; THING.json: the frames' size, the palette they
+    were made with, each frame's files and the source. `frames`: (key,
+    indexed picture) pairs, all one size."""
     folder = os.path.join(root, 'art', kind, thing)
     os.makedirs(folder, exist_ok=True)
     rgb = rgb_list(pal_words)
@@ -860,12 +866,14 @@ def write_frames(root, kind, thing, frames, pal_words, source, team=()):
         Image.frombytes('RGBA', (w, h), bytes(out)).save(
             os.path.join(folder, name + '.png'))
         entry = {'file': name + '.png'}
-        if team:
+        for what, colours in (('team', team), ('slots', slots)):
+            if not colours:
+                continue
             mask = Image.new('P', (w, h), 0)
             mask.putpalette([v for i in range(16) for v in (i * 17,) * 3])
-            mask.frombytes(bytes(i if i in team else 0 for i in px))
-            mask.save(os.path.join(folder, name + '_team.png'))
-            entry['team'] = name + '_team.png'
+            mask.frombytes(bytes(i if i in colours else 0 for i in px))
+            entry[what] = '%s_%s.png' % (name, what)
+            mask.save(os.path.join(folder, entry[what]))
         listing[key] = entry
     write_json(os.path.join(folder, thing + '.json'), {
         'size': [w, h], 'palette': ['$%04X' % c for c in pal_words],
@@ -895,16 +903,33 @@ UNIT_ART = [
 ]
 
 
+# (Session 90) The REPAIR patch's truck and mechanic (docs/repair.md; the
+# port's own): colour c of the SUPPLY's (the INFANTRY's) tiles is drawn as
+# the table's c, data/repair.json's "truck_colours", "mechanic_colours".
+TRUCK_COLOURS = (0, 1, 2, 3, 3, 15, 6, 7, 8, 9, 10, 11, 12, 12, 6, 14)
+MECHANIC_COLOURS = (0, 1, 2, 3, 4, 5, 6, 2, 12, 9, 10, 11, 12, 13, 14, 15)
+
+
+def recoloured(img, table):
+    """The indexed picture with each colour c as table[c]."""
+    out = img.copy()
+    out.frombytes(bytes(table[i] for i in img.tobytes()))
+    return out
+
+
 def team_colours(mine, theirs):
     """The colours 1-15 two sides' palette lines differ in."""
     return tuple(c for c in range(1, 16) if mine[c] != theirs[c])
 
 
 def extract_sprite_art(root, mech, sprite_tiles, hud_tiles, line1, line2,
-                       line3):
+                       line3, cycles):
     """(Session 89) The units', the mech's and the blasts' frames as
     pictures (art/units/, art/sprites/), made in P1's palette line (2),
-    each with its team mask: the colours P2's line (3) gives instead."""
+    each with its team mask: the colours P2's line (3) gives instead.
+    (Session 90) And every other sprite: the shots, the alerts, the
+    outposts' bars, the radar's marks, the repair truck and its
+    mechanics."""
     team = team_colours(line2, line3)
     for thing, w, h, first, name in UNIT_ART:
         size = w * h
@@ -924,6 +949,7 @@ def extract_sprite_art(root, mech, sprite_tiles, hud_tiles, line1, line2,
         frames += [(key % d, sprite_frame(sprite_tiles,
                                           first - 0x240 + d * 4, 2, 2))
                    for d in range(16)]
+    men = frames
     write_frames(root, 'units', 'infantry', frames, line2,
                  'SpriteTiles $400-$4BF in GamePalettes line 2, '
                  "P1's; P2's in line 3, by the team masks. heading_N: "
@@ -949,6 +975,111 @@ def extract_sprite_art(root, mech, sprite_tiles, hud_tiles, line1, line2,
               "HUDTiles $570-$57F in GamePalettes line 1: a jet's shadow "
               '(Sprites_DrawMechJet), its altitude to the right of the jet',
               kind='sprites')
+
+    # (Session 90) The repair truck and its mechanics.
+    write_frames(root, 'units', 'repair',
+                 [('heading_%d' % d,
+                   recoloured(sprite_frame(sprite_tiles, 0x2F4 - 0x240 + d * 9,
+                                           3, 3), TRUCK_COLOURS))
+                  for d in range(5)], line2,
+                 "The REPAIR patch's truck (docs/repair.md): the SUPPLY's "
+                 'headings 0-4 (SpriteTiles $2F4-$320), each colour as '
+                 'data/repair.json\'s "truck_colours" turn it, in '
+                 "GamePalettes line 2, P1's; P2's in line 3, by the team "
+                 'masks', team)
+    write_frames(root, 'units', 'mechanic',
+                 [(k, recoloured(img, MECHANIC_COLOURS)) for k, img in men],
+                 line2,
+                 "The REPAIR patch's mechanic (docs/repair.md): the "
+                 "INFANTRY's frames (SpriteTiles $400-$4BF), each colour as "
+                 'data/repair.json\'s "mechanic_colours" turn it, in '
+                 "GamePalettes line 2, P1's; P2's in line 3, by the team "
+                 'masks', team)
+
+    def hud(thing, w, h, frames, source, pal=line1, slots=()):
+        write_frames(root, 'sprites', thing,
+                     [(k, sprite_frame(hud_tiles, t - 0x500, w, h))
+                      for k, t in frames], pal, source, slots=slots)
+
+    # The shots (Shot_FireBullet, Shot_FireMissile, Shots_UpdateTeam).
+    hud('bullet', 1, 1, [('p1', 0x54C), ('p2', 0x54D), ('p1_air', 0x54E),
+                         ('p2_air', 0x54F)],
+        'HUDTiles $54C-$54F in GamePalettes line 1: a bullet '
+        '(Shot_FireBullet), p1 and p2 fired on the ground by that side, '
+        'p1_air and p2_air from the air')
+    hud('missile', 1, 1,
+        [('p%d_heading_%d' % (p + 1, d), 0x550 + p * 16 + d)
+         for p in range(2) for d in range(16)],
+        'HUDTiles $550-$56F in GamePalettes line 1: a missile '
+        '(Shot_FireMissile, Shots_UpdateTeam) at each of the 16 headings, '
+        "P1's ($550 + heading) and P2's ($560 + heading)")
+    hud('shot_burst', 2, 2, [('%d' % n, 0x580 + n * 4) for n in range(4)],
+        'HUDTiles $580-$58F in GamePalettes line 1: where a bullet or a '
+        'missile ends (Shots_UpdateTeam), a frame a step')
+    # The alerts and marks over a view.
+    write_art(root, 'out_of_supplies', sprite_frame(hud_tiles, 0x90, 2, 2),
+              line1,
+              'HUDTiles $590-$593 in GamePalettes line 1: blinks over a unit '
+              'out of fuel, or of ammo and missiles (Sprites_DrawUnits)',
+              kind='sprites')
+    hud('outpost_bar', 1, 4, [('p1', 0x594), ('p2', 0x598)],
+        'HUDTiles $594-$59B in GamePalettes line 1: a side\'s hold on an '
+        'outpost (Sprites_DrawOutpostBars), 1 to 4: so many of its cells '
+        'from the top')
+    hud('alert', 3, 3, [('hq_hit', 0x5A3), ('building', 0x5C0),
+                        ('ready', 0x5C9)],
+        'HUDTiles $5A3-$5AB, $5C0-$5D1 in GamePalettes line 1: '
+        'Sprites_DrawAlerts, the HQ under fire, a unit being built, a unit '
+        'ready')
+    write_art(root, 'missile_arrow', sprite_frame(hud_tiles, 0xD2, 2, 2),
+              line1,
+              'HUDTiles $5D2-$5D5 in GamePalettes line 1: a missile homing '
+              'in from that side of the view (Sprites_DrawAlerts)',
+              kind='sprites')
+    write_art(root, 'divider', sprite_frame(hud_tiles, 0, 4, 4), line1,
+              'HUDTiles $500-$50F in GamePalettes line 1: the bar between '
+              'the two views of a split screen, one under another from the '
+              'HUD strip down (VDP_Init, the first six sprites)',
+              kind='sprites')
+    # The order menu's radar.
+    cycling = [0] * 16
+    cycling[2], cycling[11] = cycles[0], cycles[16]
+    hud('radar_mech', 1, 1, [('p1', 0x59C), ('p2', 0x59D)],
+        "HUDTiles $59C-$59D: a mech on the order menu's radar "
+        "(Sprites_DrawOrderMenu), in palette line 0's colours 2 and $B, "
+        'which ColourCycles writes in a game (its first step here)',
+        pal=cycling, slots=(2, 11))
+    hud('radar_post', 1, 1, [('p1_hq', 0x59E), ('p2_hq', 0x59F),
+                             ('p1', 0x5A0), ('p2', 0x5A1),
+                             ('neutral', 0x5A2)],
+        "HUDTiles $59E-$5A2 in GamePalettes line 1: an HQ or an outpost on "
+        "the order menu's map radar (Radar_PlotMap), by its side")
+
+
+# (Session 90) The orders whose icon isn't blank, by name (OrderInfo).
+ORDER_ICONS = [('bdf_1sd', 1), ('af_001a', 2), ('at_101', 3), ('df_f02a', 5),
+               ('at_101h', 9), ('ba_001c', 10), ('unused_11', 11),
+               ('pw_ss10', 15)]
+
+
+def extract_menu_art(root, sprite_tiles, icons, line1, line2, line3):
+    """(Session 90) The order menu's pictures (art/menu/): the units that
+    have one of their own there, and the orders' icons."""
+    write_frames(root, 'menu', 'unit_picture',
+                 [(k, sprite_frame(sprite_tiles, 0x3A8 - 0x240 + n * 9, 3, 3))
+                  for n, k in enumerate(('infantry', 'tax_52', 'st_57u',
+                                         'fwa'))], line2,
+                 'SpriteTiles $3A8-$3CB in GamePalettes line 2, P1\'s; P2\'s '
+                 'in line 3, by the team masks: the order menu\'s pictures '
+                 '(UnitMenuTiles) of the types that have one of their own; '
+                 'the others show their unit\'s heading_0',
+                 team_colours(line2, line3))
+    write_frames(root, 'menu', 'order_icon',
+                 [(k, sprite_frame(icons, n * 4, 2, 2))
+                  for k, n in ORDER_ICONS], line1,
+                 'HUDIcons in GamePalettes line 1: the order menu\'s icons, '
+                 'by the order\'s name (OrderInfo); order 11 has no name and '
+                 'no unit takes it. The other orders\' are blank')
 
 
 def in_order(first, n):

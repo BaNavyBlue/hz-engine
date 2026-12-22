@@ -690,17 +690,15 @@ Sprite sprite_from_ram(const HzSprite *s)
  * heading, INFANTRY's step or its dying, a blast, the jet's shadow), or
  * for the mechs' tiles ($200 P1's, $210 P2's) the frame each shows
  * (`frames`) and the piece of it the tile is (the debris: a tile each).
- * None for a sprite through a colour table (the repair truck and its
- * mechanics) and for those piece 4's second part takes (the shots, the
- * HUD's sprites and alerts, the order menu's): their tiles alone. */
+ * (Session 90) Every other sprite's by its tile too: a shot and its burst,
+ * the marks and alerts over a view, the radar's marks. A sprite through a
+ * colour table is the repair truck (table 1, the SUPPLY's tiles) or its
+ * mechanic (2, the INFANTRY's), with frames of their own. */
 void sprite_art(const HzAssets *a, Sprite *s, const u16 frames[2])
 {
     s->art = NULL;
     s->art_col = 0;
     s->art_row = 0;
-    if (s->colours != 0) {
-        return;
-    }
     u16 t = s->tile;
     if (t >= 0x200 && t < 0x220) {
         int piece = t & 15;
@@ -714,11 +712,21 @@ void sprite_art(const HzAssets *a, Sprite *s, const u16 frames[2])
         return;
     }
     const HzSpriteArt *n = &a->sprite_art[t - HZ_MASK_FIRST];
-    if (n->frame != 0) {
-        s->art = &a->art_frames[n->frame - 1];
-        s->art_col = n->col;
-        s->art_row = n->row;
+    if (n->frame == 0) {
+        return;
     }
+    int f = n->frame - 1;
+    if (s->colours == 1) {
+        f += HZ_ART_REPAIR - HZ_ART_SUPPLY;
+    } else if (s->colours == 2) {
+        f += HZ_ART_MECHANIC - HZ_ART_INFANTRY;
+    }
+    if (f < 0 || f >= HZ_ART_FRAMES) {
+        return;
+    }
+    s->art = &a->art_frames[f];
+    s->art_col = n->col;
+    s->art_row = n->row;
 }
 
 /* One more sprite of the frame's, under those before it; (session 89)

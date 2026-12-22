@@ -16,9 +16,14 @@ A song's mod is its text (read over the game's tracker) or its tracker
 (Session 88) A picture's mod (art/) shows where the picture is bound, and
 a palette's mod still recolours a screen whose picture was made with the
 palette it replaced, as the tiles would. (Session 89) A sprite's picture
-too: the jet's shadow, a unit's headings.
+too: the jet's shadow, a unit's headings. (Session 90) A sprite's shape is
+its picture's: the shadow painted a square shows as the same square drawn
+in its tile sheet; a mod of the sheet shows, but for a picture with a mod of
+its own; the order menu's unit pictures.
 """
 import hashlib
+import io
+import json
 import os
 import shutil
 import subprocess
@@ -27,11 +32,15 @@ import tempfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 
+from PIL import Image
+
 HEADLESS = os.path.abspath(sys.argv[1] if len(sys.argv) > 1
                            else './hz_headless')
 ASSETS = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else 'assets')
 SCENES = {'title': ([], 900), 'logo': ([], 300),
-          'game': (['--map', '0', '--mode', '1'], 600)}
+          'game': (['--map', '0', '--mode', '1'], 600),
+          'menu': (['--map', '0', '--mode', '1'], 460,
+                   '300:C,303:-,340:R,343:-')}
 TITLE = 'sound/songs/00_jagd_flieger.txt'
 TITLE_TRK = 'sound/songs/00_jagd_flieger.trk'
 SONG1 = 'sound/songs/01_the_previous_war.txt'
@@ -48,7 +57,7 @@ def md5(path):
 def run(root, scene, mods):
     saves = os.path.join(root, 'saves')
     os.makedirs(saves, exist_ok=True)
-    args, frames = SCENES[scene]
+    args, frames, *pad = SCENES[scene]
     env = dict(os.environ, HZ_SAVES=saves, HZ_MODS=mods,
                HZ_FRAMES=str(frames),
                HZ_OUT=os.path.join(root, 'last.png'),
@@ -56,6 +65,8 @@ def run(root, scene, mods):
     for k in ('HZ_KEYS', 'HZ_RAW', 'HZ_PAD1', 'HZ_PAD2', 'HZ_FRAMES_DIR',
               'HZ_DISPLAY'):
         env.pop(k, None)
+    if pad:                     # (session 90) P1's, held from each frame
+        env['HZ_PAD1'] = pad[0]
     p = subprocess.run([HEADLESS, '--assets', ASSETS] + args, env=env,
                        capture_output=True, text=True, cwd=root)
     return (p.returncode, p.stderr, md5(os.path.join(root, 'out.wav')),
@@ -220,6 +231,49 @@ def unit_good(r):
         put(r, rel, rgba_png(24, 24, b'\xff\x00\xff\xff'))
 
 
+def shadow_colour():
+    """(Session 90) Colour 3 of the palette the jet's shadow was made with,
+    as a picture shows it (the DAC's levels)."""
+    dac = [0, 52, 87, 116, 144, 172, 206, 255]
+    made = json.loads(own('art/sprites/jet_shadow/jet_shadow.json'))
+    c = int(made['palette'][3][1:], 16)
+    return bytes([dac[c >> 1 & 7], dac[c >> 5 & 7], dac[c >> 9 & 7], 255])
+
+
+def sheet_good(r):
+    """(Session 90) The shadow's 16 tiles a solid square of colour 3 in the
+    HUD's tile sheet: its picture, made from the game's own, gives way."""
+    group = [g for g in json.loads(own('tiles/hud.json'))['groups']
+             if g['tile'] == '$570'][0]
+    sheet = Image.open(io.BytesIO(own('tiles/hud.png', binary=True)))
+    sheet.paste(3, (group['x'], group['y'], group['x'] + 32,
+                    group['y'] + 32))
+    out = io.BytesIO()
+    sheet.save(out, 'PNG')
+    put(r, 'tiles/hud.png', out.getvalue())
+
+
+def sprite_shape(r):
+    """(Session 90) The same square as the shadow's picture."""
+    put(r, SHADOW_ART, rgba_png(32, 32, shadow_colour()))
+
+
+def sheet_and_sprite(r):
+    sheet_good(r)
+    sprite_good(r)
+
+
+MENU_ART = ['art/menu/unit_picture/unit_picture_%s.png' % n
+            for n in ('infantry', 'tax_52', 'st_57u', 'fwa')]
+
+
+def menu_good(r):
+    """(Session 90) The order menu's own unit pictures magenta squares: the
+    TAX-52's is one press right of the AMR-51D the menu opens at."""
+    for rel in MENU_ART:
+        put(r, rel, rgba_png(24, 24, b'\xff\x00\xff\xff'))
+
+
 def json_broken(r):
     put(r, 'data/units.json', own('data/units.json') + '\n}\n')
 
@@ -268,6 +322,11 @@ CASES = [
     ('sprite', 'game', sprite_good, [SHADOW_ART], [], 'png'),
     ('sprite_broken', 'game', sprite_broken, [], [SHADOW_ART], ''),
     ('unit', 'game', unit_good, AMR_ART, [], 'png'),
+    ('sheet', 'game', sheet_good, ['tiles/hud.png'], [], 'png'),
+    ('sprite_shape', 'game', sprite_shape, [SHADOW_ART], [], '@sheet'),
+    ('sheet_and_sprite', 'game', sheet_and_sprite,
+     ['tiles/hud.png', SHADOW_ART], [], '@sprite'),
+    ('menu', 'menu', menu_good, MENU_ART, [], 'png'),
     ('json_broken', 'game', json_broken, [], ['data/units.json'], ''),
     ('json_refused', 'game', json_refused, [], ['data/units.json'], ''),
     ('map', 'game', map_good, ['maps/0_abgrund/palette.png'], [], 'png'),
@@ -293,7 +352,7 @@ def main():
             return run(d, scene, 'mods'), os.path.exists(
                 os.path.join(d, 'mods', 'README.txt'))
 
-        with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+        with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4)) as pool:
             bases = dict(zip(SCENES, pool.map(base, SCENES)))
             results = list(pool.map(case, CASES))
         failures = 0
@@ -331,7 +390,10 @@ def main():
             elif (wav != bwav) != (differs == 'wav'):
                 why.append('the WAV %s' % ('is the same' if wav == bwav
                                            else 'differs'))
-            if (png != bpng) != (differs == 'png'):
+            if differs.startswith('@'):         # (session 90)
+                if png != by_name[differs[1:]][0][3] or png == bpng:
+                    why.append('the last frame is not %s\'s' % differs[1:])
+            elif (png != bpng) != (differs == 'png'):
                 why.append('the last frame %s' % ('is the same' if png == bpng
                                                   else 'differs'))
             said = '; '.join(l for l in err.splitlines()

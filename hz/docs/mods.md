@@ -32,6 +32,21 @@ A song is read from the first there is of: a mod's tracker
 (`NN_title.txt`), the game's tracker, the game's text. So a text mod isn't
 hidden behind the game's tracker, and a tracker mod is read over both.
 
+(Session 90) A unit, a shot, an icon is redrawn by a copy of its picture:
+
+    assets/art/units/amr_51d/amr_51d_heading_0.png
+    -> mods/art/units/amr_51d/amr_51d_heading_0.png
+
+It shows as it is painted, its outline too, in any colours; its size stays
+(24 x 24 for a vehicle), and what a shot hits stays the stock unit's. A
+frame with a team mask (`..._team.png` beside it) shows the side's colour
+wherever the mask names one, whatever is painted there: copy the mask too,
+and rub it out where the new frame isn't red or blue. The five headings
+are five files. The older way, a copy of a tile sheet (`tiles/hud.png`),
+works too: the stock pictures made from that sheet give way to it, and a
+picture with a mod of its own is still drawn. `assets/README.md` ("art/")
+lists them all.
+
 `--mods DIR` or `HZ_MODS` names another folder; `HZ_MODS=""` turns it off
 (the checks do: a tree's own `mods/` never reaches them). The tools
 (`hz_sound`, `hz_roundtrip`, the check harnesses) never read it. `mods/` is
@@ -94,7 +109,7 @@ does, since there is no file of the game's own behind it.
 
 `make mods_check` (`tools/hzmods_check.py`) runs `hz_headless` with a mod
 of each kind, good and broken, each in a scratch mods folder of its own
-(all at once, about 15 s). It holds each one to the game with no mods
+(four at a time, about 30 s). It holds each one to the game with no mods
 folder (`HZ_MODS=""`, which also says and writes nothing):
 
 | Case | What the mod is | Expected |
@@ -116,12 +131,16 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `sprite` | (session 89) the jet's shadow (`art/sprites/jet_shadow/jet_shadow.png`) all magenta | in use; a CPU game's frame differs |
 | `sprite_broken` | that picture 8 x 8 pixels | set aside; the same |
 | `unit` | (session 89) the AMR-51D's five headings (`art/units/amr_51d/`) all magenta, their team masks as they were | in use; a CPU game's frame differs (the CPU's guards) |
+| `sheet` | (session 90) the shadow's 16 tiles in `tiles/hud.png` a solid square of one colour | in use; the frame differs: the stock picture gives way |
+| `sprite_shape` | the shadow's picture that same square | in use; the `sheet` case's frame, so the shape is the picture's |
+| `sheet_and_sprite` | that sheet, and the `sprite` case's picture | both in use; the `sprite` case's frame: a picture's own mod wins |
+| `menu` | (session 90) the order menu's own unit pictures (`art/menu/unit_picture/`) magenta squares, the menu open at the TAX-52 | in use; the frame differs |
 | `json_broken` | `data/units.json` with a stray `}` | set aside; a CPU game the same |
 | `json_refused` | `data/units.json` with no units | set aside; the same |
 | `map` | ABGRUND's palette inverted | in use; the game's frame differs |
 | `map_broken` | ABGRUND's `layout.tmx` without its layers | set aside; the same |
 | `unread` | files the game doesn't read | 0 in use, the same |
 
-25 of 25 agree (22 of 22 before session 89, 20 of 20 before session 88), the three no-mods runs
+30 of 30 agree (25 of 25 before session 90, 22 of 22 before session 89, 20 of 20 before session 88), the four no-mods runs
 included (title, title screen,
 game). `make roundtrip`, `make sound` and `make menu` hold.

@@ -240,13 +240,37 @@ typedef struct {
 /* (Session 89) The sprites' pictures (assets/art/units/, art/sprites/:
  * docs/hackable.md, step 3, piece 4), a Picture a frame in art_frames: the
  * nine vehicles' and turrets' five headings each, INFANTRY's 48, the
- * mech's 64, the explosion's 6 and the jet's shadow. */
+ * mech's 64, the explosion's 6 and the jet's shadow; (session 90) the
+ * REPAIR patch's truck (as a vehicle) and mechanic (as INFANTRY), the
+ * shots, and the marks and alerts over a view and on the radar. */
 #define HZ_ART_UNITS     9          /* art/units/ with five headings */
 #define HZ_ART_INFANTRY  (HZ_ART_UNITS * 5)
 #define HZ_ART_MECH      (HZ_ART_INFANTRY + 48)
 #define HZ_ART_EXPLOSION (HZ_ART_MECH + HZ_MECH_FRAMES)
 #define HZ_ART_SHADOW    (HZ_ART_EXPLOSION + 6)
-#define HZ_ART_FRAMES    (HZ_ART_SHADOW + 1)
+#define HZ_ART_REPAIR    (HZ_ART_SHADOW + 1)
+#define HZ_ART_MECHANIC  (HZ_ART_REPAIR + 5)
+#define HZ_ART_BULLET    (HZ_ART_MECHANIC + 48)  /* p1, p2, p1_air, p2_air */
+#define HZ_ART_MISSILE   (HZ_ART_BULLET + 4)     /* 16 headings a side */
+#define HZ_ART_BURST     (HZ_ART_MISSILE + 32)
+#define HZ_ART_SUPPLIES  (HZ_ART_BURST + 4)      /* out of supplies */
+#define HZ_ART_BAR       (HZ_ART_SUPPLIES + 1)   /* an outpost's, a side */
+#define HZ_ART_ALERT     (HZ_ART_BAR + 2)        /* hq_hit, building, ready */
+#define HZ_ART_ARROW     (HZ_ART_ALERT + 3)      /* a missile homing in */
+#define HZ_ART_RADARMECH (HZ_ART_ARROW + 1)      /* a side */
+#define HZ_ART_RADARPOST (HZ_ART_RADARMECH + 2)  /* p1_hq, p2_hq, p1, p2,
+                                                    neutral */
+#define HZ_ART_MENUUNIT  (HZ_ART_RADARPOST + 5)  /* the order menu's own
+                                                    pictures of INFANTRY,
+                                                    TAX-52, ST-57U, FWA */
+#define HZ_ART_ICON      (HZ_ART_MENUUNIT + 4)   /* the orders' icons */
+#define HZ_ART_ICONS     8
+#define HZ_ART_DIVIDER   (HZ_ART_ICON + HZ_ART_ICONS)
+#define HZ_ART_FRAMES    (HZ_ART_DIVIDER + 1)
+
+/* The first frame of SUPPLY's five headings (load_sprite_art's THINGS):
+ * the repair truck is drawn from its tiles. */
+#define HZ_ART_SUPPLY    (4 * 5)
 
 /* (Session 89) A sprite tile's frame: the game's data names a frame by
  * its first tile (UnitDirTable, ExplosionFrames, the drawers' own), and
@@ -295,6 +319,8 @@ typedef struct {
      * (art_frames[HZ_ART_MECH + frame]) */
     Picture     art_frames[HZ_ART_FRAMES];
     HzSpriteArt sprite_art[HZ_MASK_TILES];
+    u8          icon_art[HZ_ORDERS];    /* (session 90) each order's icon,
+                                           HZ_ART_ICON's + 1; 0: none */
     u8  font_tiles[HZ_FONT_TILES * 32];
     u16 hud_frame[HZ_HUD_ROWS][HZ_HUD_COLS];
     Picture art_hud_frame;          /* (session 88) the strip's picture

@@ -1333,6 +1333,10 @@ struct HzGame {
     HzSprite      radar_sprites[2][HZ_RADAR_SPRITES]; /* v_radar_sprites1/2 */
     u8            radar_buf[2][HZ_RADAR_IMAGE];       /* v_radar_buf1/2: the
                                      order menus' radar tiles */
+    u8            radar_map[2];     /* (session 90) which of its four pages
+                                       are the map's image as it is (bit n:
+                                       page n), drawn from its picture; for
+                                       the drawing alone, in no hash */
     HzGaugeBar    gauge_queue[HZ_GAUGE_BARS];         /* v_gauge_queue */
     HzAnimTileJob anim_tile_queue[HZ_ANIM_RECORDS];   /* v_anim_tile_queue */
     u16           colour_cycle[2];  /* v_colour_cycle: ColourCycles' steps */

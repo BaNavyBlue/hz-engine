@@ -109,6 +109,12 @@ is plane cells, which have no such bits, so the menu writes the SUPPLY's
 picture, recoloured, into 9 of the 32 blank sprite tiles ($3CC on) when
 it shows a repair truck.
 
+(Session 90) The truck and the mechanic have pictures of their own,
+`assets/art/units/repair/` and `mechanic/`, made in the tables' colours,
+and are drawn from them; repaint those to change how they look. With a mod
+of `data/repair.json` (its `truck_colours`, `mechanic_colours`) they are
+drawn from the tiles through the tables, as before.
+
 ## How it works
 
 `src/game/unit_ai.c`, "the repair truck and its mechanics".

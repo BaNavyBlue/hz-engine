@@ -184,7 +184,27 @@ static void art_free(Picture *p)
     free(p->rgba);
     free(p->slots);
     free(p->team);                  /* (session 89) */
+    free(p->entry);                 /* (session 90) */
     memset(p, 0, sizeof *p);
+}
+
+/* (Session 90) Whether FOLDER/NAME (its EXT: "" where NAME has it) is read
+ * from the mods folder. */
+static bool from_mods(const char *folder, const char *name, const char *ext)
+{
+    char path[PATH_MAX_LEN];
+    char mod[PATH_MAX_LEN];
+    char file[128];
+    snprintf(file, sizeof file, "%s%s", name, ext);
+    join(path, folder, file);
+    return hz_mods_resolve(path, mod, sizeof mod) != path;
+}
+
+/* (Session 90) A picture's pixels and masks are in: the entries they are
+ * drawn with (video.h). */
+static bool art_done(const char *folder, Picture *p)
+{
+    return video_picture_entries(p) || fail(folder, "out of memory");
 }
 
 /* (Session 89) A picture's mask: FOLDER/FILE, an indexed PNG of w x h
@@ -312,7 +332,10 @@ static bool load_art(const char *dir, const char *kind, const char *thing,
     if (ok && slots != NULL) {
         ok = art_mask(folder, slots, w, h, &p->slots);
     }
+    p->mod = from_mods(folder, thing, ".json") || from_mods(folder, name, "")
+          || (slots != NULL && from_mods(folder, slots, ""));
     json_free(desc);
+    ok = ok && art_done(folder, p);
     if (!ok) {
         art_free(p);
     }
@@ -359,6 +382,14 @@ static bool load_frames(const char *dir, const char *kind, const char *thing,
         if (ok && team != NULL) {
             ok = art_mask(folder, team, w, h, &p->team);
         }
+        const char *slots = json_str(f, "slots", NULL);     /* session 90 */
+        if (ok && slots != NULL) {
+            ok = art_mask(folder, slots, w, h, &p->slots);
+        }
+        p->mod = from_mods(folder, thing, ".json")
+              || from_mods(folder, file, "")
+              || (team != NULL && from_mods(folder, team, ""))
+              || (slots != NULL && from_mods(folder, slots, ""));
     }
     json_free(desc);
     u16 sides = 0;                  /* the colours the masks name */
@@ -369,6 +400,7 @@ static bool load_frames(const char *dir, const char *kind, const char *thing,
     }
     for (int k = 0; ok && k < n; k++) {
         out[k].team_colours = (u16)(sides & ~1u);
+        ok = art_done(folder, &out[k]);
     }
     if (!ok) {
         for (int k = 0; k < n; k++) {
@@ -2130,72 +2162,212 @@ static void sprite_art_name(HzAssets *a, int first, int w, int h, int frame)
 /* (Session 89) The sprites' pictures (docs/hackable.md, step 3, piece 4;
  * the extractors' UNIT_ART and extract_sprite_art): art/units/<thing>/ and
  * art/sprites/<thing>/, each frame named by the tile the game's data
- * gives it (sprite_art). */
-static bool load_sprite_art(const char *dir, HzAssets *a)
+ * gives it (sprite_art).
+ *
+ * A thing's frames in turn, `n` keys from frame `frame`: `keys`, or with
+ * none a number from 0 in `pattern`. Its tiles: frame k's from tile
+ * `first` + k * w * h, or none (`first` 0: the mech's, named by its frame;
+ * the repair truck's and its mechanic's, whose tiles are the SUPPLY's and
+ * the INFANTRY's: sprite_art). */
+typedef struct {
+    const char *kind, *thing;
+    int  w, h;                  /* tiles */
+    int  frame, n, first;
+    const char *pattern;
+    const char *const *keys;
+} ArtThing;
+
+static bool load_art_thing(const char *dir, HzAssets *a, const ArtThing *t)
 {
-    static const struct {
-        const char *thing;
-        int w, h, first;
-    } UNITS[HZ_ART_UNITS] = {
-        { "amr_51d", 3, 3, 0x240 },
-        { "tax_52", 3, 3, 0x26D },
-        { "sam_42", 3, 3, 0x29A },
-        { "st_57u", 3, 3, 0x2C7 },
-        { "supply", 3, 3, 0x2F4 },
-        { "grm_34a", 3, 3, 0x321 },
-        { "tax_52_turret", 3, 3, 0x34E },
-        { "st_57u_turret", 3, 3, 0x37B },
-        { "fwa", 2, 2, 0x3EC },
-    };
     char names[64][24];
     const char *keys[64];
-    for (int i = 0; i < 64; i++) {
-        keys[i] = names[i];
-    }
-    for (int u = 0; u < HZ_ART_UNITS; u++) {
-        int w = UNITS[u].w;
-        int h = UNITS[u].h;
-        for (int d = 0; d < 5; d++) {
-            snprintf(names[d], sizeof names[d], "heading_%d", d);
-            sprite_art_name(a, UNITS[u].first + d * w * h, w, h, u * 5 + d);
+    for (int k = 0; k < t->n; k++) {
+        if (t->pattern != NULL) {
+            snprintf(names[k], sizeof names[k], t->pattern, (unsigned)k);
         }
-        if (!load_frames(dir, "units", UNITS[u].thing, w * 8, h * 8, keys, 5,
-                         &a->art_frames[u * 5])) {
-            return false;
+        keys[k] = (t->pattern != NULL) ? names[k] : t->keys[k];
+        if (t->first != 0) {
+            sprite_art_name(a, t->first + k * t->w * t->h, t->w, t->h,
+                            t->frame + k);
         }
     }
+    return load_frames(dir, t->kind, t->thing, t->w * TILE_W, t->h * TILE_H,
+                       keys, t->n, &a->art_frames[t->frame]);
+}
+
+static bool load_sprite_art(const char *dir, HzAssets *a)
+{
+    /* INFANTRY's frames: each heading, the other step of its walk, and
+     * dying; the missiles': each heading, a side. */
+    static char men_names[48][24];
+    static char missile_names[32][24];
+    const char *men[48];
+    const char *missiles[32];
     static const char *const INFANTRY[3] = {
         "heading_%d", "heading_%d_step", "dying_%d"
     };
-    for (int k = 0; k < 3; k++) {
-        for (int d = 0; d < 16; d++) {
-            snprintf(names[k * 16 + d], sizeof names[0], INFANTRY[k], d);
-            sprite_art_name(a, 0x400 + k * 0x40 + d * 4, 2, 2,
-                            HZ_ART_INFANTRY + k * 16 + d);
+    for (int k = 0; k < 48; k++) {
+        snprintf(men_names[k], sizeof men_names[k], INFANTRY[k / 16], k % 16);
+        men[k] = men_names[k];
+    }
+    for (int k = 0; k < 32; k++) {
+        snprintf(missile_names[k], sizeof missile_names[k], "p%d_heading_%d",
+                 k / 16 + 1, k % 16);
+        missiles[k] = missile_names[k];
+    }
+    static const char *const BULLET[4] = { "p1", "p2", "p1_air", "p2_air" };
+    static const char *const SIDES[2] = { "p1", "p2" };
+    static const char *const ALERT[3] = { "hq_hit", "building", "ready" };
+    static const char *const POST[5] = {
+        "p1_hq", "p2_hq", "p1", "p2", "neutral"
+    };
+    /* The order menu's (session 90): the types with a picture of their own
+     * there, and the orders whose icon isn't blank (order 11 has no name
+     * and no unit takes it). */
+    static const char *const MENU_UNIT[4] = {
+        "infantry", "tax_52", "st_57u", "fwa"
+    };
+    static const char *const ICON[HZ_ART_ICONS] = {
+        "bdf_1sd", "af_001a", "at_101", "df_f02a", "at_101h", "ba_001c",
+        "unused_11", "pw_ss10"
+    };
+    static const u8 ICON_ORDER[HZ_ART_ICONS] = { 1, 2, 3, 5, 9, 10, 11, 15 };
+    static const char HEADING[] = "heading_%u";
+    const ArtThing THINGS[] = {
+        { "units", "amr_51d", 3, 3, 0 * 5, 5, 0x240, HEADING, NULL },
+        { "units", "tax_52", 3, 3, 1 * 5, 5, 0x26D, HEADING, NULL },
+        { "units", "sam_42", 3, 3, 2 * 5, 5, 0x29A, HEADING, NULL },
+        { "units", "st_57u", 3, 3, 3 * 5, 5, 0x2C7, HEADING, NULL },
+        { "units", "supply", 3, 3, HZ_ART_SUPPLY, 5, 0x2F4, HEADING, NULL },
+        { "units", "grm_34a", 3, 3, 5 * 5, 5, 0x321, HEADING, NULL },
+        { "units", "tax_52_turret", 3, 3, 6 * 5, 5, 0x34E, HEADING, NULL },
+        { "units", "st_57u_turret", 3, 3, 7 * 5, 5, 0x37B, HEADING, NULL },
+        { "units", "fwa", 2, 2, 8 * 5, 5, 0x3EC, HEADING, NULL },
+        { "units", "infantry", 2, 2, HZ_ART_INFANTRY, 48, 0x400, NULL, men },
+        { "units", "repair", 3, 3, HZ_ART_REPAIR, 5, 0, HEADING, NULL },
+        { "units", "mechanic", 2, 2, HZ_ART_MECHANIC, 48, 0, NULL, men },
+        { "sprites", "mech", 4, 4, HZ_ART_MECH, HZ_MECH_FRAMES, 0, "%02X",
+          NULL },
+        { "sprites", "explosion", 3, 3, HZ_ART_EXPLOSION, 6, 0x510, "%u",
+          NULL },
+        { "sprites", "bullet", 1, 1, HZ_ART_BULLET, 4, 0x54C, NULL, BULLET },
+        { "sprites", "missile", 1, 1, HZ_ART_MISSILE, 32, 0x550, NULL,
+          missiles },
+        { "sprites", "shot_burst", 2, 2, HZ_ART_BURST, 4, 0x580, "%u", NULL },
+        { "sprites", "outpost_bar", 1, 4, HZ_ART_BAR, 2, 0x594, NULL, SIDES },
+        { "sprites", "alert", 3, 3, HZ_ART_ALERT, 1, 0x5A3, NULL, ALERT },
+        { "sprites", "alert", 3, 3, HZ_ART_ALERT + 1, 2, 0x5C0, NULL,
+          ALERT + 1 },
+        { "sprites", "radar_mech", 1, 1, HZ_ART_RADARMECH, 2, 0x59C, NULL,
+          SIDES },
+        { "sprites", "radar_post", 1, 1, HZ_ART_RADARPOST, 5, 0x59E, NULL,
+          POST },
+        { "menu", "unit_picture", 3, 3, HZ_ART_MENUUNIT, 4, 0x3A8, NULL,
+          MENU_UNIT },
+        { "menu", "order_icon", 2, 2, HZ_ART_ICON, HZ_ART_ICONS, 0, NULL,
+          ICON },
+    };
+    for (int k = 0; k < HZ_ART_ICONS; k++) {
+        a->icon_art[ICON_ORDER[k]] = (u8)(k + 1);
+    }
+    for (size_t i = 0; i < sizeof THINGS / sizeof THINGS[0]; i++) {
+        if (!load_art_thing(dir, a, &THINGS[i])) {
+            return false;
         }
     }
-    if (!load_frames(dir, "units", "infantry", 16, 16, keys, 48,
-                     &a->art_frames[HZ_ART_INFANTRY])) {
-        return false;
+    static const struct {
+        const char *thing;
+        int size, first, frame;
+    } ONES[] = {                /* one picture each */
+        { "divider", 4, 0x500, HZ_ART_DIVIDER },
+        { "jet_shadow", 4, 0x570, HZ_ART_SHADOW },
+        { "out_of_supplies", 2, 0x590, HZ_ART_SUPPLIES },
+        { "missile_arrow", 2, 0x5D2, HZ_ART_ARROW },
+    };
+    for (size_t i = 0; i < sizeof ONES / sizeof ONES[0]; i++) {
+        int size = ONES[i].size;
+        sprite_art_name(a, ONES[i].first, size, size, ONES[i].frame);
+        if (!load_art(dir, "sprites", ONES[i].thing, size * TILE_W,
+                      size * TILE_H, &a->art_frames[ONES[i].frame])) {
+            return false;
+        }
     }
-    for (int f = 0; f < HZ_MECH_FRAMES; f++) {
-        snprintf(names[f], sizeof names[f], "%02X", (unsigned)f);
+    return true;
+}
+
+/* (Session 90) The pictures give way to a mod of the file they were made
+ * from: where `file` is read from the mods folder, each of p[0..n-1] that
+ * no mod changed goes, and what it showed is drawn from the tiles, as
+ * before there were pictures. A picture with a mod of its own stays. */
+static void art_yields(const char *dir, const char *file, Picture *p, int n)
+{
+    if (!from_mods(dir, file, "")) {
+        return;
     }
-    if (!load_frames(dir, "sprites", "mech", 32, 32, keys, HZ_MECH_FRAMES,
-                     &a->art_frames[HZ_ART_MECH])) {
-        return false;
+    for (int k = 0; k < n; k++) {
+        if (!p[k].mod) {
+            art_free(&p[k]);
+        }
     }
-    for (int n = 0; n < 6; n++) {
-        snprintf(names[n], sizeof names[n], "%d", n);
-        sprite_art_name(a, 0x510 + n * 9, 3, 3, HZ_ART_EXPLOSION + n);
+}
+
+static bool art_yields_all(const char *dir, HzAssets *a)
+{
+    static const struct {           /* the frames made from each file */
+        const char *file;
+        int first, end;
+    } FRAMES[] = {
+        { "tiles/mech", HZ_ART_MECH, HZ_ART_EXPLOSION },
+        { "tiles/sprites", 0, HZ_ART_MECH },            /* tiles $240 on */
+        { "tiles/sprites", HZ_ART_REPAIR, HZ_ART_BULLET },
+        { "tiles/sprites", HZ_ART_MENUUNIT, HZ_ART_ICON },
+        { "tiles/hud", HZ_ART_EXPLOSION, HZ_ART_REPAIR },   /* $500 on */
+        { "tiles/hud", HZ_ART_BULLET, HZ_ART_MENUUNIT },
+        { "tiles/hud", HZ_ART_DIVIDER, HZ_ART_DIVIDER + 1 },
+        { "tiles/order_icons", HZ_ART_ICON, HZ_ART_DIVIDER },
+    };
+    char file[64];
+    for (size_t i = 0; i < sizeof FRAMES / sizeof FRAMES[0]; i++) {
+        static const char *const SHEET[2] = { "png", "json" };
+        for (int k = 0; k < 2; k++) {
+            snprintf(file, sizeof file, "%s.%s", FRAMES[i].file, SHEET[k]);
+            art_yields(dir, file, &a->art_frames[FRAMES[i].first],
+                       FRAMES[i].end - FRAMES[i].first);
+        }
     }
-    if (!load_frames(dir, "sprites", "explosion", 24, 24, keys, 6,
-                     &a->art_frames[HZ_ART_EXPLOSION])) {
-        return false;
+    /* the truck's and the mechanic's colours */
+    art_yields(dir, "data/repair.json", &a->art_frames[HZ_ART_REPAIR],
+               HZ_ART_BULLET - HZ_ART_REPAIR);
+    for (int n = 0; n < HZ_MAPS; n++) {
+        snprintf(file, sizeof file, "maps/%s/radar.png", MAP_FOLDERS[n]);
+        art_yields(dir, file, &a->map[n].art_radar, 1);
     }
-    sprite_art_name(a, 0x570, 4, 4, HZ_ART_SHADOW);
-    return load_art(dir, "sprites", "jet_shadow", 32, 32,
-                    &a->art_frames[HZ_ART_SHADOW]);
+    HzMenuAssets *m = &a->menu;
+    HzEndingAssets *e = &a->ending;
+    const struct {                  /* the screens' */
+        const char *file;
+        Picture *p;
+        int n;
+    } SCREENS[] = {
+        { "tiles/hud.png", &a->art_hud_frame, 1 },
+        { "tiles/hud.json", &a->art_hud_frame, 1 },
+        { "screens/hud_frame.txt", &a->art_hud_frame, 1 },
+        { "title/tank_photo.png", &m->art_title_photo, 1 },
+        { "title/title_logo.png", &m->art_title_logo, 1 },
+        { "title/sega_logo.png", &m->art_sega_logo, 1 },
+        { "title/sega_logo.json", &m->art_sega_logo, 1 },
+        { "title/copyright.png", m->art_copyright, 2 },
+        { "title/copyright.json", m->art_copyright, 2 },
+        { "title/tank_photo2.png", &m->art_winner_photo, 1 },
+        { "ending/still_life.png", &e->art_pictures[0], 1 },
+        { "ending/grave.png", &e->art_pictures[1], 1 },
+        { "ending/forest.png", &e->art_forest, 1 },
+        { "ending/ende.png", &e->art_ende, 1 },
+    };
+    for (size_t i = 0; i < sizeof SCREENS / sizeof SCREENS[0]; i++) {
+        art_yields(dir, SCREENS[i].file, SCREENS[i].p, SCREENS[i].n);
+    }
+    return true;
 }
 
 /* (Session 87) The pictures' memory, from a load before. */
@@ -2269,6 +2441,7 @@ bool hz_assets_load(HzAssets *a, const char *dir)
     STEP(load_demos(path, a));
     STEP(load_title(dir, &a->menu));
     STEP(load_ending(dir, &a->ending));
+    STEP(art_yields_all(dir, a));   /* (session 90) */
     /* sound/: the songs and effects as text (docs/sound.md), built into
      * SoundData, the 32 KB the Z80 driver's bank window shows, or a window
      * per song once they outgrow it; songtext names the file and line of

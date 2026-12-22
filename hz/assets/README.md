@@ -344,13 +344,13 @@ nothing reads it). The glow mask,
 the colour of the picture's palette line (1-15) a colour cycle writes
 there, 0 where none does; its grey ramp is only so it can be looked at.
 
-The game binds each picture over the cells it was made from and takes
-those pixels' colours from it; the tiles in `title/`, `ending/`, `tiles/`
-and `maps/` are still loaded beside it, and drawn wherever the picture is not bound. So
-for now a picture edited here shows where the screen draws it, and the
-tiles still decide where something is drawn (an edit that draws where the
-tiles have nothing, or rubs out where they have something, is flagged by
-the colour check, `HZ_COLOUR_CHECK=1`). A picture is made with one
+The game binds each picture over the cells it was made from and draws it
+there as it is painted: its shape (session 90) and its colours. The tiles
+in `title/`, `ending/`, `tiles/` and `maps/` are still loaded beside it,
+drawn wherever the picture is not bound, and compared with it by the
+colour check (`HZ_COLOUR_CHECK=1`), which so flags any edit. A mod of the
+file a picture was made from is still shown: the picture gives way to it,
+unless it has a mod of its own. A picture is made with one
 palette line (its `palette`, the colours its tiles' palette held): a
 pixel shows its own colour while its entry holds the same colour, loaded
 from the assets, through the fades; and the entry's colour otherwise
@@ -378,9 +378,9 @@ line as loaded:
 `art/radar/`: (session 88) each map's radar, `<n>_<name>/` (as `maps/`),
 from `maps/<n>_<name>/radar.png` in the map's palette: the options
 screen's preview of the map, window (26, 3), 8 x 8 cells in palette line
-3. (The order menu's radar draws the same image in a game, in line 0; it
-is not bound there yet. No radar uses the colour cycle's colours 2 and
-$B, so none has a glow mask.)
+3; and (session 90) the order menu's radar in a game, in line 0, when it
+shows the whole map. (No radar uses the colour cycle's colours 2 and $B,
+so none has a glow mask.)
 
 (Session 89) **The sprites' frames.** A thing that is drawn in several
 frames -- a unit's headings, the mech's frames, a blast's steps -- has a
@@ -397,8 +397,11 @@ picture and a team mask"). So a frame is painted once, for both sides: a
 repaint keeps the side's colours wherever the mask names them, and a mod
 of `palettes/game.png`'s line 2 or 3 recolours that side. The game draws
 a sprite from its frame (a whole frame, mirrored as the sprite is, or one
-tile of it for the debris); its tiles in `tiles/` are still loaded beside
-it and still decide where it draws, as above.
+tile of it for the debris), its shape too (session 90). A frame painted
+anew needs its team mask to match: where the mask names a colour the side's
+shows whatever is painted, so rub the mask out (0) where the new frame
+isn't the side's. What a shot hits doesn't follow the picture: that is the
+tiles' (docs/hackable.md, "Piece 4, second part").
 
 `art/units/`: each unit type's frames, from `tiles/sprites.png`:
 
@@ -407,9 +410,10 @@ it and still decide where it draws, as above.
 | `amr_51d`, `tax_52`, `sam_42`, `st_57u`, `supply`, `grm_34a` | `heading_0` .. `heading_4` | 24 x 24 | the vehicle at headings 0-4; `data/units.json`'s `sprites` give each of the 16 headings one of the five, mirrored or not |
 | `tax_52_turret`, `st_57u_turret` | `heading_0` .. `heading_4` | 24 x 24 | the turret over its vehicle, by the turret's own heading |
 | `fwa` | `heading_0` .. `heading_4` | 16 x 16 | the FWA |
-| `infantry` | `heading_N`, `heading_N_step`, `dying_N` (N 0-15) | 16 x 16 | INFANTRY aiming at heading N; the other step of its walk; dying, N = 15 - its HP |
+| `infantry` | `heading_N`, `heading_N_step`, `dying_N` (N 0-15) | 16 x 16 | INFANTRY aiming at heading N; the other step of its walk; dying, N = 15 - its HP (`dying_15` is blank) |
+| `repair`, `mechanic` | as `supply` and `infantry` | 24 x 24, 16 x 16 | (session 90) the REPAIR patch's truck and its men: those frames in the colours of `data/repair.json`'s `truck_colours` and `mechanic_colours` (docs/repair.md) |
 
-`art/sprites/`: the rest of the game's sprites so far:
+`art/sprites/`: the rest of the game's sprites:
 
 | Thing | Frames | Size | What |
 |---|---|---|---|
@@ -417,10 +421,31 @@ it and still decide where it draws, as above.
 | `explosion` | `0` .. `5` | 24 x 24 | a unit destroyed (`data/units.json`'s `explosion_frames`), in line 1 |
 | `jet_shadow` | (one picture, as `screens/`) | 32 x 32 | a jet's shadow, in line 1 |
 
-Not pictures yet (docs/hackable.md, step 3, piece 4's second part): the
-shots, the HUD's sprites and alerts, the order menu's markers, icons and
-radar, and the repair truck and its mechanics, drawn through their colour
-tables.
+(Session 90) The rest of `tiles/hud.png`'s sprites, in line 1 but for
+`radar_mech`:
+
+| Thing | Frames | Size | What |
+|---|---|---|---|
+| `bullet` | `p1`, `p2`, `p1_air`, `p2_air` | 8 x 8 | a side's bullet, and at something in the air |
+| `missile` | `p1_heading_N`, `p2_heading_N` (N 0-15) | 8 x 8 | a side's missile by its heading |
+| `shot_burst` | `0` .. `3` | 16 x 16 | a shot's end, a bullet's and a missile's alike |
+| `out_of_supplies` | (one picture) | 16 x 16 | over a unit with nothing left |
+| `outpost_bar` | `p1`, `p2` | 8 x 32 | the side's bar at an outpost |
+| `alert` | `hq_hit`, `building`, `ready` | 24 x 24 | a view's alerts: its HQ hit; a unit being built, and ready |
+| `missile_arrow` | (one picture) | 16 x 16 | a missile homing in from that side |
+| `radar_mech` | `p1`, `p2` | 8 x 8 | a mech on the order menu's radar, in line 0; its glow mask names the colour the colour cycle blinks |
+| `radar_post` | `p1_hq`, `p2_hq`, `p1`, `p2`, `neutral` | 8 x 8 | an HQ or an outpost on the radar |
+| `divider` | (one picture) | 32 x 32 | the bar between a split screen's views, one under another |
+
+`art/menu/`: (session 90) the order menu's:
+
+| Thing | Frames | Size | What |
+|---|---|---|---|
+| `unit_picture` | `infantry`, `tax_52`, `st_57u`, `fwa` | 24 x 24 | the units with a picture of their own in the menu, from `tiles/sprites.png`, with team masks; the others show their `heading_0` |
+| `order_icon` | `bdf_1sd`, `af_001a`, `at_101`, `df_f02a`, `at_101h`, `ba_001c`, `unused_11`, `pw_ss10` | 16 x 16 | the orders' icons, from `tiles/order_icons.png` (the REPAIR patch's RP-MC02 is `data/repair.json`'s rows) |
+
+Not pictures yet (docs/hackable.md, step 3, pieces 5 and 6): the maps,
+the fonts, and the menus' frames, strips and gauge bars.
 
 ## screens/
 

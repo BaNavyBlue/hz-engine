@@ -384,30 +384,36 @@ static bool canvas_rgba(HzEx *x, const ExCanvas *c, const u16 *pal,
 }
 
 /* The canvas's colours in `colours` (bit n: colour n), 0 elsewhere, as a
- * grey ramp: a mask (the canvas is changed). */
-static bool canvas_mask(HzEx *x, ExCanvas *c, u16 colours, const char *rel)
+ * grey ramp: a mask. */
+static bool canvas_mask(HzEx *x, const ExCanvas *c, u16 colours,
+                        const char *rel)
 {
     u8 grey[16 * 3];
     for (int i = 0; i < 16; i++) {
         grey[i * 3] = grey[i * 3 + 1] = grey[i * 3 + 2] = (u8)(i * 17);
     }
     size_t count = (size_t)c->w * (size_t)c->h;
-    for (size_t i = 0; i < count; i++) {
-        if (((colours >> (c->px[i] & 15)) & 1) == 0) {
-            c->px[i] = 0;
-        }
+    u8 *px = malloc(count);
+    if (px == NULL) {
+        return ex_fail(x, "out of memory");
     }
-    return ex_write_png(x, rel, c->w, c->h, c->px, grey, 16, false);
+    for (size_t i = 0; i < count; i++) {
+        px[i] = ((colours >> (c->px[i] & 15)) & 1) ? c->px[i] : 0;
+    }
+    bool ok = ex_write_png(x, rel, c->w, c->h, px, grey, 16, false);
+    free(px);
+    return ok;
 }
 
-bool ex_write_frames(HzEx *x, const char *kind, const char *thing,
-                     const u8 *tiles, u32 len, int w, int h,
-                     const char *const *keys, const int *firsts, int n,
-                     const u16 *pal, u16 team, const char *source)
+bool ex_write_frames(HzEx *x, const ExFrames *f)
 {
+    const char *kind = f->kind;
+    const char *thing = f->thing;
+    int w = f->w;
+    int h = f->h;
     ExJson *frames = exj_object();
     bool ok = true;
-    for (int k = 0; k < n && ok; k++) {
+    for (int k = 0; k < f->n && ok; k++) {
         ExCanvas c;
         if (!exc_new(x, &c, w * 8, h * 8)) {
             ok = false;
@@ -417,23 +423,33 @@ bool ex_write_frames(HzEx *x, const char *kind, const char *thing,
         for (int i = 0; i < w * h && ok; i++) {
             int col = i % w;
             int row = i / w;
-            ok = exc_tile(x, &c, tiles, len, (u32)(firsts[k] + col * h + row),
+            ok = exc_tile(x, &c, f->tiles, f->len,
+                          (u32)(f->firsts[k] + col * h + row),
                           col * 8, row * 8, false, false);
+        }
+        for (int i = 0; f->colours != NULL && i < c.w * c.h; i++) {
+            c.px[i] = f->colours[c.px[i] & 15];
         }
         char rel[EX_PATH];
         char name[96];
-        snprintf(name, sizeof name, "%s_%s", thing, keys[k]);
+        snprintf(name, sizeof name, "%s_%s", thing, f->keys[k]);
         snprintf(rel, sizeof rel, "art/%s/%s/%s.png", kind, thing, name);
-        ok = ok && canvas_rgba(x, &c, pal, rel);
+        ok = ok && canvas_rgba(x, &c, f->pal, rel);
         ExJson *entry = exj_set(exj_object(), "file",
                                 exj_strf("%s.png", name));
-        if (ok && team != 0) {
+        if (ok && f->team != 0) {
             snprintf(rel, sizeof rel, "art/%s/%s/%s_team.png", kind, thing,
                      name);
-            ok = canvas_mask(x, &c, team, rel);
+            ok = canvas_mask(x, &c, f->team, rel);
             entry = exj_set(entry, "team", exj_strf("%s_team.png", name));
         }
-        frames = exj_set(frames, keys[k], entry);
+        if (ok && f->slots != 0) {
+            snprintf(rel, sizeof rel, "art/%s/%s/%s_slots.png", kind, thing,
+                     name);
+            ok = canvas_mask(x, &c, f->slots, rel);
+            entry = exj_set(entry, "slots", exj_strf("%s_slots.png", name));
+        }
+        frames = exj_set(frames, f->keys[k], entry);
         exc_free(&c);
     }
     if (!ok) {
@@ -445,11 +461,11 @@ bool ex_write_frames(HzEx *x, const char *kind, const char *thing,
     ExJson *desc = exj_set(exj_object(), "size", size);
     ExJson *made = exj_array();
     for (int i = 0; i < 16; i++) {
-        made = exj_push(made, exj_strf("$%04X", (unsigned)pal[i]));
+        made = exj_push(made, exj_strf("$%04X", (unsigned)f->pal[i]));
     }
     desc = exj_set(desc, "palette", made);
     desc = exj_set(desc, "frames", frames);
-    desc = exj_set(desc, "source", exj_str(source));
+    desc = exj_set(desc, "source", exj_str(f->source));
     char rel[EX_PATH];
     snprintf(rel, sizeof rel, "art/%s/%s/%s.json", kind, thing, thing);
     return ex_write_json(x, rel, desc);

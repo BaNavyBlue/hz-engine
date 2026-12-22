@@ -559,7 +559,8 @@ goes.
    sprites and alerts, the order menu's icons and radar; team colours by
    the team mask; the repair truck's colour tables as its masks.
    (Session 89, the first part: the units, the mech, the blasts and the
-   jet's shadow; each sprite names its frame, below.)
+   jet's shadow; each sprite names its frame, below. Session 90, the second:
+   the rest, and every picture drawn with its own shape.)
 5. **Maps**: each map's tiles as full-colour tile pictures for Tiled, the
    colour cycle's glow mask, the animated tiles as frames.
 6. **The fonts**, and the menus' characters.
@@ -930,6 +931,102 @@ stays the reference until piece 7.
   frames, every one as the palette's (1,096,493,970 picture pixels in
   142,616 frames, 114,992,018 of them sprites'), the units and pans
   checks all ok.
+
+Not looked at: the window at the machine.
+
+**Piece 4, second part (session 90): the rest of the sprites, the order
+menu, and the pictures' own shape.** the owner, told that a picture
+still took its outline from the old tile sheet, so that a unit could be
+recoloured and not redrawn: "Ok so it's not implemented?" So the shape
+came forward from piece 7, straight after the last sprites ("yes go ahead,
+start with the shots").
+
+*The pictures* (assets/README.md, "art/"), 120 frames more, 284 in all:
+- `art/sprites/`: the shots (`bullet`, `missile`, `shot_burst`), what
+  the HUD draws in a view (`out_of_supplies`, `outpost_bar`, `alert`,
+  `missile_arrow`), the marks on the order menu's radar (`radar_mech`,
+  with a glow mask: the colour cycle blinks them; `radar_post`) and the
+  split screen's bar (`divider`);
+- `art/units/repair` and `mechanic`: the SUPPLY's and INFANTRY's frames in
+  the colours of data/repair.json's tables. A sprite through a colour
+  table names its frame there (sprite_art), and is drawn from its tiles
+  while the table is off;
+- `art/menu/`: the order menu's own unit pictures (`unit_picture`) and the
+  orders' icons (`order_icon`).
+
+The order menu's are plane cells, so they are bound over them as the
+screens' are (`bind_picture`, order_menu.c), and so is the map's radar
+(`radar_bind_page`), two rows of cells at a time as the menu loads it. Which
+pages hold the map's image is kept beside the buffer (`radar_map`), not
+worked out from the menu's mode: for a refresh after the mode changes, page
+0 is still the old mode's (seed 5 of the network check found it, 13,030
+frames in).
+
+*The shape.* A picture is now drawn as it is painted: what is drawn, its
+colours, and which palette entry each pixel is. Each pixel's entry
+(Picture's `entry`) is worked out as the picture loads
+(`video_picture_entries`): the one its team mask or glow mask names there,
+else the colour of its `palette` it is painted in, by value. PS2 writes a
+file of entries beside each frame (its build 199), as its palette lines
+give several entries one colour. Here no sprite or menu picture needs
+one: outside what the masks name, every colour used is one entry's. ENDE
+and the two photos do have entries alike (7 and 12; blacks), and over
+cells the tile says which. A colour the palette doesn't have (a mod's)
+takes the nearest entry, for the fades, and shows as painted.
+- The tiles are still loaded, and are the check's: `art_px` (video.c)
+  counts a stray wherever a picture and its tile differ on drawing or,
+  new, on the entry, covered pixels too.
+- **Mods of the old sheets.** A picture gives way to a mod of the file it
+  was made from (`art_yields_all`, assets.c): with a mod of
+  `tiles/hud.png`, what it shows is drawn from the tiles, but for a picture
+  with a mod of its own. Without this no mod of a tile sheet would show
+  any more; since sessions 87 and 89 such a mod had shown its shape in
+  the stock picture's colours.
+- What a shot hits is not the pictures' business: PIXELS' masks are made
+  from the tiles (`tile_rows_build`), which the network game's id covers.
+  A redrawn unit is hit where the stock one is.
+- A sprite's size is still the cartridge's: a unit is 24 x 24.
+
+*`make artcheck`* (tools/hz_artcheck.c, no ROM, 7 s): every frame in every
+line and flip the game draws it in, held to its tiles through the game's
+own lookup; then painted over in memory -- drawn where the stock frame
+isn't, holes in it, a colour no palette has -- and every pixel of the
+screen held to the paint. It lists the sprite tiles no picture covers:
+$4DB-$4E4 (the blank radar's square), $5AC-$5AE and $5D6-$5FF (the menus'
+frame and strip) and $5B0-$5BE (the gauges' bars), pieces of windows for
+piece 6. The RP-MC02 icon is drawn from data/repair.json's rows.
+
+**The proof**, every result against the tree before (17d6548, built from
+`git archive` in a scratch folder, the same machine), the last build's:
+- `hz_netcheck`, seeds 1-8 of 200,000 frames: 8 of 8 seeds hashed as
+  17d6548's (7.4 hours of play: 16 games, 8 game overs and their end
+  screens, an attract demo), and the colour check on every frame:
+  24,346,765,789 picture pixels in 1,575,013 of the 1,600,000 frames,
+  11,812,860,552 of them sprites', no difference. (Session 89's count was
+  1,404,100,712: the split screen's bar is a sprite, on every line.)
+- `hz_headless`, every frame's PNG hashed, 42,400 frames in eight games
+  with seeded pads: session 89's four, 28,000, and four of 3,600 that work
+  the order menu (both views, both radars, every unit and order, REPAIR,
+  TURRETS and PATHS on, UNITS in two). Every frame the same bytes, the
+  colour check clean on all eight.
+- `make artcheck`: 284 frames in 1,944 drawings, each as its tiles; the
+  1,944 painted over, each as painted.
+- `palettes/game.png` inverted as a mod, a split game on ABGRUND and one
+  against the computer on STADT, 3,000 frames each: every frame byte for
+  byte as 17d6548's under the same mod, the colour check clean.
+- `make assets_check`: 717 of 717 files the same (524 and the 193 new), the
+  game id DFAE7776C330B955 as before; `make roundtrip`: 151 regions
+  identical.
+- `make mods_check` 30 of 30. By eye: the AMR-51D's headings painted as a
+  disc wider than it, in colours no palette has, in a game and in the
+  order menu: the disc, with the stock team mask's pixels in the side's
+  red; `data/repair.json`'s truck colours changed: the menu's truck in
+  them.
+- `make HZ_COLOUR_CHECK=1 shots units pans`: 142,968 frames, every one as
+  the palette's (1,720,458,983 picture pixels in 142,616 frames,
+  738,957,031 of them sprites'), the units and pans checks all ok; `make
+  ordermenu` (0 of the 4 seeds' frames differ), `repair` (31 scenes),
+  `menu`, `replay_check` and `netplay_check` all agree.
 
 Not looked at: the window at the machine.
 
