@@ -19,7 +19,12 @@ palette it replaced, as the tiles would. (Session 89) A sprite's picture
 too: the jet's shadow, a unit's headings. (Session 90) A sprite's shape is
 its picture's: the shadow painted a square shows as the same square drawn
 in its tile sheet; a mod of the sheet shows, but for a picture with a mod of
-its own; the order menu's unit pictures.
+its own; the order menu's unit pictures. (Session 91) A map's blocks
+(maps/<map>/blocks.png and what goes with it): painted over they show as
+painted, in a colour no palette has, and so do the order menu's radar and
+the sea; a recoloured block sheet shows as the same recolouring of the tile
+sheet; what moves stands still where it is painted over or blocks.json says
+nothing moves.
 """
 import hashlib
 import io
@@ -40,7 +45,8 @@ ASSETS = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else 'assets')
 SCENES = {'title': ([], 900), 'logo': ([], 300),
           'game': (['--map', '0', '--mode', '1'], 600),
           'menu': (['--map', '0', '--mode', '1'], 460,
-                   '300:C,303:-,340:R,343:-')}
+                   '300:C,303:-,340:R,343:-'),
+          'sea': (['--map', '3', '--mode', '5'], 600)}
 TITLE = 'sound/songs/00_jagd_flieger.txt'
 TITLE_TRK = 'sound/songs/00_jagd_flieger.trk'
 SONG1 = 'sound/songs/01_the_previous_war.txt'
@@ -52,6 +58,15 @@ def md5(path):
         return None
     with open(path, 'rb') as fh:
         return hashlib.md5(fh.read()).hexdigest()
+
+
+def magenta(path):
+    """(Session 91) Whether the frame shows magenta, which no palette has."""
+    if not os.path.exists(path):
+        return False
+    with Image.open(path) as im:
+        return any(c == (255, 0, 255) for _, c in
+                   im.convert('RGB').getcolors(1 << 24))
 
 
 def run(root, scene, mods):
@@ -70,7 +85,8 @@ def run(root, scene, mods):
     p = subprocess.run([HEADLESS, '--assets', ASSETS] + args, env=env,
                        capture_output=True, text=True, cwd=root)
     return (p.returncode, p.stderr, md5(os.path.join(root, 'out.wav')),
-            md5(os.path.join(root, 'last.png')))
+            md5(os.path.join(root, 'last.png')),
+            magenta(os.path.join(root, 'last.png')))
 
 
 # -- making mods ---------------------------------------------------------
@@ -274,6 +290,88 @@ def menu_good(r):
         put(r, rel, rgba_png(24, 24, b'\xff\x00\xff\xff'))
 
 
+MAP0 = 'maps/0_abgrund/'
+SEA = 'maps/3_strand/'
+
+
+def png_bytes(img):
+    out = io.BytesIO()
+    img.save(out, 'PNG')
+    return out.getvalue()
+
+
+def blocks_good(r):
+    """(Session 91) Every block of ABGRUND magenta."""
+    put(r, MAP0 + 'blocks.png', rgba_png(512, 1024, b'\xff\x00\xff\xff'))
+
+
+def blocks_broken(r):
+    put(r, MAP0 + 'blocks.png', rgba_png(8, 8, b'\xff\x00\xff\xff'))
+
+
+def tiles_good(r):
+    """(Session 91) Colour 5 for colour 7 in the map's tiles: its blocks'
+    pictures, made from the game's own, give way."""
+    sheet = Image.open(io.BytesIO(own(MAP0 + 'tiles.png', binary=True)))
+    pal = sheet.getpalette()
+    sheet = sheet.point([5 if i == 7 else i for i in range(256)])
+    sheet.putpalette(pal)
+    put(r, MAP0 + 'tiles.png', png_bytes(sheet))
+
+
+def blocks_as_tiles(r):
+    """(Session 91) The same in the blocks' pictures."""
+    dac = [0, 52, 87, 116, 144, 172, 206, 255]
+    made = [int(c[1:], 16) for c in
+            json.loads(own(MAP0 + 'blocks.json'))['palette']]
+    rgba = [bytes([dac[c >> 1 & 7], dac[c >> 5 & 7], dac[c >> 9 & 7], 255])
+            for c in made]
+    for name in ('blocks.png', 'anim.png'):
+        img = Image.open(io.BytesIO(own(MAP0 + name, binary=True)))
+        px = img.tobytes()
+        px = b''.join(rgba[5] if px[i:i + 4] == rgba[7] else px[i:i + 4]
+                      for i in range(0, len(px), 4))
+        put(r, MAP0 + name, png_bytes(Image.frombytes('RGBA', img.size, px)))
+
+
+def radar_good(r):
+    """(Session 91) ABGRUND's radar, which the order menu shows."""
+    put(r, RADAR_ART, rgba_png(64, 64, b'\xff\x00\xff\xff'))
+
+
+RADAR_ART = 'art/radar/0_abgrund/0_abgrund.png'
+
+
+def sea_good(r):
+    """(Session 91) What moves on STRAND magenta, at every step."""
+    size = json.loads(own(SEA + 'blocks.json'))['anim']['size']
+    put(r, SEA + 'anim.png', rgba_png(*size, b'\xff\x00\xff\xff'))
+
+
+def sea_still(r):
+    """(Session 91) Nothing moves on STRAND."""
+    desc = json.loads(own(SEA + 'blocks.json'))
+    del desc['anim']
+    put(r, SEA + 'blocks.json', json.dumps(desc))
+
+
+def sea_broken(r):
+    """(Session 91) A piece that shows a picture there isn't."""
+    desc = json.loads(own(SEA + 'blocks.json'))
+    desc['anim']['pieces'][0][0] = 999
+    put(r, SEA + 'blocks.json', json.dumps(desc))
+
+
+def sea_painted(r):
+    """(Session 91) STRAND's blocks painted over, what moves with them."""
+    put(r, SEA + 'blocks.png', rgba_png(512, 1024, b'\xff\x00\xff\xff'))
+
+
+def sea_painted_still(r):
+    sea_painted(r)
+    sea_still(r)
+
+
 def json_broken(r):
     put(r, 'data/units.json', own('data/units.json') + '\n}\n')
 
@@ -301,7 +399,9 @@ def nothing(r):
 
 
 # name, scene, setup, in use, set aside, what differs from no mods
-# ('' nothing, 'wav', 'png', or a case whose WAV it must equal: '=name')
+# ('' nothing, 'wav', 'png', a case whose WAV it must equal: '=name', or
+# whose last frame: '@name'; session 91: 'magenta', the last frame, which
+# must show it)
 CASES = [
     ('empty', 'title', nothing, [], [], ''),
     ('song', 'title', song_good, [TITLE], [], 'wav'),
@@ -327,6 +427,18 @@ CASES = [
     ('sheet_and_sprite', 'game', sheet_and_sprite,
      ['tiles/hud.png', SHADOW_ART], [], '@sprite'),
     ('menu', 'menu', menu_good, MENU_ART, [], 'png'),
+    ('blocks', 'game', blocks_good, [MAP0 + 'blocks.png'], [], 'magenta'),
+    ('blocks_broken', 'game', blocks_broken, [], [MAP0 + 'blocks.png'], ''),
+    ('tiles', 'game', tiles_good, [MAP0 + 'tiles.png'], [], 'png'),
+    ('blocks_as_tiles', 'game', blocks_as_tiles,
+     [MAP0 + 'blocks.png', MAP0 + 'anim.png'], [], '@tiles'),
+    ('radar', 'menu', radar_good, [RADAR_ART], [], 'magenta'),
+    ('sea', 'sea', sea_good, [SEA + 'anim.png'], [], 'magenta'),
+    ('sea_still', 'sea', sea_still, [SEA + 'blocks.json'], [], 'png'),
+    ('sea_broken', 'sea', sea_broken, [], [SEA + 'blocks.json'], ''),
+    ('sea_painted', 'sea', sea_painted, [SEA + 'blocks.png'], [], 'magenta'),
+    ('sea_painted_still', 'sea', sea_painted_still,
+     [SEA + 'blocks.png', SEA + 'blocks.json'], [], '@sea_painted'),
     ('json_broken', 'game', json_broken, [], ['data/units.json'], ''),
     ('json_refused', 'game', json_refused, [], ['data/units.json'], ''),
     ('map', 'game', map_good, ['maps/0_abgrund/palette.png'], [], 'png'),
@@ -356,8 +468,9 @@ def main():
             bases = dict(zip(SCENES, pool.map(base, SCENES)))
             results = list(pool.map(case, CASES))
         failures = 0
-        for scene, (code, err, wav, png) in bases.items():
+        for scene, (code, err, wav, png, magenta_too) in bases.items():
             ok = code == 0 and 'mods:' not in err and wav and png
+            ok = ok and not magenta_too
             ok = ok and not os.path.exists(os.path.join(top, 'none_' + scene,
                                                         'mods'))
             print('%-22s %s  no mods folder (HZ_MODS ""): %s'
@@ -365,7 +478,8 @@ def main():
                      'nothing said or written' if ok else err.strip()))
             failures += not ok
         by_name = {c[0]: r for c, r in zip(CASES, results)}
-        for c, ((code, err, wav, png), readme) in zip(CASES, results):
+        for c, ((code, err, wav, png, shows), readme) in zip(CASES,
+                                                             results):
             name, scene, _, in_use, aside, differs = c
             bwav, bpng = bases[scene][2], bases[scene][3]
             why = []
@@ -393,9 +507,11 @@ def main():
             if differs.startswith('@'):         # (session 90)
                 if png != by_name[differs[1:]][0][3] or png == bpng:
                     why.append('the last frame is not %s\'s' % differs[1:])
-            elif (png != bpng) != (differs == 'png'):
+            elif (png != bpng) != (differs in ('png', 'magenta')):
                 why.append('the last frame %s' % ('is the same' if png == bpng
                                                   else 'differs'))
+            if differs == 'magenta' and not shows:      # (session 91)
+                why.append('the last frame shows no magenta')
             said = '; '.join(l for l in err.splitlines()
                              if l.startswith(('mods:', 'songtext:', 'assets:',
                                               'png:', 'json:'))

@@ -160,12 +160,17 @@ HzRun palette_fade_in_map_step(HzGame *g)
             extra = 2;
         }
         g->map_palette[i] = step_entry(g->map_palette[i], target[i], extra);
-        /* The colour path: the map's own colour, faded in this far. */
-        g->map_shade[i] = shade_load(target[i]);
-        g->map_shade[i].step[0].kind = SHADE_MAP_IN;
-        g->map_shade[i].step[0].amount = (u8)(step + 1);
-        g->map_shade[i].step[0].first = i == 0;
-        g->map_shade[i].count = 1;
+        /* The colour path: the map's own colour, faded in this far.
+         * (Session 91) The assets', so the pictures made with it (its
+         * blocks, its radar) show their own; the last step has every
+         * colour there: no step is left on it. */
+        g->map_shade[i] = shade_art(&target[i]);
+        if (step < FADE_IN_MAP_STEPS - 1) {
+            g->map_shade[i].step[0].kind = SHADE_MAP_IN;
+            g->map_shade[i].step[0].amount = (u8)(step + 1);
+            g->map_shade[i].step[0].first = i == 0;
+            g->map_shade[i].count = 1;
+        }
     }
     return HZ_RUN_FRAME;
 }

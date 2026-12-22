@@ -164,6 +164,8 @@ bool shade_add_amount(Shade *s, ShadeKind kind, u8 amount);
 Rgb8 shade_colour(const Shade *s);
 Rgb8 shade_apply(const Shade *s, Rgb8 colour);
 
+#define PICTURE_PLAIN 0x10   /* (session 91) with a pixel's `entry` */
+
 /* (Session 87) A picture: art as the screen shows it, in full colour
  * (docs/hackable.md, step 3, piece 3; PS2's Picture, build 142), loaded
  * from assets/art/<kind>/<thing>/ (src/game/assets.c). */
@@ -194,7 +196,10 @@ struct Picture {
                            a stray (the colour check) */
     u8  *entry;         /* (session 90) w * h: the colour (1-15, of the
                            palette line it is drawn in) each pixel is, 0
-                           where nothing is drawn: video_picture_entries */
+                           where nothing is drawn: video_picture_entries;
+                           (session 91) PICTURE_PLAIN with it where no mask
+                           names the pixel and it is painted in just that
+                           colour of `palette` */
     bool mod;           /* (session 90) one of its files is the mods
                            folder's (src/game/assets.c) */
 };
@@ -213,6 +218,45 @@ bool video_picture_entries(Picture *p);
 /* (Session 89) A pixel a sprite's picture gave (VideoPictureFrame's
  * `pic`), beside the bindings' 1 to VIDEO_PICTURES_MAX. */
 #define VIDEO_PIC_SPRITE 0xFF
+#define VIDEO_PIC_BLOCK  0xFE   /* (session 91) a map block's */
+
+/* (Session 91) A map's blocks as pictures (docs/hackable.md, step 3, piece
+ * 5), as Tiled shows them: `blocks`, one sheet, BLOCK_ACROSS blocks of 32 x
+ * 32 pixels a row, each whole, its glow mask with it; `over`, where a block
+ * is drawn over the units, painted too (0: under them). A map cell names
+ * its block and its place in it (video_set_block), and is drawn from there.
+ *
+ * What moves -- the lava, the sea -- is 8 x 8 pieces: `anim`, their
+ * pictures, ANIM_ACROSS a row; and the pieces, each the pictures it shows
+ * in turn, one a step (video_blocks_step: every 6 frames), round again
+ * after its last. A place of a block that moves names its piece in `moves`
+ * (BLOCK_MOVES_H, _V: mirrored), and shows it instead of the sheet's
+ * pixels, which are the piece at rest. */
+#define BLOCK_COUNT     512
+#define BLOCK_ACROSS    16      /* blocks a row of the sheet */
+#define BLOCK_PLACES    16      /* a block's cells, 4 x 4, row by row */
+#define BLOCK_SIZE      32      /* pixels */
+#define ANIM_ACROSS     16      /* the moving pieces' pictures a row */
+#define ANIM_PIECES_MAX 64
+#define ANIM_STEPS_MAX  128
+
+#define BLOCK_MOVES_PIECE 0x0FFF    /* the piece + 1; 0: the place is still */
+#define BLOCK_MOVES_H     0x4000
+#define BLOCK_MOVES_V     0x8000
+
+typedef struct {
+    u16 steps;
+    u16 picture[ANIM_STEPS_MAX];
+} AnimPiece;
+
+typedef struct {
+    Picture   blocks;
+    u8       *over;                 /* w * h; NULL: nothing is over */
+    Picture   anim;                 /* no pixels when nothing moves */
+    int       piece_count;
+    AnimPiece piece[ANIM_PIECES_MAX];
+    u16       moves[BLOCK_COUNT * BLOCK_PLACES];
+} BlockSheet;
 
 /* (Session 87) A picture bound over the cells it was made from (PS2's
  * VideoPicture). Where cell (c, r) of the binding -- layer cell (col + c,
@@ -354,6 +398,15 @@ struct Video {
      * count every tile write and binding moves on. */
     VideoPicture pictures[VIDEO_PICTURES_MAX];
     int          picture_count;
+
+    /* (Session 91) The map's blocks (video_blocks; NULL: its cells are
+     * drawn from their tiles), the steps its moving pieces have made, and
+     * each cell's block and place: block * BLOCK_PLACES + place + 1, 0 for
+     * a cell that is no map block's. For the drawing alone: in no hash. */
+    const BlockSheet *blocks;
+    u32          block_step;
+    u16          block_at[LAYER_COUNT][PLANE_ROWS][PLANE_COLS];
+
     u32          tile_stamp[VIDEO_TILES];
     u32          stamp;
 
@@ -402,6 +455,16 @@ void video_copy_tile(Video *v, u16 to, u16 from);
 void video_set_tile(Video *v, LayerId layer, int col, int row, Cell cell);
 void video_set_word(Video *v, LayerId layer, int col, int row, u16 word);
 Cell video_cell(const Video *v, LayerId layer, int col, int row);
+
+/* (Session 91) The map's blocks from now on, at rest (kept, not copied;
+ * NULL: none), and a step of what moves in them. A cell of the map: its
+ * word, and the block it is a place of, `from` = block * BLOCK_PLACES +
+ * place. Any other write of the cell makes it no block's; a new screen
+ * (video_start_game, video_start_menus) lets go of the map. */
+void video_blocks(Video *v, const BlockSheet *blocks);
+void video_blocks_step(Video *v);
+void video_set_block(Video *v, LayerId layer, int col, int row, u16 word,
+                     u16 from);
 
 /* Every cell of the layer, or of `rows` rows from `row` on. */
 void video_fill(Video *v, LayerId layer, Cell cell);
@@ -484,6 +547,7 @@ typedef struct {
     u64  picture_pixels;    /* (session 87) the pixels pictures gave */
     u64  picture_frames;    /* frames with any */
     u64  sprite_pixels;     /* (session 89) of them, the sprites' */
+    u64  block_pixels;      /* (session 91) and the maps' */
     bool said;
 } VideoColourCheck;
 

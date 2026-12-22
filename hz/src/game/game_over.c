@@ -108,7 +108,7 @@ static void clear_units(HzGame *g)
     memcpy(g->map_palette, g->assets->map[0].palette,
            sizeof g->map_palette);
     for (int i = 0; i < 16; i++) {
-        g->map_shade[i] = shade_load(g->map_palette[i]);
+        g->map_shade[i] = shade_art(&g->assets->map[0].palette[i]);
     }
     sprites_build(g);
 }

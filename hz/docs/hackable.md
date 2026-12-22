@@ -562,7 +562,8 @@ goes.
    jet's shadow; each sprite names its frame, below. Session 90, the second:
    the rest, and every picture drawn with its own shape.)
 5. **Maps**: each map's tiles as full-colour tile pictures for Tiled, the
-   colour cycle's glow mask, the animated tiles as frames.
+   colour cycle's glow mask, the animated tiles as frames. (Done, session
+   91: whole blocks, 32 x 32.)
 6. **The fonts**, and the menus' characters.
 7. The extractor writes only the new files; `make roundtrip` packs the
    pictures back through the palette; the old files and loaders gone.
@@ -1029,6 +1030,102 @@ piece 6. The RP-MC02 icon is drawn from data/repair.json's rows.
   `menu`, `replay_check` and `netplay_check` all agree.
 
 Not looked at: the window at the machine.
+
+**Piece 5 (session 91): the maps.** The map a game is played on is drawn
+from pictures: each map's 512 blocks, 32 x 32 pixels each, on one sheet in
+full colour (`assets/maps/<n>_<name>/blocks.png`), painted as they show, in
+any colours. It is the picture Tiled opens as the map's tileset, which until
+now was only a view of the tiles. assets/README.md, "The blocks' pictures",
+is the format.
+
+*Where they are.* In the map's own folder, not `assets/art/`: Tiled finds
+its tileset beside `layout.tmx`, whose text the network game's id covers, so
+the layouts stay as they are and the id with them. HD sheets (piece 8) go
+in `assets/art_hd/maps/<n>_<name>/`, by the same names.
+
+*A sheet of whole blocks*, not of 8 x 8 tiles (answer 3: "the block art as
+tile pictures"): a block is what a map is laid out in and what a person
+paints, and painted whole it need not be made of 512 shared tiles. Each has
+- the picture; `blocks_slots.png`, the glow mask of the colour cycles'
+  two colours; and `blocks_over.png`, new, where a block is drawn over the
+  units (the cartridge's tiles below $40), by the pixel;
+- what moves: 4 to 20 pieces of 8 x 8 on the six maps with lava or sea,
+  each a list of the pictures in `anim.png` it shows in turn
+  (`blocks.json`'s `anim`), and the places in the blocks that show them.
+  The cartridge animates by copying tiles over one another, records
+  copying what other records have changed (VULKAN's lava). The extractors
+  run those copies until they come round -- 4 steps on ABGRUND, 42 on
+  VULKAN -- and write what each place shows, so the game's pictures copy
+  nothing: a piece is its list and the step the map is at.
+
+*In the draw layer* (video.h): a map cell names the block and the place in
+it that it shows (`video_set_block`; `map_cell` finds both, map.c, and an
+outpost changing hands gives its new block, mapfx.c). The map's `BlockSheet`
+is handed over as its tiles are loaded (`video_blocks`), and steps as they
+do (`video_blocks_step`). Any other write of a cell makes it no block's. All
+of it is for the drawing alone: in no hash, and outside the id.
+- The tiles are still loaded, animated and compared (until piece 7): the
+  colour check counts a stray where a block and its tile differ on drawing,
+  entry or being over the units, and now says how many pixels were the maps'.
+- **Mods.** The sheet gives way to a mod of `tiles.png`, `blocks.txt` or
+  `anim.txt`, unless one of its own files is a mod. A mod that paints only
+  `blocks.png` need not know what moves: a place painted over stands still.
+- **Mended with it:** the game's palette line for the map was not known as
+  the assets' (`map_shade` was made with `shade_load`), so the order menu's
+  radar, a picture since session 90, showed a mod's paint in the nearest
+  of the map's colours in a game. It is `shade_art` now, here and at the
+  game's end (`mods_check`'s `radar` case).
+- **Speed.** The eight sheets are 16 MB unpacked. The PNG reader's inflate
+  decodes by table now (a bit at a time before), and a picture's entry says
+  when the pixel is in its palette's own colour (`PICTURE_PLAIN`), which
+  nearly all are and need nothing more. The assets load in 0.86 s (0.80
+  before this piece), a frame composes in about 1 ms more than the 4.5 it
+  took (a check's frame, on a busy PC); the tiles' half of that goes with
+  piece 7.
+
+*`make artcheck`* takes the maps in: every block of each map's own, laid out
+and drawn by the game's `map_draw_view_wide`, at every step until each piece
+has come round twice, held to the tiles as the game's own animation leaves
+them; then the sheet, the moving pictures and the over mask painted over,
+with sprites under them: every pixel the paint's or the sprite's. Four
+faults planted in a scratch copy (a step late, a mirrored piece drawn
+straight, the over mask not used, a block's places by column) are each
+found.
+
+**The proof**, every result against the tree before (81d76cd, built from
+`git archive` in a scratch folder, the same machine):
+- `hz_netcheck`, seeds 1-8 of 200,000 frames: 8 of 8 seeds hashed as
+  81d76cd's (7.4 hours of play: 16 games, 8 game overs and their end
+  screens, an attract demo), and the colour check on every frame:
+  88,470,001,302 picture pixels in 1,575,013 of the 1,600,000 frames,
+  64,123,235,513 of them the maps', 11,812,860,552 the sprites', no
+  difference.
+- `hz_headless`, every frame's pixels hashed, 37,000 frames in eight games
+  with seeded pads, one a map: every frame the same, the colour check clean
+  (1,230,027,452 pixels the maps').
+- `make artcheck`: 716 views of the maps' blocks, 216 painted over; the 284
+  frames as before.
+- `make assets_check`: 750 of 750 files the same (the 33 new and the 8
+  `blocks.png`), the game id DFAE7776C330B955 as before; `make
+  map_pictures` on a copy writes the same files.
+- `make mods_check`: 41 of 41, ten of them new.
+- Every map's palette and `palettes/game.png` inverted as mods, the same
+  eight games: every frame byte for byte as 81d76cd's
+  under them, the colour check clean.
+- The shots, units and pans checks under the colour check: 142,968 frames,
+  every one as the palette's (9,723,774,400 picture pixels, 8,003,315,417
+  of them the maps'), all ok; the order menu (4 seeds, 0 frames differ),
+  the game's end (24 runs, all identical), `anim`, `roundtrip` (151 regions
+  identical), `repair`, `captures`, `menu`, `replay_check` and
+  `netplay_check` all agree.
+- The new inflate against the old on 6,000 made-up streams (stored, fixed
+  and long codes, cut short, a bit flipped): the same bytes or the same
+  refusal for every one.
+- By eye: STRAND with its land and sea repainted in colours no palette has,
+  in a game: the land as painted, the sea moving, the HQ's lights still
+  pulsing.
+
+Not looked at: the window at the machine; the sheets in Tiled itself.
 
 ## Answered by the owner (2026-11-26, session 81)
 

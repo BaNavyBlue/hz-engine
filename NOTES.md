@@ -477,6 +477,40 @@ built with gcc 13 on Ubuntu with no warnings before this sync.)
 * **The release:** `v0.1.6`. As v0.1.5's, its notes say to unpack an
   update into a new folder: an older version's files lack these pictures.
 
+### The sync of 2026-12-22 (v0.1.7)
+
+From the private tree's commit "Step 3's piece 5: the maps are pictures
+...". Each map's `hz/assets/maps/<n>_<name>/blocks.png`, the picture Tiled
+opens as its tileset, was a view nothing read; the game draws the map from
+it now, whole blocks of 32 x 32 in full colour, with a glow mask, a mask of
+what is drawn over the units, and what moves (`anim.png`, `blocks.json`),
+all made by `hz_assets` from the image with the rest (`hz/src/extract/
+ex_blocks.c`). So a map's ground can be painted over in any colours
+(`hz/docs/mods.md`). Every headless frame with the game's own files was
+proved the same as before in the private tree, and the pictures are read
+outside the network id: `NET_GAME_CODE` stays 16. (The private commit built
+with gcc 13 on Ubuntu with no warnings before this sync.)
+
+* **The sync:** 288 files, the author's name put as "the owner" 228
+  times, and nothing left for its checks to refuse; 27 files changed or
+  new.
+* **The files:** `hz_assets IMAGE` made 745, the maps' 33 files new; of
+  the old list's 717 the 708 others the same, the eight `blocks.png` now
+  the pictures the game draws, and `README.md`, the port's own, changed.
+  `tools/assets.sha256` written again from them (750): the private
+  commit's assets are 749 of 750 as it, the README differing only by the
+  sync's own change of the author's name. The network id is
+  `DFAE7776C330B955`, the private commit's and v0.1.6's. The headless
+  game's frame 900 of a game on STRAND (the colour check on: 17,883,897
+  pixels the map's, no difference) is the private build's, byte for byte.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` build
+  with no warnings (MSYS2 UCRT64, Q v1.5.4).
+* **The leak check:** the 27 changed files and the list, none with the
+  game's data.
+* **Identity:** as before; none of the owner's words in the changed files.
+* **The release:** `v0.1.7`. As v0.1.6's, its notes say to unpack an
+  update into a new folder: an older version's files lack these pictures.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -497,7 +531,8 @@ built with gcc 13 on Ubuntu with no warnings before this sync.)
    `v0.1.4` on 2026-12-05 (`NET_GAME_CODE` 16), `v0.1.5` on 2026-12-14
    (still 16: the sprites as pictures, and the Linux build mended),
    `v0.1.6` on 2026-12-22 (still 16: the rest of the sprites, drawn with
-   their pictures' own shapes).
+   their pictures' own shapes), `v0.1.7` the same day (still 16: the maps as
+   pictures).
 
 ## Open
 

@@ -47,6 +47,19 @@ works too: the stock pictures made from that sheet give way to it, and a
 picture with a mod of its own is still drawn. `assets/README.md` ("art/")
 lists them all.
 
+(Session 91) A map is repainted the same way, by a copy of its block sheet,
+the picture Tiled opens:
+
+    assets/maps/3_strand/blocks.png
+    -> mods/maps/3_strand/blocks.png
+
+Any colours, 32 x 32 pixels a block. Sea or lava painted over stands still
+as painted; to repaint how it moves, copy `anim.png` (its 8 x 8 pictures)
+too. What a block does to units stays `blocks.txt`'s, whatever it looks
+like, and the outposts and layout stay `layout.tmx`'s. `assets/README.md`
+("The blocks' pictures") has the rest: what is drawn over the units, what
+glows, which places move.
+
 `--mods DIR` or `HZ_MODS` names another folder; `HZ_MODS=""` turns it off
 (the checks do: a tree's own `mods/` never reaches them). The tools
 (`hz_sound`, `hz_roundtrip`, the check harnesses) never read it. `mods/` is
@@ -109,7 +122,7 @@ does, since there is no file of the game's own behind it.
 
 `make mods_check` (`tools/hzmods_check.py`) runs `hz_headless` with a mod
 of each kind, good and broken, each in a scratch mods folder of its own
-(four at a time, about 30 s). It holds each one to the game with no mods
+(four at a time, about a minute and a half). It holds each one to the game with no mods
 folder (`HZ_MODS=""`, which also says and writes nothing):
 
 | Case | What the mod is | Expected |
@@ -135,6 +148,16 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `sprite_shape` | the shadow's picture that same square | in use; the `sheet` case's frame, so the shape is the picture's |
 | `sheet_and_sprite` | that sheet, and the `sprite` case's picture | both in use; the `sprite` case's frame: a picture's own mod wins |
 | `menu` | (session 90) the order menu's own unit pictures (`art/menu/unit_picture/`) magenta squares, the menu open at the TAX-52 | in use; the frame differs |
+| `blocks` | (session 91) every block of ABGRUND (`maps/0_abgrund/blocks.png`) magenta, a colour no palette has | in use; a CPU game's frame shows that magenta |
+| `blocks_broken` | that sheet 8 x 8 pixels | set aside; the same |
+| `tiles` | one of the map's colours for another in its `tiles.png` | in use; the frame differs: the blocks' pictures give way |
+| `blocks_as_tiles` | the same change painted in `blocks.png` and `anim.png` | both in use; the `tiles` case's frame |
+| `radar` | ABGRUND's radar (`art/radar/`) magenta, the order menu open | in use; the frame shows the magenta |
+| `sea` | what moves on STRAND (`maps/3_strand/anim.png`) magenta | in use; the frame shows it |
+| `sea_still` | STRAND's `blocks.json` with no `anim` | in use; the frame differs |
+| `sea_broken` | a piece in it that shows picture 999 | set aside; the same |
+| `sea_painted` | STRAND's `blocks.png` magenta, the sea with it | in use; the frame shows it |
+| `sea_painted_still` | that, and `blocks.json` with no `anim` | both in use; the `sea_painted` case's frame: painted over, the sea stood still |
 | `json_broken` | `data/units.json` with a stray `}` | set aside; a CPU game the same |
 | `json_refused` | `data/units.json` with no units | set aside; the same |
 | `map` | ABGRUND's palette inverted | in use; the game's frame differs |

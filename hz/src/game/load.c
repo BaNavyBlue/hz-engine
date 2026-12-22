@@ -256,6 +256,11 @@ HzRun game_load_map_step(HzGame *g)
             load_tiles(g, 0, g->map_tiles, sizeof g->map_tiles);
             game_frame_work_on(g);                      /* .map_tiles */
             map_init_anim_tiles(g);
+            /* (Session 91) The map's blocks as pictures, which its cells
+             * are drawn from (docs/hackable.md, step 3, piece 5); let go
+             * where a mod of the tiles stands in for them. */
+            video_blocks(g->video, (m->art_blocks.blocks.entry != NULL)
+                                       ? &m->art_blocks : NULL);
             if (g->load_abort) {
                 return load_done(g);
             }

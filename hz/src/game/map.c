@@ -108,12 +108,15 @@ static void reset_scroll(HzGame *g, int plane)
 /* One map cell as the plane holds it: map tile (col, row), each 0-255
  * (the map wraps), through its block. The block word keeps its tile and
  * flips only (& $19FF: line 0, no priority, and not bit 13, which the
- * game uses as a flag); tiles below $40 get priority. */
-static u16 map_cell(const HzGame *g, u16 col, u16 row)
+ * game uses as a flag); tiles below $40 get priority. (Session 91)
+ * *from: the block and the place in it, whose picture is drawn
+ * (video_set_block). */
+static u16 map_cell(const HzGame *g, u16 col, u16 row, u16 *from)
 {
-    u16 layout = g->layout[(row >> 2) & 63][(col >> 2) & 63];
-    u16 w = (u16)(g->blocks[layout & 0x1FF][(row & 3) * 4 + (col & 3)]
-                  & 0x19FF);
+    int block = g->layout[(row >> 2) & 63][(col >> 2) & 63] & 0x1FF;
+    int place = (row & 3) * 4 + (col & 3);
+    *from = (u16)(block * BLOCK_PLACES + place);
+    u16 w = (u16)(g->blocks[block][place] & 0x19FF);
     if ((w & 0x1FF) < 0x40) {
         w |= 0x8000;
     }
@@ -129,9 +132,10 @@ static void draw_block_rect(HzGame *g, LayerId layer, int pcol, int prow,
 {
     for (int r = 0; r < rows; r++) {
         for (int c = 0; c < cols; c++) {
-            video_set_word(g->video, layer, pcol + c, prow + r,
-                           map_cell(g, (u16)((col + c) & 0xFF),
-                                    (u16)((row + r) & 0xFF)));
+            u16 from;
+            u16 w = map_cell(g, (u16)((col + c) & 0xFF),
+                             (u16)((row + r) & 0xFF), &from);
+            video_set_block(g->video, layer, pcol + c, prow + r, w, from);
         }
     }
 }
@@ -226,7 +230,7 @@ static void queue_row(HzGame *g, int plane, s16 edge, const HzPoint *cam,
     u16 col = map_tile((s16)(cam->x - 8));
     u16 row = map_tile((s16)(cam->y + edge));
     for (int i = 0; i < cells; i++) {
-        q->cells[i] = map_cell(g, (u16)((col + i) & 0xFF), row);
+        q->cells[i] = map_cell(g, (u16)((col + i) & 0xFF), row, &q->from[i]);
     }
     if (plane) {
         /* Top: the row below the screen. Bottom: the row under the HUD
@@ -246,7 +250,7 @@ static void queue_column(HzGame *g, int plane, s16 edge, const HzPoint *cam)
     u16 col = map_tile((s16)(cam->x + edge));
     u16 row = map_tile((s16)(cam->y - 8));
     for (int i = 0; i < 26; i++) {
-        q->cells[i] = map_cell(g, col, (u16)((row + i) & 0xFF));
+        q->cells[i] = map_cell(g, col, (u16)((row + i) & 0xFF), &q->from[i]);
     }
     if (plane) {
         /* Left: off the right of the screen. Right: under the divider. */
@@ -333,8 +337,8 @@ void map_scroll_update(HzGame *g)
 static void flush_row(HzGame *g, const HzScrollQueue *q)
 {
     for (int i = 0; i <= q->last; i++) {
-        video_set_word(g->video, (LayerId)q->layer, q->col + i, q->row,
-                       q->cells[i]);
+        video_set_block(g->video, (LayerId)q->layer, q->col + i, q->row,
+                        q->cells[i], q->from[i]);
     }
 }
 
@@ -343,8 +347,8 @@ static void flush_row(HzGame *g, const HzScrollQueue *q)
 static void flush_column(HzGame *g, const HzScrollQueue *q)
 {
     for (int i = 0; i <= q->last; i++) {
-        video_set_word(g->video, (LayerId)q->layer, q->col, q->row + i,
-                       q->cells[i]);
+        video_set_block(g->video, (LayerId)q->layer, q->col, q->row + i,
+                        q->cells[i], q->from[i]);
     }
 }
 

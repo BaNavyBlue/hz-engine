@@ -358,8 +358,8 @@ bool ex_write_art(HzEx *x, const char *kind, const char *thing,
  * piece 4) ---- */
 
 /* The canvas in full colour, as write_frames' THING_KEY.png. */
-static bool canvas_rgba(HzEx *x, const ExCanvas *c, const u16 *pal,
-                        const char *rel)
+bool exc_save_rgba(HzEx *x, const char *rel, const ExCanvas *c,
+                   const u16 *pal)
 {
     size_t count = (size_t)c->w * (size_t)c->h;
     u8 *rgba = malloc(count * 4);
@@ -385,8 +385,7 @@ static bool canvas_rgba(HzEx *x, const ExCanvas *c, const u16 *pal,
 
 /* The canvas's colours in `colours` (bit n: colour n), 0 elsewhere, as a
  * grey ramp: a mask. */
-static bool canvas_mask(HzEx *x, const ExCanvas *c, u16 colours,
-                        const char *rel)
+bool exc_save_mask(HzEx *x, const char *rel, const ExCanvas *c, u16 colours)
 {
     u8 grey[16 * 3];
     for (int i = 0; i < 16; i++) {
@@ -434,19 +433,19 @@ bool ex_write_frames(HzEx *x, const ExFrames *f)
         char name[96];
         snprintf(name, sizeof name, "%s_%s", thing, f->keys[k]);
         snprintf(rel, sizeof rel, "art/%s/%s/%s.png", kind, thing, name);
-        ok = ok && canvas_rgba(x, &c, f->pal, rel);
+        ok = ok && exc_save_rgba(x, rel, &c, f->pal);
         ExJson *entry = exj_set(exj_object(), "file",
                                 exj_strf("%s.png", name));
         if (ok && f->team != 0) {
             snprintf(rel, sizeof rel, "art/%s/%s/%s_team.png", kind, thing,
                      name);
-            ok = canvas_mask(x, &c, f->team, rel);
+            ok = exc_save_mask(x, rel, &c, f->team);
             entry = exj_set(entry, "team", exj_strf("%s_team.png", name));
         }
         if (ok && f->slots != 0) {
             snprintf(rel, sizeof rel, "art/%s/%s/%s_slots.png", kind, thing,
                      name);
-            ok = canvas_mask(x, &c, f->slots, rel);
+            ok = exc_save_mask(x, rel, &c, f->slots);
             entry = exj_set(entry, "slots", exj_strf("%s_slots.png", name));
         }
         frames = exj_set(frames, f->keys[k], entry);

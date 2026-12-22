@@ -804,6 +804,9 @@ typedef struct {
     u16 layer;              /* the layer (LayerId): A or B */
     u8  col, row;           /* the first cell */
     u16 cells[HZ_QUEUE_CELLS];
+    u16 from[HZ_QUEUE_CELLS];   /* (session 91) each cell's place in the
+                               map's blocks (video_set_block); for the
+                               drawing alone, in no hash */
     u8  clear;              /* plane B's: the row or column to clear */
 } HzScrollQueue;
 

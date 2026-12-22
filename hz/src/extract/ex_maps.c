@@ -120,6 +120,9 @@ bool ex_map(HzEx *x, int n)
                        "the block's");
         exb_header(&b, "terrain word (v_block_terrain, $FF4000). All in "
                        "hex. What the");
+        /* (session 91: out of date, the game draws blocks.png now; the
+         * text is in the network game's id, so it stays until that next
+         * changes) */
         exb_header(&b, "bits mean is in assets/README.md. blocks.png is a "
                        "picture of these");
         exb_header(&b, "for Tiled, drawn from them; editing it changes "
@@ -164,6 +167,8 @@ bool ex_map(HzEx *x, int n)
         ok = ex_write_buf(x, rel, &b);
         exb_free(&b);
     }
+
+    ok = ok && ex_write_blocks_art(x, folder, tiles, tiles_n, blocks, pal);
 
     if (ok) {
         snprintf(rel, sizeof rel, "%s/layout.tmx", folder);

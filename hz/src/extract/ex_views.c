@@ -1,8 +1,9 @@
-/* (Session 78) hz_extract.py's render_views in C (ex.h): the pictures
- * nothing loads -- each map's blocks.png for Tiled and the HUD strip's
- * hud_frame.png. render_views draws them from the files the steps before
- * wrote; those files hold the cartridge's bytes as they are (`make
- * roundtrip`), so these draw from the cartridge, the same pictures.
+/* (Session 78) hz_extract.py's render_views in C (ex.h): the picture
+ * nothing loads, the HUD strip's hud_frame.png (session 91: a map's
+ * blocks.png was one; the game draws it now, ex_blocks.c). render_views
+ * draws it from the files the steps before wrote; those files hold the
+ * cartridge's bytes as they are (`make roundtrip`), so this draws from the
+ * cartridge, the same picture.
  * maps/path_hints.png, hz_extract.py's own drawing of 16 arrows, is not
  * the cartridge's: it is shipped as it is. */
 #include "ex.h"
@@ -10,45 +11,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-/* render_blocks: map n's 512 blocks as 32 x 32 pictures, 16 across. */
-static bool blocks_png(HzEx *x, int n)
-{
-    u32 tiles_n = 0, blocks_n = 0;
-    u8 *tiles = ex_lzw(x, EXR_pack_map_tiles, (u32)n, &tiles_n);
-    u8 *blocks = tiles ? ex_lzw(x, EXR_pack_map_blocks, (u32)n, &blocks_n)
-                       : NULL;
-    const u8 *pal_b = ex_at(x, EXR_MapPalettes + (u32)n * 32, 32);
-    bool ok = blocks != NULL && pal_b != NULL;
-    if (ok && blocks_n < 512 * 32) {
-        ok = ex_fail(x, "map %d: its blocks are %u bytes", n,
-                     (unsigned)blocks_n);
-    }
-    ExCanvas c = { 0, 0, NULL };
-    ok = ok && exc_new(x, &c, 512, 1024);
-    for (int b = 0; b < 512 && ok; b++) {
-        int bx = (b % 16) * 32, by = (b / 16) * 32;
-        for (int i = 0; i < 16 && ok; i++) {
-            const u8 *p = blocks + b * 32 + i * 2;
-            u16 e = (u16)((p[0] << 8) | p[1]);
-            ok = exc_tile(x, &c, tiles, tiles_n, e & 0x1FFu,
-                          bx + (i % 4) * 8, by + (i / 4) * 8,
-                          (e & 0x800) != 0, (e & 0x1000) != 0);
-        }
-    }
-    if (ok) {
-        u16 pal[16];
-        char rel[64];
-        ex_palette_words(pal_b, 1, pal);
-        snprintf(rel, sizeof rel, "maps/%d_%s/blocks.png", n,
-                 EX_MAP_NAMES[n]);
-        ok = exc_save(x, rel, &c, pal, 16, false);
-    }
-    exc_free(&c);
-    free(tiles);
-    free(blocks);
-    return ok;
-}
 
 /* The HUD strip as the window plane draws it: the sprites' and the HUD's
  * tiles and the font where the game puts them in VRAM, CRAM lines 1-3 the
@@ -100,10 +62,5 @@ static bool hud_frame_png(HzEx *x)
 /* render_views. */
 bool ex_views(HzEx *x)
 {
-    for (int n = 0; n < 8; n++) {
-        if (!blocks_png(x, n)) {
-            return false;
-        }
-    }
     return hud_frame_png(x);
 }

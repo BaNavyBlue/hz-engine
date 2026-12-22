@@ -294,6 +294,9 @@ typedef struct {
     Picture art_radar;              /* (session 88) its picture (assets/
                                        art/radar/: docs/hackable.md, step
                                        3) */
+    BlockSheet art_blocks;          /* (session 91) its blocks as pictures
+                                       (blocks.json, blocks.png, anim.png:
+                                       docs/hackable.md, step 3) */
     u16 buyable;                    /* UnitAvailByMap: a bit per unit type
                                        the order menu offers */
     HzDemoRecording demo;           /* DemoData: the attract demo here */

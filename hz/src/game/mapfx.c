@@ -23,16 +23,19 @@ HzMapFx *mapfx_alloc(HzGame *g)
 /* MapFx_DrawBlock ($6B5A): the block's 4 x 4 cells from cell (col, row) of
  * the layer, the column wrapping round the layer's 64 and the row round
  * its 32. As the view drawers: & $19FF, priority on tiles below $40. */
-static void mapfx_draw_block(HzGame *g, const u16 *tiles, LayerId layer,
+static void mapfx_draw_block(HzGame *g, u16 block, LayerId layer,
                              int col, int row)
 {
+    const u16 *tiles = g->blocks[block];
     for (int r = 0; r < 4; r++) {                       /* .row */
         for (int k = 0; k < 4; k++) {                   /* .cell */
             u16 w = (u16)(*tiles++ & 0x19FF);
             if ((w & 0x1FF) < 0x40) {
                 w |= 0x8000;
             }
-            video_set_word(g->video, layer, col + k, row + r, w);  /* .store */
+            video_set_block(g->video, layer, col + k, row + r, w,
+                            (u16)(block * BLOCK_PLACES + r * 4 + k));
+                                                        /* .store */
         }
     }
 }
@@ -97,20 +100,19 @@ void map_fx_update(HzGame *g)
         u16 ofs = (u16)((fx->layout_ofs & 0x1FFE) >> 1);
         u16 *lw = &g->layout[ofs >> 6][ofs & 0x3F];
         *lw = (u16)((*lw & 0xFE00) | block);
-        const u16 *tiles = g->blocks[block];
 
         int col, row;
         if (!skip_a && mapfx_view_cell(tx, ty, g->view_camera[0],
                                        g->scroll_x[0], g->scroll_y[0],
                                        width, &col, &row)) {
-            mapfx_draw_block(g, tiles, LAYER_A, col, row);
+            mapfx_draw_block(g, block, LAYER_A, col, row);
         }
         if (!skip_b) {                                  /* .view_b */
             int s = g->split_screen ? 1 : 0;            /* .b_plane_set */
             LayerId layer = g->split_screen ? LAYER_B : LAYER_A;
             if (mapfx_view_cell(tx, ty, g->view_camera[1], g->scroll_x[s],
                                 g->scroll_y[s], width, &col, &row)) {
-                mapfx_draw_block(g, tiles, layer, col, row);
+                mapfx_draw_block(g, block, layer, col, row);
             }
         }
 

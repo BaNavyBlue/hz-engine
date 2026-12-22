@@ -103,6 +103,7 @@ void map_anim_tiles_upload(HzGame *g)
             video_load_tiles(v, to, g->anim_tile_gfx[r], 1);
         }
     }
+    video_blocks_step(v);           /* (session 91) and in the pictures */
     video_display(v, false);
     for (int k = 0; k < 2; k++) {
         g->colour_cycle[k] = (u16)(g->colour_cycle[k] + 1);

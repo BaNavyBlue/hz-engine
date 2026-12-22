@@ -261,20 +261,11 @@ static bool art_png(const char *folder, const char *file, int w, int h,
     return ok;
 }
 
-/* (Session 87) A picture's description: art/KIND/THING/THING.json (as
- * the mods folder has it), its "size" w x h and (session 88) its
- * "palette" into `made`. NULL, having said why, when it is not so. */
-static JsonValue *art_desc(const char *dir, const char *kind,
-                           const char *thing, int w, int h, char *folder,
-                           Rgb8 made[16])
+/* A picture's description, the JSON `path` (as the mods folder has it):
+ * its "size" w x h and (session 88) its "palette" into `made`. NULL,
+ * having said why, when it is not so. */
+static JsonValue *art_json(const char *path, int w, int h, Rgb8 made[16])
 {
-    char path[PATH_MAX_LEN];
-    char name[96];
-    snprintf(name, sizeof name, "art/%s/%s", kind, thing);
-    join(folder, dir, name);
-    snprintf(name, sizeof name, "%s.json", thing);
-    join(path, folder, name);
-
     char mod[PATH_MAX_LEN];
     const char *read = hz_mods_resolve(path, mod, sizeof mod);
     size_t size = 0;
@@ -314,6 +305,20 @@ static JsonValue *art_desc(const char *dir, const char *kind,
         return NULL;
     }
     return desc;
+}
+
+/* (Session 87) art/KIND/THING/THING.json, and its folder. */
+static JsonValue *art_desc(const char *dir, const char *kind,
+                           const char *thing, int w, int h, char *folder,
+                           Rgb8 made[16])
+{
+    char path[PATH_MAX_LEN];
+    char name[96];
+    snprintf(name, sizeof name, "art/%s/%s", kind, thing);
+    join(folder, dir, name);
+    snprintf(name, sizeof name, "%s.json", thing);
+    join(path, folder, name);
+    return art_json(path, w, h, made);
 }
 
 static bool load_art(const char *dir, const char *kind, const char *thing,
@@ -1594,6 +1599,215 @@ static bool load_q_drums(const char *path, HzAssets *a)
     return ok;
 }
 
+/* -- (session 91) a map's blocks as pictures ----------------------------- */
+
+static void blocks_art_free(BlockSheet *s)
+{
+    art_free(&s->blocks);
+    art_free(&s->anim);
+    free(s->over);
+    memset(s, 0, sizeof *s);
+}
+
+/* "pieces": what each moving piece shows, step by step, of `pictures`. */
+static bool load_pieces(const char *path, const JsonValue *list,
+                        int pictures, BlockSheet *s)
+{
+    int n = (list != NULL && list->type == JSON_ARRAY) ? json_length(list)
+                                                       : 0;
+    if (n < 1 || n > ANIM_PIECES_MAX) {
+        return fail(path, "\"anim\" needs \"pieces\", 1 to %d lists of the "
+                          "pictures each shows in turn", ANIM_PIECES_MAX);
+    }
+    const JsonValue *one = list->child;
+    for (int k = 0; k < n; k++, one = one->next) {
+        int steps = (one->type == JSON_ARRAY) ? json_length(one) : 0;
+        if (steps < 1 || steps > ANIM_STEPS_MAX) {
+            return fail(path, "\"pieces\" %d should be a list of 1 to %d "
+                              "pictures", k, ANIM_STEPS_MAX);
+        }
+        s->piece[k].steps = (u16)steps;
+        const JsonValue *v = one->child;
+        for (int i = 0; i < steps; i++, v = v->next) {
+            long p = 0;
+            if (!json_number(v, &p) || p < 0 || p >= pictures) {
+                return fail(path, "\"pieces\" %d, step %d: not a picture of "
+                                  "the %d (0 to %d)", k, i + 1, pictures,
+                            pictures - 1);
+            }
+            s->piece[k].picture[i] = (u16)p;
+        }
+    }
+    s->piece_count = n;
+    return true;
+}
+
+/* A block's place as "blocks" names it: "-" (still), or a piece's number
+ * with h and v where it is mirrored; one or more spaces after it. */
+static bool place_moves(const char **text, int pieces, u16 *out)
+{
+    const char *p = *text;
+    while (*p == ' ') {
+        p++;
+    }
+    *out = 0;
+    if (*p == '-') {
+        p++;
+    } else {
+        char *end = NULL;
+        long k = (*p >= '0' && *p <= '9') ? strtol(p, &end, 10) : -1;
+        if (k < 0 || k >= pieces) {
+            return false;
+        }
+        *out = (u16)(k + 1);
+        p = end;
+        if (*p == 'h') {
+            *out |= BLOCK_MOVES_H;
+            p++;
+        }
+        if (*p == 'v') {
+            *out |= BLOCK_MOVES_V;
+            p++;
+        }
+    }
+    *text = p;
+    return *p == ' ' || *p == '\0';
+}
+
+/* "blocks": by its number (Tiled's), each block that moves, four rows of
+ * four places. */
+static bool load_moves(const char *path, const JsonValue *blocks,
+                       BlockSheet *s)
+{
+    if (blocks == NULL || blocks->type != JSON_OBJECT) {
+        return fail(path, "\"anim\" needs \"blocks\", the blocks that move");
+    }
+    for (const JsonValue *b = blocks->child; b != NULL; b = b->next) {
+        char *end = NULL;
+        long n = strtol(b->key, &end, 10);
+        if (end == b->key || *end != '\0' || n < 0 || n >= BLOCK_COUNT) {
+            return fail(path, "\"blocks\": \"%s\" is no block (0 to %d)",
+                        b->key, BLOCK_COUNT - 1);
+        }
+        bool ok = b->type == JSON_ARRAY && json_length(b) == 4;
+        const JsonValue *row = ok ? b->child : NULL;
+        for (int r = 0; ok && r < 4; r++, row = row->next) {
+            const char *text = (row->type == JSON_STRING) ? row->string : "";
+            for (int c = 0; ok && c < 4; c++) {
+                ok = place_moves(&text, s->piece_count,
+                                 &s->moves[n * BLOCK_PLACES + r * 4 + c]);
+            }
+            while (*text == ' ') {
+                text++;
+            }
+            ok = ok && *text == '\0';
+        }
+        if (!ok) {
+            return fail(path, "\"blocks\" \"%s\" should be 4 rows of 4 "
+                              "places, each \"-\" or a piece (0 to %d, with "
+                              "h and v where it is mirrored)", b->key,
+                        s->piece_count - 1);
+        }
+    }
+    return true;
+}
+
+/* Whether place `from` of the sheet looks as its piece does at rest. */
+static bool place_at_rest(const BlockSheet *s, int from)
+{
+    u16 moves = s->moves[from];
+    int k = s->piece[(moves & BLOCK_MOVES_PIECE) - 1].picture[0];
+    int block = from / BLOCK_PLACES;
+    int place = from % BLOCK_PLACES;
+    int bx = (block % BLOCK_ACROSS) * BLOCK_SIZE + (place & 3) * 8;
+    int by = (block / BLOCK_ACROSS) * BLOCK_SIZE + (place >> 2) * 8;
+    for (int i = 0; i < 64; i++) {
+        int x = i & 7, y = i >> 3;
+        int ax = (moves & BLOCK_MOVES_H) ? 7 - x : x;
+        int ay = (moves & BLOCK_MOVES_V) ? 7 - y : y;
+        const u8 *a = s->blocks.rgba
+                    + ((size_t)(by + y) * (size_t)s->blocks.w
+                       + (size_t)(bx + x)) * 4;
+        const u8 *b = s->anim.rgba
+                    + ((size_t)((k / ANIM_ACROSS) * 8 + ay)
+                           * (size_t)s->anim.w
+                       + (size_t)((k % ANIM_ACROSS) * 8 + ax)) * 4;
+        bool drawn = a[3] != 0;
+        if (drawn != (b[3] != 0) || (drawn && memcmp(a, b, 3) != 0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* FOLDER/blocks.json, its sheet blocks.png with the masks it names, and
+ * its "anim" (video.h's BlockSheet; assets/README.md, "The blocks'
+ * pictures"). Read outside the network game's id, as every picture. Where
+ * a mod painted blocks.png and left what moves to the game (neither
+ * blocks.json nor anim's picture is a mod), a place painted over stands
+ * still, as painted. */
+static bool load_blocks_art(const char *folder, BlockSheet *s)
+{
+    char path[PATH_MAX_LEN];
+    blocks_art_free(s);
+    join(path, folder, "blocks.json");
+    Picture *sheet = &s->blocks;
+    int w = BLOCK_ACROSS * BLOCK_SIZE;
+    int h = BLOCK_COUNT / BLOCK_ACROSS * BLOCK_SIZE;
+    JsonValue *desc = art_json(path, w, h, sheet->palette);
+    if (desc == NULL) {
+        return false;
+    }
+    bool described = from_mods(folder, "blocks.json", "");
+    const char *over = json_str(desc, "over", NULL);
+    const char *slots = json_str(desc, "slots", NULL);
+    bool ok = art_png(folder, "blocks.png", w, h, sheet)
+           && (over == NULL || art_mask(folder, over, w, h, &s->over))
+           && (slots == NULL || art_mask(folder, slots, w, h, &sheet->slots))
+           && art_done(folder, sheet);
+    sheet->mod = described || from_mods(folder, "blocks.png", "")
+              || (over != NULL && from_mods(folder, over, ""))
+              || (slots != NULL && from_mods(folder, slots, ""));
+
+    const JsonValue *anim = json_get(desc, "anim");
+    if (ok && anim != NULL) {
+        Picture *p = &s->anim;
+        const char *file = json_str(anim, "file", NULL);
+        const JsonValue *size = json_get(anim, "size");
+        long aw = 0, ah = 0;
+        memcpy(p->palette, sheet->palette, sizeof p->palette);
+        ok = (file != NULL && size != NULL
+              && json_number(json_at(size, 0), &aw)
+              && json_number(json_at(size, 1), &ah)
+              && aw == ANIM_ACROSS * 8 && ah >= 8 && ah <= 1024
+              && ah % 8 == 0)
+          || fail(path, "\"anim\" needs its \"file\" and \"size\": %d wide, "
+                        "a multiple of 8 high", ANIM_ACROSS * 8);
+        slots = json_str(anim, "slots", NULL);
+        ok = ok && art_png(folder, file, (int)aw, (int)ah, p)
+                && (slots == NULL || art_mask(folder, slots, (int)aw,
+                                              (int)ah, &p->slots))
+                && art_done(folder, p)
+                && load_pieces(path, json_get(anim, "pieces"),
+                               (int)(ah / 8) * ANIM_ACROSS, s)
+                && load_moves(path, json_get(anim, "blocks"), s);
+        bool painted = ok && from_mods(folder, "blocks.png", "")
+                    && !described && !from_mods(folder, file, "");
+        for (int i = 0; painted && i < BLOCK_COUNT * BLOCK_PLACES; i++) {
+            if (s->moves[i] != 0 && !place_at_rest(s, i)) {
+                s->moves[i] = 0;
+            }
+        }
+        sheet->mod = sheet->mod || (ok && from_mods(folder, file, ""))
+                  || (slots != NULL && from_mods(folder, slots, ""));
+    }
+    json_free(desc);
+    if (!ok) {
+        blocks_art_free(s);
+    }
+    return ok;
+}
+
 /* -- all of it ----------------------------------------------------------- */
 
 static bool load_map(const char *dir, int n, HzMapAssets *m)
@@ -1631,6 +1845,9 @@ static bool load_map(const char *dir, int n, HzMapAssets *m)
     }
     /* (Session 88) its picture */
     if (!load_art(dir, "radar", MAP_FOLDERS[n], 64, 64, &m->art_radar)) {
+        return false;
+    }
+    if (!load_blocks_art(folder, &m->art_blocks)) {     /* (session 91) */
         return false;
     }
     join(path, folder, "demo.json");
@@ -2341,6 +2558,17 @@ static bool art_yields_all(const char *dir, HzAssets *a)
     for (int n = 0; n < HZ_MAPS; n++) {
         snprintf(file, sizeof file, "maps/%s/radar.png", MAP_FOLDERS[n]);
         art_yields(dir, file, &a->map[n].art_radar, 1);
+        /* (Session 91) the blocks', made from three */
+        static const char *const FROM[3] = { "tiles.png", "blocks.txt",
+                                             "anim.txt" };
+        BlockSheet *s = &a->map[n].art_blocks;
+        for (int k = 0; k < 3; k++) {
+            snprintf(file, sizeof file, "maps/%s/%s", MAP_FOLDERS[n],
+                     FROM[k]);
+            if (from_mods(dir, file, "") && !s->blocks.mod) {
+                blocks_art_free(s);
+            }
+        }
     }
     HzMenuAssets *m = &a->menu;
     HzEndingAssets *e = &a->ending;
@@ -2389,6 +2617,7 @@ static void art_free_all(HzAssets *a)
     art_free(&a->art_hud_frame);                /* (session 88) */
     for (int n = 0; n < HZ_MAPS; n++) {
         art_free(&a->map[n].art_radar);
+        blocks_art_free(&a->map[n].art_blocks);     /* (session 91) */
     }
 }
 

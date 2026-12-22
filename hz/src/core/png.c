@@ -25,35 +25,49 @@ typedef struct {
     bool   error;
 } Inflate;
 
-/* Canonical Huffman: counts per length, then symbols in code order. */
+/* Canonical Huffman: counts per length, then symbols in code order.
+ * (Session 91: the maps' pictures are 16 MB unpacked.) `fast`: by the next
+ * FAST_BITS bits of the stream, the symbol of the code of that length or
+ * less they start with, and its length over it (FAST_LEN); 0: a longer
+ * code's, found a bit at a time. */
+#define FAST_BITS 9
+#define FAST_LEN(f) ((f) >> 9)
+#define FAST_SYM(f) ((f) & 0x1FF)
+
 typedef struct {
     u16 count[16];
     u16 symbol[288];
+    u16 fast[1 << FAST_BITS];
 } Huff;
 
-static int inf_bit(Inflate *z)
+/* The buffer filled to n bits (at most 13), while there are any. */
+static bool inf_fill(Inflate *z, int n)
 {
-    if (z->bitcnt == 0) {
+    while (z->bitcnt < n) {
         if (z->in_pos >= z->in_len) {
-            z->error = true;
-            return 0;
+            return false;
         }
-        z->bitbuf = z->in[z->in_pos++];
-        z->bitcnt = 8;
+        z->bitbuf |= (u32)z->in[z->in_pos++] << z->bitcnt;
+        z->bitcnt += 8;
     }
-    int b = z->bitbuf & 1;
-    z->bitbuf >>= 1;
-    z->bitcnt--;
-    return b;
+    return true;
 }
 
 static int inf_bits(Inflate *z, int n)
 {
-    int v = 0;
-    for (int i = 0; i < n; i++) {
-        v |= inf_bit(z) << i;
+    if (!inf_fill(z, n)) {
+        z->error = true;
+        return 0;
     }
+    int v = (int)(z->bitbuf & ((1u << n) - 1));
+    z->bitbuf >>= n;
+    z->bitcnt -= n;
     return v;
+}
+
+static int inf_bit(Inflate *z)
+{
+    return inf_bits(z, 1);
 }
 
 static void huff_build(Huff *h, const u8 *lengths, int n)
@@ -75,11 +89,39 @@ static void huff_build(Huff *h, const u8 *lengths, int n)
             h->symbol[offs[lengths[i]]++] = (u16)i;
         }
     }
+
+    /* A code comes most significant bit first, the stream's first bit the
+     * buffer's lowest: each short code reversed, with every ending. */
+    memset(h->fast, 0, sizeof h->fast);
+    int code = 0, at = 0;
+    for (int len = 1; len <= FAST_BITS; len++) {
+        for (int k = 0; k < h->count[len]; k++, code++, at++) {
+            if (code >= 1 << len) {
+                return;                 /* more codes than there can be */
+            }
+            int from = 0;
+            for (int b = 0; b < len; b++) {
+                from |= ((code >> b) & 1) << (len - 1 - b);
+            }
+            for (int i = from; i < 1 << FAST_BITS; i += 1 << len) {
+                h->fast[i] = (u16)((len << 9) | h->symbol[at]);
+            }
+        }
+        code <<= 1;
+    }
 }
 
 static int huff_decode(Inflate *z, const Huff *h)
 {
     int code = 0, first = 0, index = 0;
+
+    inf_fill(z, FAST_BITS);             /* fewer at the end */
+    u16 f = h->fast[z->bitbuf & ((1u << FAST_BITS) - 1)];
+    if (f != 0 && FAST_LEN(f) <= z->bitcnt) {
+        z->bitbuf >>= FAST_LEN(f);
+        z->bitcnt -= FAST_LEN(f);
+        return FAST_SYM(f);
+    }
 
     for (int len = 1; len < 16; len++) {
         code |= inf_bit(z);
@@ -272,6 +314,9 @@ static u8 *inflate_from(const u8 *in, size_t len, size_t start,
         int type = inf_bits(&z, 2);
 
         if (type == 0) {
+            /* on from the next byte: the whole ones read ahead go back */
+            z.in_pos -= (size_t)(z.bitcnt / 8);
+            z.bitbuf = 0;
             z.bitcnt = 0;
             if (z.in_pos + 4 > z.in_len) {
                 z.error = true;

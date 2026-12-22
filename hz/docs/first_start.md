@@ -92,7 +92,8 @@ reference: `make assets_check` holds the C to it.
 | `ex_sound.c` and the files beside it | `extract_sound`: hzsongtext.py's text and hztracker.py's trackers, checked by building them back with the game's own builder (`src/audio/songtext.c`) |
 | `ex_ending.c` | `extract_ending`: the endings' pictures, the stories, the staff roll |
 | `ex_demos.c` | `extract_demos`: data/demos.json, each map's demo.json |
-| `ex_views.c` | `render_views`: each map's blocks.png and hud_frame.png, drawn from the cartridge's bytes (the files render_views reads back hold exactly those) |
+| `ex_blocks.c` | (session 91) `write_blocks_art`: each map's blocks as pictures (blocks.png, anim.png, their masks, blocks.json), what moves followed until it comes round |
+| `ex_views.c` | `render_views`: hud_frame.png, drawn from the cartridge's bytes (the files render_views reads back hold exactly those) |
 | `rom_map.h` | where everything is in the ROM, by the disassembly's names |
 
 No ROM address is written in the C. They are `rom_map.h`'s `EXR_` names,

@@ -35,13 +35,17 @@
 #                         assets/: every file the same (text byte for byte,
 #                         PNGs by picture) and the network game's id
 #   make rom_map          src/extract/rom_map.h from hz.sym again
-#   make views            redraw the pictures nothing loads (the maps'
-#                         blocks.png, the HUD frame) after editing assets
+#   make views            redraw the pictures nothing loads (Tiled's
+#                         arrows, the HUD frame) after editing assets
+#   make map_pictures     (session 91) each map's blocks.png and what goes
+#                         with it again, from its tiles.png, blocks.txt and
+#                         anim.txt, over whatever was painted in them
 #   make roundtrip ROM=.. every asset read by the game's loader and packed
 #                         back, against the ROM, byte for byte
 #   make artcheck         (session 90) every sprite and menu picture against
-#                         its tiles, and painted over: drawn as painted (no
-#                         ROM, 7 s)
+#                         its tiles, and (session 91) every block of every
+#                         map at every step of what moves there; and painted
+#                         over: drawn as painted (no ROM, 20 s)
 #   make shots ROM=...    every map in split and wide screen -> shots/
 #   make units ROM=...    every map's start units and spawn probes -> units/,
 #                         checked by tools/hzunits_check.py
@@ -496,7 +500,7 @@ hz_shot: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_shot.c $(HDRS)
 # (Session 90) Every sprite and menu picture (assets/art/units/, sprites/,
 # menu/) in each palette line and flip against the tiles it was made from,
 # then painted over in memory and the screen held to the paint
-# (tools/hz_artcheck.c; no ROM, 7 s).
+# (tools/hz_artcheck.c; no ROM, 20 s).
 hz_artcheck: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_artcheck.c $(HDRS)
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) $(LDLIBS)
 artcheck: hz_artcheck
@@ -651,6 +655,8 @@ assets: $(ROM)
 
 views:
 	python3 tools/hz_extract.py --views "$(ASSETS)"
+map_pictures:
+	python3 tools/hz_extract.py --map-pictures "$(ASSETS)"
 
 # (Session 78) The game's own extractor in C from a terminal (src/extract/;
 # docs/first_start.md): ./hz_assets IMAGE [DIR]. No SDL, no Python.
@@ -1181,7 +1187,7 @@ clean:
 	rm -rf shots pans units loop mech hud anim combat crt_reference build \
 	    *.dSYM    # (macOS) clang's -g symbols
 
-.PHONY: rom_map assets_check artcheck repair captures tree nightmare atlas unitcap cpuhits pacecheck netpace ahead controls crt_frames crt_check crt_sim_check shaders shaders_dxc menu mods_check sdl-syntax sound songs all tools rom assets views roundtrip shots units loop mech hud anim combat unitmove unitai \
+.PHONY: rom_map map_pictures assets_check artcheck repair captures tree nightmare atlas unitcap cpuhits pacecheck netpace ahead controls crt_frames crt_check crt_sim_check shaders shaders_dxc menu mods_check sdl-syntax sound songs all tools rom assets views roundtrip shots units loop mech hud anim combat unitmove unitai \
         ordermenu mechai gameend rumble \
         pans \
         check-shots netcheck netbot_check netplay_check rumble dist \

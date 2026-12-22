@@ -129,6 +129,13 @@ bool exc_tile(HzEx *x, ExCanvas *c, const u8 *tiles, u32 len, u32 t,
 bool exc_save(HzEx *x, const char *rel, const ExCanvas *c, const u16 *pal,
               int n, bool transparent);
 
+/* (Session 91) The canvas in full colour, colour 0 clear; and a mask of it:
+ * the colours in `colours` (bit n: colour n), 0 elsewhere, a grey ramp to
+ * look at. */
+bool exc_save_rgba(HzEx *x, const char *rel, const ExCanvas *c,
+                   const u16 *pal);
+bool exc_save_mask(HzEx *x, const char *rel, const ExCanvas *c, u16 colours);
+
 /* write_palette: n CRAM words as a strip `width` wide, a pixel each;
  * fails on a word with bits a colour can't hold. */
 bool ex_write_palette(HzEx *x, const char *rel, const u16 *words, int n,
@@ -175,6 +182,14 @@ typedef struct {
 } ExFrames;
 
 bool ex_write_frames(HzEx *x, const ExFrames *f);
+
+/* (Session 91; ex_blocks.c) write_blocks_art: a map's blocks as pictures
+ * into FOLDER: blocks.png with its masks, anim.png with its own, and
+ * blocks.json (assets/README.md, "The blocks' pictures"). `tiles`: the
+ * map's 512; `blocks`: its unpacked block data (the words, then at $4400
+ * the animated tiles' records). */
+bool ex_write_blocks_art(HzEx *x, const char *folder, const u8 *tiles,
+                         u32 tiles_len, const u8 *blocks, const u16 *pal);
 
 /* write_picture: `rows` rows of `across` consecutive tiles, no
  * transparency. */

@@ -55,7 +55,10 @@ block is 4 x 4 tiles of 8 x 8 pixels (2048 pixels square).
 | `blocks.txt` | LZW table $3F000, $0000-$43FF | 512 blocks, a line each: 16 nametable words (4 x 4 tiles, row by row), then the block's terrain word |
 | `anim.txt` | the same entry, $4400-$47FF | the 32 animated-tile records, a line each, 16 words |
 | `layout.tmx` | LZW table $35000, entry *map* | the 64 x 64 layout, for Tiled |
-| `blocks.png` | — | *view*: the 512 blocks drawn 32 x 32, 16 across: the Tiled tileset |
+| `blocks.png` | the map's tiles by its block words | (session 91) the 512 blocks as pictures, 32 x 32, 16 across, in full colour: what the game draws the map from, and the Tiled tileset ("The blocks' pictures", below) |
+| `blocks_over.png`, `blocks_slots.png` | the same | its masks: what is drawn over the units, and what the colour cycles recolour |
+| `anim.png`, `anim_slots.png` | the tiles `anim.txt` names | the 8 x 8 pictures of what moves (lava, sea), 16 across, and their glow mask; none on LOCH and STADT, where nothing moves |
+| `blocks.json` | `anim.txt` followed round | the description of those: which places of which blocks move, and what they show in turn |
 | `radar.png` | `RadarImages` + map x $800 | the order menu's map radar (its mode 1), 64 x 64: 8 x 8 tiles in rows, in the map's palette. The menu draws it with CRAM line 0 |
 | `demo.json` | `DemoData` + map x $800 | the attract demo on this map: the units it starts with and both pads' recordings (below) |
 
@@ -108,8 +111,40 @@ block in bits 0-8, b9 if there is a hint, P1's direction in bits 13-15 and
 P2's in bits 10-12; `Map_ScanOutposts` then writes each outpost's index
 into bits 10-13 of its own word in RAM.
 
-To change what a block looks like, edit `tiles.png` and `blocks.txt`, then
-`make views` so Tiled shows it.
+**The blocks' pictures** (session 91; `docs/hackable.md`, step 3, piece
+5). To change what a block looks like, paint it in `blocks.png` (block n
+is at column n % 16, row n / 16): the game draws it as it is painted, its
+shape and any colours, and Tiled shows the same picture. Like all the art
+(`art/`, below), a pixel in one of the map's 16 colours (`blocks.json`'s
+`palette`) still follows that colour when a mod changes `palette.png`.
+
+- `blocks_over.png`: 0 where a block lies under the units, 15 where it is
+  drawn over them (a building's roof, a tunnel). The tiles below $40 are
+  the ones the cartridge puts over; the mask can be painted by the pixel.
+- `blocks_slots.png`, `anim_slots.png`: glow masks, as the art's: 2 or 11
+  at a pixel that takes the first or the second colour cycle's colour
+  (`palettes/cycles.png`), whatever is painted there. Rub a pixel out (0)
+  where the new block shouldn't glow.
+- `blocks.json`'s `anim`: `pieces` are the 8 x 8 pieces that move, each the
+  list of the pictures it shows in turn (numbers into `anim.png`, from 0,
+  row by row), a step every 6 frames, round again after its last (up to
+  128 steps; 64 pieces). `blocks` says where they are: by block number, 4
+  rows of 4 places, `-` for a place that stands still (drawn from
+  `blocks.png`), or a piece's number, with `h` and `v` where it is
+  mirrored. `blocks.png` shows each piece at its first picture.
+- **As mods.** A mod of `blocks.png` alone may be painted over what moves:
+  such a place then stands still, as painted, and the others still move.
+  With `anim.png` or `blocks.json` a mod too, `blocks.json` alone says what
+  moves. A mod of `tiles.png`, `blocks.txt` or `anim.txt` is shown too: the
+  pictures made from them give way to it, unless one of them is a mod.
+- What a block *is* -- ground, water, what stops a unit, an outpost -- is
+  `blocks.txt`'s words, never its picture. After an edit of `tiles.png`,
+  `blocks.txt` or `anim.txt` here in `assets/`, `make map_pictures` makes
+  the five files again, over anything painted in them.
+- They are not in the network game's id. (`blocks.txt`'s own header still
+  says that editing `blocks.png` changes nothing. It is wrong since
+  session 91, but the id covers that file's text, so it stays until the
+  id next changes.)
 
 **Demo** (`demo.json`): what the attract mode plays on this map
 (`data/demos.json` says when). A demo is a game with both players human,

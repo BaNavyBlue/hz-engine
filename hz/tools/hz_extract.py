@@ -3,6 +3,10 @@
 
     python3 tools/hz_extract.py ROM [ASSETS]      (ASSETS: default assets)
     python3 tools/hz_extract.py --views [ASSETS]  re-render the views
+    python3 tools/hz_extract.py --map-pictures [ASSETS]
+                             (session 91) the maps' blocks' pictures again,
+                             from tiles.png, blocks.txt and anim.txt: over
+                             whatever was painted in them
 
 The C port loads everything it uses from assets/ at start-up and never
 reads the ROM (src/game/assets.c). What each file holds, and which ROM
@@ -16,8 +20,8 @@ with a JSON beside each sheet saying which tiles each picture holds; the
 PS2 port's sheets are in tile order, which scrambles every sprite bigger
 than a tile.
 
-Files marked "view" in the README are drawn for looking at (Tiled's block
-picture, the HUD frame) and nothing loads them; --views draws them again
+Files marked "view" in the README are drawn for looking at (Tiled's
+arrows, the HUD frame) and nothing loads them; --views draws them again
 from the assets after an edit. `make roundtrip` proves the rest: the C
 loaders read every file back into the ROM's bytes.
 
@@ -390,17 +394,117 @@ def sprite_attr(w):
 
 # -- maps -------------------------------------------------------------------
 
-def render_blocks(tiles, blocks, pal_words):
-    """The 512 blocks as 32 x 32 pictures, 16 across, for Tiled."""
-    img = Image.new('P', (512, 1024), 0)
-    img.putpalette(rgb_list(pal_words))
-    for b in range(512):
+CYCLE_COLOURS = (2, 11)     # ColourCycleCRAM: line 0's, on every map
+
+
+def anim_pieces(anim):
+    """(Session 91) What each animated tile shows, step by step: the
+    records run as Map_AnimTilesUpdate and Map_AnimTilesUpload run them (a
+    record can copy a tile another has changed), until they come round.
+    {tile: [the tile shown at step 1, 2, ...]}, each list as short as it
+    repeats; before step 1 each shows itself, as at step 1."""
+    step = [0 if r[0] & 0x1FF else None for r in anim]
+    shown = [r[0] & 0x1FF for r in anim]
+    slot = list(range(512))
+    seen, steps = {}, []
+    while (key := (tuple(step), tuple(shown), tuple(slot))) not in seen:
+        seen[key] = len(steps)
+        steps.append(list(slot))
+        jobs = []
+        for r, rec in enumerate(anim):
+            if step[r] is None:
+                continue
+            tile = rec[step[r]] & 0x1FF
+            if tile != shown[r]:
+                shown[r] = tile
+                jobs.append((rec[0] & 0x1FF, tile, tile != rec[0]))
+            last = step[r] == 15 or not rec[step[r] + 1] & 0x1FF
+            step[r] = 0 if last else step[r] + 1
+        for to, tile, copy in jobs:
+            slot[to] = slot[tile] if copy else to
+    if seen[key] > 1 or steps[0] != steps[seen[key]]:
+        sys.exit('the animated tiles start another way than they go round')
+    rounds = steps[seen[key]:]
+    pieces = {}
+    for t in range(512):
+        seq = [s[t] for s in rounds]
+        if any(v != t for v in seq):
+            pieces[t] = next(seq[:n] for n in range(1, len(seq) + 1)
+                             if len(seq) % n == 0
+                             and seq == seq[:n] * (len(seq) // n))
+    return pieces
+
+
+def write_blocks_art(folder, tiles, blocks, anim, pal_words):
+    """(Session 91) A map's blocks as pictures (docs/hackable.md, step 3,
+    piece 5; assets/README.md, "The blocks' pictures"): blocks.png, the
+    512 blocks 16 across, the sheet Tiled shows and the game draws; its
+    masks blocks_over.png (15 where a block is drawn over the units: the
+    tiles below $40 that draw anything) and blocks_slots.png (the colour
+    cycles' colours);
+    anim.png, the 8 x 8 pictures the moving tiles show, 16 across, and
+    anim_slots.png; blocks.json, which says which places move and how. A
+    block of the map's spare numbers ($FExx and $FFFF) is left clear."""
+    def grey(img, name, keep):
+        px = bytes(i if i in keep else 0 for i in img.tobytes())
+        if not any(px):
+            return None
+        mask = Image.new('P', img.size, 0)
+        mask.putpalette([v for i in range(16) for v in (i * 17,) * 3])
+        mask.frombytes(px)
+        mask.save(os.path.join(folder, name))
+        return name
+
+    def colour(img, name):
+        rgb = rgb_list(pal_words)
+        clut = [bytes(4)] + [bytes(rgb[i * 3:i * 3 + 3]) + bytes([255])
+                             for i in range(1, 16)]
+        Image.frombytes('RGBA', img.size,
+                        b''.join(clut[i] for i in img.tobytes())).save(
+            os.path.join(folder, name))
+
+    used = [b for b in range(512) if any(e < 0xFE00 for e in blocks[b])]
+    pieces = anim_pieces(anim)
+    drawn = {e & 0x1FF for b in used for e in blocks[b]}
+    moving = [t for t in sorted(pieces) if t in drawn]
+    shown = sorted({v for t in moving for v in pieces[t]})
+
+    sheet = Image.new('P', (512, 1024), 0)
+    over = Image.new('P', (512, 1024), 0)
+    places = {}
+    for b in used:
         bx, by = (b % 16) * 32, (b // 16) * 32
-        for i in range(16):
-            e = blocks[b][i]
-            put_tile(img, tiles, e & 0x1FF, bx + (i % 4) * 8,
-                     by + (i // 4) * 8, bool(e & 0x800), bool(e & 0x1000))
-    return img
+        names = []
+        for i, e in enumerate(blocks[b]):
+            t, h, v = e & 0x1FF, bool(e & 0x800), bool(e & 0x1000)
+            x, y = bx + (i % 4) * 8, by + (i // 4) * 8
+            put_tile(sheet, tiles, t, x, y, h, v)
+            if t < 0x40 and any(tiles[t * 32:t * 32 + 32]):
+                over.paste(15, (x, y, x + 8, y + 8))
+            names.append('%d%s%s' % (moving.index(t), 'h' * h, 'v' * v)
+                         if t in moving else '-')
+        if any(n != '-' for n in names):
+            places[str(b)] = [' '.join(names[r:r + 4])
+                              for r in range(0, 16, 4)]
+    colour(sheet, 'blocks.png')
+    desc = {'size': [512, 1024], 'palette': ['$%04X' % c for c in pal_words],
+            'over': grey(over, 'blocks_over.png', (15,)),
+            'slots': grey(sheet, 'blocks_slots.png', CYCLE_COLOURS)}
+    if moving:
+        img = Image.new('P', (128, (len(shown) + 15) // 16 * 8), 0)
+        for k, t in enumerate(shown):
+            put_tile(img, tiles, t, (k % 16) * 8, (k // 16) * 8)
+        colour(img, 'anim.png')
+        desc['anim'] = {'file': 'anim.png', 'size': list(img.size)}
+        slots = grey(img, 'anim_slots.png', CYCLE_COLOURS)
+        if slots:
+            desc['anim']['slots'] = slots
+        desc['anim']['pieces'] = [[shown.index(v) for v in pieces[t]]
+                                  for t in moving]
+        desc['anim']['blocks'] = places
+    desc['source'] = ("tiles.png's tiles by blocks.txt's words, moved as "
+                      "anim.txt says, in palette.png's colours")
+    write_json(os.path.join(folder, 'blocks.json'), desc)
 
 
 def write_path_hints(path):
@@ -501,6 +605,9 @@ def extract_map(rom, n, root):
     blocks = [[w16(blocks_b, b * 32 + i * 2) for i in range(16)]
               for b in range(512)]
     terrain = [w16(blocks_b, 0x4000 + b * 2) for b in range(512)]
+    # (Session 91) blocks.png is drawn by the game now, so the header's last
+    # sentence is out of date; the file is in the network game's id by its
+    # text, so it stays until the id next changes.
     write_text(os.path.join(folder, 'blocks.txt'), [
         'Map %d, %s: the 512 blocks (v_map_blocks, $FF0000), one a line:'
         % (n, name.upper()),
@@ -522,6 +629,7 @@ def extract_map(rom, n, root):
         '($5738) steps them; see assets/README.md.',
     ], ['%s  # %02d' % (' '.join(hexw(w) for w in anim[r]), r)
         for r in range(32)])
+    write_blocks_art(folder, tiles, blocks, anim, pal)
 
     layout = [w16(layout_b, i * 2) for i in range(4096)]
     write_tmx(os.path.join(folder, 'layout.tmx'), layout, name)
@@ -1407,16 +1515,9 @@ def read_hex_rows(path, width):
 
 
 def render_views(root):
-    """The pictures nothing loads, drawn from the assets as they are."""
-    for n in range(8):
-        folder = os.path.join(root, 'maps', '%d_%s' % (n, MAP_NAMES[n]))
-        pal = read_palette(os.path.join(folder, 'palette.png'))
-        tiles = sheet_tiles(read_indexed(os.path.join(folder, 'tiles.png')),
-                            512)
-        blocks = [r[:16] for r in read_hex_rows(
-            os.path.join(folder, 'blocks.txt'), 17)]
-        render_blocks(tiles, blocks, pal).save(
-            os.path.join(folder, 'blocks.png'))
+    """The pictures nothing loads, drawn from the assets as they are.
+    (Session 91: a map's blocks.png isn't one any more: the game draws
+    it, and render_map_pictures makes it again.)"""
     write_path_hints(os.path.join(root, 'maps', 'path_hints.png'))
 
     tiles_dir = os.path.join(root, 'tiles')
@@ -1443,8 +1544,30 @@ def render_views(root):
     img.save(os.path.join(root, 'screens', 'hud_frame.png'))
 
 
+def render_map_pictures(root):
+    """(Session 91) Each map's blocks as pictures again, from its files as
+    they are, after an edit of its tiles, blocks.txt or anim.txt."""
+    for n in range(8):
+        folder = os.path.join(root, 'maps', '%d_%s' % (n, MAP_NAMES[n]))
+        for name in ('blocks_over.png', 'blocks_slots.png', 'anim.png',
+                     'anim_slots.png'):
+            path = os.path.join(folder, name)   # an edit may leave none
+            if os.path.exists(path):
+                os.remove(path)
+        write_blocks_art(
+            folder,
+            sheet_tiles(read_indexed(os.path.join(folder, 'tiles.png')), 512),
+            [r[:16] for r in read_hex_rows(
+                os.path.join(folder, 'blocks.txt'), 17)],
+            read_hex_rows(os.path.join(folder, 'anim.txt'), 16),
+            read_palette(os.path.join(folder, 'palette.png')))
+
+
 def main():
     args = sys.argv[1:]
+    if args[:1] == ['--map-pictures']:
+        render_map_pictures(args[1] if len(args) > 1 else 'assets')
+        return
     if args[:1] == ['--views']:
         render_views(args[1] if len(args) > 1 else 'assets')
         return
