@@ -564,7 +564,8 @@ goes.
 5. **Maps**: each map's tiles as full-colour tile pictures for Tiled, the
    colour cycle's glow mask, the animated tiles as frames. (Done, session
    91: whole blocks, 32 x 32.)
-6. **The fonts**, and the menus' characters.
+6. **The fonts**, and the menus' characters. (Done, session 92: with the
+   windows' frames, the gauges' bars and the radar's dots.)
 7. The extractor writes only the new files; `make roundtrip` packs the
    pictures back through the palette; the old files and loaders gone.
 8. HD (`assets/art_hd/`), once there is painted art (PS2's answer 5).
@@ -985,7 +986,8 @@ takes the nearest entry, for the fades, and shows as painted.
   the stock picture's colours.
 - What a shot hits is not the pictures' business: PIXELS' masks are made
   from the tiles (`tile_rows_build`), which the network game's id covers.
-  A redrawn unit is hit where the stock one is.
+  A redrawn unit is hit where the stock one is. (Until session 93: piece
+  7, first part.)
 - A sprite's size is still the cartridge's: a unit is 24 x 24.
 
 *`make artcheck`* (tools/hz_artcheck.c, no ROM, 7 s): every frame in every
@@ -1126,6 +1128,200 @@ found.
   pulsing.
 
 Not looked at: the window at the machine; the sheets in Tiled itself.
+
+**Piece 6 (session 92): the lettering and the windows.** What is written a
+cell at a time from tables of tile numbers is drawn from sheets of parts:
+the four fonts (`assets/art/fonts/`), the frame round the order menu's
+radar, the gauges' bars, the wide order menu's side panels and the loading
+screen's ground (`assets/art/windows/`), the radar of what is near
+(`art/radar/blank/`) with a side's unit on it (`art/sprites/radar_dot/`),
+and the REPAIR patch's icon. assets/README.md, "The sheets", lists them.
+With them everything the game draws is a picture, but for one frame
+(below).
+
+*In the draw layer* (video.h): a cell names a part of a sheet, as a map
+cell names its block: `video_set_part` (and `video_fill_part`, whole rows)
+writes the cell's word with the sheet and the part, and any other write of
+the cell makes it no sheet's. It is for the drawing alone: in no hash, and
+outside the id.
+- **One sheet, several palette lines.** The options' letters are drawn in
+  line 0 and line 1, WINNER's in three lines. A sheet is made in one of
+  them; a pixel left in its sheet's own colour for its entry shows the
+  line's, and one painted otherwise shows its paint in every line: the rule
+  the radar's marks have had since session 90.
+- **The radar's dots** are plotted in the menu's own tiles by the cartridge.
+  Here the radar's page is a picture bound over its cells with a dot of 2 x
+  2 pixels a unit on it (`VideoPicture.dot`, `dots`). `HzRadarPage` keeps
+  what each page was last loaded with, since for a refresh after the mode
+  changes page 0 is still the old mode's, and a menu opened in the other
+  mode shows the old pages for some frames. They are in the new mode's
+  palette line by then, so the near radar's box shows the map's cycling
+  colour 11: the binding says it is drawn in more than one line
+  (`VideoPicture.any_line`) and goes by the sheets' rule above, a cycle's
+  colour with no glow mask.
+- **The Esc screen** (sysmenu.c) drew its letters and frame from the tiles
+  itself, over the finished frame. It draws them from the `game` font and
+  the HUD strip's picture now, its colours beside its indices
+  (`SysMenuFrame`, `video_frame_colour`'s `over`).
+- **The tiles left.** The colour check counts the pixels no picture gave
+  (`tile_pixels`) and names the first tile and its frame, so piece 7 can
+  see that nothing needs the tiles. In 125,000 frames of twelve games there
+  is one case, the cartridge's own: as a lost HQ blows up, each new blast's
+  record is cleared with no sprite words (FX_SpawnExplosion, $98DA), so for
+  its first frame it shows tiles 0-8, the map's first, in the map's
+  colours. Kept; piece 7 has to give that frame a picture or leave it out.
+
+*The extractors*: `write_art` takes the parts' names and cell size
+(`extract_window_art` and the three fonts' own calls;
+`src/extract/ex_sheets.c`). The game's, the options' and the endings' fonts
+keep their tiles' order, a character a tile; WINNER's characters, four
+tiles each, and the windows' pieces are laid out as they show. `names` in
+each JSON says what is where.
+
+*Mods.* A sheet gives way to a mod of the tile sheet it was made from
+(`tiles/font.png`, `tiles/hud.png`, `title/menu_font.png`,
+`title/winner_font.png`, `ending/story_font.png`), and the REPAIR icon to
+one of `data/repair.json`, unless it has its own.
+
+*`make artcheck`* takes the sheets in: every part of each in every line it
+is drawn in, on its own screen's layer, held to its tiles and then painted
+over; the radar's pages with dots on them, and in the map's line; the
+windows as the game's own order menu draws them; the Esc screen. A sprite
+tile with no picture is a failure now; there are none.
+
+**The proof**, every result against the tree before (923da58, built in a
+worktree in a scratch folder, the same machine):
+- `hz_netcheck`, seeds 1-8 of 200,000 frames: hashed as before, the
+  colour check clean: 97,304,957,532 picture pixels, 64,123,235,513 of them
+  the maps' and 11,812,860,552 the sprites', as in session 91, and
+  8,813,793,183 the sheets'; from the tiles 331,672, the blasts of the
+  eight HQs lost in seeds 2, 4, 6 and 7.
+- `hz_headless`, every frame's pixels hashed, 125,000 frames in twelve
+  games with seeded pads (the attract demo, the options, split and wide
+  games with the order menu worked from either side, the Esc screen, both
+  endings, a game lost, one watched): every frame the same, the colour
+  check clean, and no pixel from the tiles but the blasts' (45,852).
+- Every palette inverted by mods, the same twelve games: every frame as
+  923da58's under the same mods, the colour check clean.
+- `make artcheck`: 285 frames, the fonts and windows in 1,970 drawings,
+  each as its tiles; the 1,970 painted over, each as painted; the maps'
+  views as before.
+- `make assets_check`: 772 of 772 files the same (the 22 new and
+  `order_icon.json`), the game id DFAE7776C330B955 as before.
+- `make mods_check`: 63 of 63, 22 of them new (16 cases, 6 screens).
+- The shots, units and pans checks under the colour check: 142,968 frames,
+  every one as the palette's (10,222,714,880 picture pixels, 498,940,480 of
+  them the sheets'), none from the tiles, all ok.
+- The order menu (4 seeds, 1,600 cases, 0 differ), the game's end (24 runs,
+  all identical), the front (2 seeds, 300 saved games), `hud`, `loop`,
+  `controls`, `anim`, `roundtrip` (151 regions identical), `repair`,
+  `captures`, `menu`, `replay_check` and `netplay_check` all agree.
+- By eye: the fonts, the frame, the gauges, the side panels and the HUD
+  strip repainted in colours no palette has, in the order menu, the wide
+  one, the Esc screen, the options and an ending: as painted.
+
+Found by the checks: `hz_netcheck`'s colour check stopped five of the
+eight seeds at the near radar's box in the map's line (above; the twelve
+games never showed it). It was drawn as the cartridge draws it, but no
+picture's rule covered it, and paint on it would have been lost for those
+frames; artcheck has the case now, which failed before. `hz_hud` ran the
+HUD with no assets at all and fell over at the gauges' sheet; it has an
+empty set now, as the other tools do.
+
+Not looked at: the window at the machine.
+
+**Piece 7, first part (session 93): what PIXELS hits is the picture.** The
+one thing in the game's rules that was still made from the tile sheets:
+where an object is drawn, for the PIXELS patch (docs/pixels.md, "The
+pixels"). It is made from the frames now (`HzAssets.art_rows`,
+`hz_art_shape`, assets.c), found by the draw layer's own lookup
+(`sprite_art`), so a unit redrawn in a mod is hit where it is seen.
+- **The network game's id.** The pictures are outside it. A frame that can
+  be hit and whose outline isn't its tiles' goes in (`shapes_build`), so
+  two players with different outlines never meet in a game they would play
+  differently; the stock id and `NET_GAME_CODE` stay. When the tile sheets
+  go there is nothing to hold a frame to: hash every frame's shape then,
+  with the new code.
+- The tiles' own shapes (`tile_rows`, `mech_rows`) stay as what the frames
+  are held to, and for a picture that gave way to a mod of its sheet. They
+  go with the sheets.
+
+*The proof*, against 4538f1f built in a scratch folder, the same machine:
+`make artcheck`, 3,856 shapes, stock and painted over, each where its
+picture is drawn; 24 games with PIXELS on, three a map, 846,186 frames, the
+same traces; `hz_netcheck` seeds 1-8 of 12,000 frames hashed the same, two
+of them with every patch on; `make mods_check` 68 of 68, five of them the
+id's; `replay_check` and `netplay_check` all agree; the game id
+DFAE7776C330B955; on Linux (gcc 13) no warnings, the same id and artcheck.
+With the AMR-51D and the TAX-52 painted as squares a game on ABGRUND goes
+another way with PIXELS on and the same way with it off; the build before
+plays it the same both times.
+
+**Piece 7, second part (session 94): the cartridge checks compare the
+drawn screen.** The checks that run the original's code compared VRAM with
+the port's tiles laid out as VRAM (tools/video_vdp.c). Once the tiles go
+that says nothing about the art, and the colour check, which holds each
+picture to its tile, goes with them. So, while both are still there:
+- `tools/hzscreen.py` draws the original's screen from its own video
+  memory: both planes, the window, every sprite, the colours through the
+  DAC. No sprite limit and no flicker, as the port draws. It stops the
+  check on a layout the game doesn't use.
+- The port's side is the frame as the window shows it, the colour plane
+  of `video_compose_pictures` (`video_vdp_screen`), so what is compared is
+  the pictures.
+- `make front`, `gameend` and `demo` compare it every frame, `ordermenu` at
+  the end of each case; a difference names the pixels and both colours.
+- *The order menu's one exception.* The cartridge keeps the radar's tiles
+  in cells of the planes nothing shows while a menu is open; the port
+  shares no memory. A poked case can show those cells, or a radar they were
+  written over, which no game does: pixels that differ there are left out
+  and counted (629,563 pixels in 133 of 1,600 cases). The demos compare
+  whole screens.
+
+*The proof:* every screen as the cartridge's: the 16 demos and the two
+stopped by Start, 63,349 frames; the title and options, 60 runs, 31,589
+frames; the game's end, 24 runs, 153,914 frames, 10 runs into the
+endings; the order menu, 1,600 cases (8 seeds). And the exception is only
+the made-up cases': in 40 games played with random pads, every map in five
+modes, 100,000 frames, 72,017 of them with an order menu shown and 1,571
+openings, the frame drawn from the pictures was the one the cartridge's
+memory makes, to the pixel (a scratch tool, not kept). Nothing under `src/`
+changed.
+
+*Left of piece 7, in this order.* PS2's build 214 is the model
+(`phantasy-star-2/ps2/docs/asset_format.md`, "The loader out").
+
+1. **The tiles out of the game.**
+   - `Video` loses `tiles`, `tile_stamp` and the tile loads, clears and
+     copies. A cell or a sprite that names no picture draws nothing,
+     counted as `tiles` is now. An entry is its picture's alone, and the
+     strays go.
+   - The loads to take out: anim.c, front.c (`front_tiles`), load.c,
+     order_menu.c (`put_tiles`, `clear_rows`), sprites.c (the mech's
+     frames), title.c (two clears); statehash.c hashes the tiles.
+   - A binding let go of because its tile was written again needs that
+     said: the radar's rows in `clear_rows` (split, view A's radar goes
+     blank a frame early, as the cartridge's does), the title logo cleared
+     in `draw_logo` before its slide.
+   - The loaders of `tiles/`, `title/`, `ending/`, each map's `tiles.png`,
+     `anim.txt` and `radar.png` go, with `art_yields`, `tile_rows` and
+     `mech_rows`. Kept: the palettes those files gave (the two tank
+     photos, the logo, the still life, the grave, the forest), from
+     another file; `blocks.txt`, its words and its terrain.
+   - A mod of an old sheet stops showing. docs/mods.md has to say so, and
+     the loader should warn when it finds one.
+2. **The network game's id** changes: `shapes_build` hashes every frame
+   that can be hit. `NET_GAME_CODE` 17, so the server's AI is built and
+   installed again. See what an older replay then does.
+3. **The checks:** VRAM comparisons leave the tiles' areas out on both
+   sides, cells and scroll stay. `ordermenu` has to put the cartridge's
+   tiles into the original's starting VRAM. `anim`, `loop`, `artcheck`,
+   `roundtrip`, `hud`, `netcheck` and `hz_shot` read tiles today.
+4. **The extractors** (C and Python) write only the new files,
+   `make roundtrip` packs the pictures back, the old files are deleted.
+5. **The first frame of a lost HQ's blasts**: with rule 1 it draws nothing.
+   Settled (The owner, session 94: "I doubt the missing frame is
+   perceivable by most people").
 
 ## Answered by the owner (2026-11-26, session 81)
 

@@ -327,6 +327,9 @@ static void on_frame(HzGame *g, void *user)
             static u8 vram[VDP_VRAM_SIZE];
             video_vdp_vram(&g_cart, vram);
             fwrite(vram, 1, VDP_VRAM_SIZE, f);
+            static u8 screen[SCREEN_W * SCREEN_H * 3];  /* (session 94) */
+            video_vdp_screen(g->video, screen);
+            fwrite(screen, 1, sizeof screen, f);
             fclose(f);
         }
     }

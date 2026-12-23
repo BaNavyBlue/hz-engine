@@ -88,7 +88,7 @@ The file's other values, all a mod's to change (`docs/mods.md`):
 | `danger` | 120 | px: an enemy this near is an alarm |
 | `calm` | 240 | frames with no enemy near the truck before it works again |
 | `rate` | 2 | HP a man mends each time he thinks (12 frames) |
-| `order` | | order 14's name, fee and icon (16 x 16, a hex digit a pixel's colour of CRAM line 1, `.` none) |
+| `order` | | order 14's name, fee and icon (16 x 16, a hex digit a pixel's colour of CRAM line 1, `.` none; drawn from its picture since session 92, `art/menu/order_icon/order_icon_rp_mc02.png`, which gives way to a mod of this file) |
 | `truck_colours`, `mechanic_colours` | | 16 numbers each: colour c of the SUPPLY's (the INFANTRY's) tiles is drawn as entry c of the same palette line |
 
 Distances are between the units' middles, the larger of the two axes, as

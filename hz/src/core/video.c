@@ -96,6 +96,7 @@ void video_start_game(Video *v, bool split)
     sprites_clear(v);
     video_pictures_clear(v);                    /* (session 87) */
     video_blocks(v, NULL);                      /* (session 91) */
+    memset(v->sheet_at, 0, sizeof v->sheet_at); /* (session 92) */
     u32 stamp = ++v->stamp;                     /* every tile written */
     for (int t = 0; t < VIDEO_TILES; t++) {
         v->tile_stamp[t] = stamp;
@@ -167,6 +168,7 @@ void video_set_word(Video *v, LayerId layer, int col, int row, u16 word)
     row &= PLANE_ROWS - 1;
     v->cells[layer][row][col] = word;
     v->block_at[layer][row][col] = 0;           /* (session 91) */
+    v->sheet_at[layer][row][col] = NULL;        /* (session 92) */
     tell(v, &(VideoChange){ .what = VIDEO_DID_CELL, .layer = layer,
                             .col = col, .row = row, .word = word });
 }
@@ -193,6 +195,36 @@ void video_set_block(Video *v, LayerId layer, int col, int row, u16 word,
     video_set_word(v, layer, col, row, word);
     v->block_at[layer][row & (PLANE_ROWS - 1)][col & (PLANE_COLS - 1)] =
         (from < BLOCK_COUNT * BLOCK_PLACES) ? (u16)(from + 1) : 0;
+}
+
+/* (Session 92) How many parts of 8 x 8 pixels sheet `p` has: 0 for none,
+ * or one that gave way (video_set_part). */
+static int sheet_parts(const Picture *p)
+{
+    return (p != NULL && p->entry != NULL)
+               ? (p->w / TILE_W) * (p->h / TILE_H) : 0;
+}
+
+void video_set_part(Video *v, LayerId layer, int col, int row, u16 word,
+                    const Picture *sheet, int part)
+{
+    video_set_word(v, layer, col, row, word);
+    if (part >= 0 && part < sheet_parts(sheet)) {
+        col &= PLANE_COLS - 1;
+        row &= PLANE_ROWS - 1;
+        v->sheet_at[layer][row][col] = sheet;
+        v->part_at[layer][row][col] = (u16)part;
+    }
+}
+
+void video_fill_part(Video *v, LayerId layer, int row, int rows, u16 word,
+                     const Picture *sheet, int part)
+{
+    for (int r = 0; r < rows; r++) {
+        for (int c = 0; c < PLANE_COLS; c++) {
+            video_set_part(v, layer, c, row + r, word, sheet, part);
+        }
+    }
 }
 
 void video_set_tile(Video *v, LayerId layer, int col, int row, Cell cell)
@@ -480,9 +512,15 @@ static Rgb8 picture_colour(const Video *v, const u8 *idx,
     return last->shown;
 }
 
+/* (Session 92) Did the Esc screen draw pixel value `idx`? */
+static bool overlay_pixel(u8 idx)
+{
+    return idx >= OVERLAY_BASE && idx < OVERLAY_BASE + OVERLAY_COLOURS;
+}
+
 void video_frame_colour(const Video *v, const u8 *idx,
                         const VideoPictureFrame *pics, const Cram *overlay,
-                        Rgb8 *out)
+                        const Rgb8 *over, Rgb8 *out)
 {
     Rgb8 lut[OVERLAY_BASE + OVERLAY_COLOURS];
     for (int i = 0; i < VIDEO_COLOURS; i++) {
@@ -494,6 +532,10 @@ void video_frame_colour(const Video *v, const u8 *idx,
     }
     PictureColour last = { 0 };
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        if (over != NULL && overlay_pixel(idx[i])) {
+            out[i] = over[i];                   /* (session 92) */
+            continue;
+        }
         out[i] = picture_pixel(pics, idx, i)
                      ? picture_colour(v, idx, pics, i, lut, &last)
                      : lut[frame_entry(idx[i])];
@@ -586,6 +628,7 @@ bool video_colour_check(const Video *v, const u8 *idx,
         pixels++;
         c->sprite_pixels += pics->pic[i] == VIDEO_PIC_SPRITE;
         c->block_pixels += pics->pic[i] == VIDEO_PIC_BLOCK;
+        c->part_pixels += pics->pic[i] == VIDEO_PIC_PART;
         const Shade *s = &v->shades[e];
         Rgb8 got = picture_colour(v, idx, pics, i, shown, &last);
         if (!rgb_same(got, want[e])) {
@@ -604,6 +647,13 @@ bool video_colour_check(const Video *v, const u8 *idx,
     }
     c->picture_pixels += pixels;
     c->picture_frames += pixels != 0;
+    if (pics != NULL && pics->tiles != 0) {     /* (session 92) */
+        if (c->tile_pixels == 0) {
+            c->tile_frame = c->frames;
+            c->tile = pics->tile;
+        }
+        c->tile_pixels += pics->tiles;
+    }
     return true;
 }
 
@@ -616,12 +666,20 @@ bool video_colour_report(VideoColourCheck *c, const char *who)
     if (c->differ == 0) {
         fprintf(stderr, "%s: colour check: %llu frames, the colour plane "
                 "as the palette's; %llu picture pixels in %llu frames, "
-                "%llu of them sprites', %llu the maps'\n",
+                "%llu of them sprites', %llu the maps', %llu the sheets'; "
+                "%llu from tiles",
                 who, (unsigned long long)c->frames,
                 (unsigned long long)c->picture_pixels,
                 (unsigned long long)c->picture_frames,
                 (unsigned long long)c->sprite_pixels,
-                (unsigned long long)c->block_pixels);
+                (unsigned long long)c->block_pixels,
+                (unsigned long long)c->part_pixels,
+                (unsigned long long)c->tile_pixels);
+        if (c->tile_pixels != 0) {
+            fprintf(stderr, ", the first tile $%X in frame %llu",
+                    (unsigned)c->tile, (unsigned long long)c->tile_frame);
+        }
+        fprintf(stderr, "\n");
         return true;
     }
     fprintf(stderr, "%s: colour check: %llu of %llu frames differ; the "
@@ -882,6 +940,7 @@ typedef struct {
     bool stray;
     Rgb8 rgb;
     const char *why;    /* (session 89) a stray's kind; NULL: the drawing */
+    u16  tile;          /* (session 92) its tile, where no picture gave it */
 } Px;
 
 /* (Session 89) A stray pixel of a picture: kept with its kind. */
@@ -898,14 +957,16 @@ static void picture_stray(Px *out, const char *why)
  * colour is `n`: what is drawn there and its entry are the picture's
  * (`entry`). Its colour: the picture's own while the entry holds, from the
  * assets, the colour the picture was made with there, else the entry's
- * (shade_apply of the shade's own colour) -- but a sprite's pixel painted
- * in a colour its palette doesn't have shows it whatever the entry holds
- * (a mod's: the radar's marks are drawn in each map's own line 0); where
- * its team mask names a side's colour, the entry's in the line it is drawn
- * in. The tile is the reference (until docs/hackable.md's piece 7): a
- * stray where the two differ. */
+ * (shade_apply of the shade's own colour) -- but where the picture is drawn
+ * in more than one line (`any_line`: every sprite and, session 92, a
+ * sheet's parts and the order menu's radar), a pixel painted in a colour
+ * its palette doesn't have shows it whatever the entry holds (a mod's: the
+ * radar's marks are drawn in each map's own line 0, a font's letters in two
+ * or three lines); where its team mask names a side's colour, the entry's
+ * in the line it is drawn in. The tile is the reference (until
+ * docs/hackable.md's piece 7): a stray where the two differ. */
 static void art_px(const Video *v, const Picture *p, long at, u8 pal, u8 n,
-                   u8 pic, Px *out)
+                   u8 pic, bool any_line, Px *out)
 {
     u8 e = (at >= 0) ? p->entry[at] : 0;
     if (e == (n | PICTURE_PLAIN)) {
@@ -941,14 +1002,33 @@ static void art_px(const Video *v, const Picture *p, long at, u8 pal, u8 n,
     const u8 *q = p->rgba + at * 4;
     Rgb8 painted = { q[0], q[1], q[2] };
     bool own = s->art != NULL && rgb_same(s->own, p->palette[e]);
-    if (pic == VIDEO_PIC_SPRITE && slot == 0
-        && !rgb_same(painted, p->palette[e])) {
+    if (any_line && slot == 0 && !rgb_same(painted, p->palette[e])) {
         own = s->art != NULL || s->lit;
     }
     own = own && team == 0;
     out->pic = pic;
     out->rgb = own ? painted : s->own;
     out->slot = slot;
+}
+
+/* (Session 92) The dot of binding `vp` over its pixel (x, y), whose tile's
+ * colour there is `n`; false: no dot there. */
+static bool dot_px(const Video *v, const VideoPicture *vp, int x, int y,
+                   u8 pal, u8 n, Px *out)
+{
+    int col = x / VIDEO_DOT;
+    int row = y / VIDEO_DOT;
+    if (vp->dot == NULL || col >= VIDEO_DOT_COLS || row >= VIDEO_DOT_ROWS
+        || vp->dots[row][col] == 0) {
+        return false;
+    }
+    const Picture *p = &vp->dot[vp->dots[row][col] - 1];
+    if (p->entry == NULL) {
+        return false;
+    }
+    art_px(v, p, (long)(y % VIDEO_DOT) * p->w + x % VIDEO_DOT, pal, n,
+           VIDEO_PIC_PART, true, out);
+    return true;
 }
 
 /* (Session 87) Pixel (px, py) of the layer cell `c` that binding `b`
@@ -962,9 +1042,18 @@ static void picture_px(const Video *v, int b, Cell c, int px, int py, u8 n,
     int ty = c.flip_v ? 7 - (py & 7) : (py & 7);    /* the tile's row */
     int sy = ty - vp->shift;                        /* its picture row */
     int x = cc * TILE_W + (px & 7);
+    if (dot_px(v, vp, x, cr * TILE_H + (py & 7), c.pal, n, out)) {
+        return;
+    }
     int y = (vp->from_row + cr) * TILE_H + (c.flip_v ? 7 - sy : sy);
     art_px(v, vp->picture, (sy >= 0) ? (long)y * vp->picture->w + x : -1,
-           c.pal, n, (u8)(b + 1), out);
+           c.pal, n, (u8)(b + 1), vp->any_line, out);
+    const Shade *s = &v->shades[out->idx & (VIDEO_COLOURS - 1)];
+    if (vp->any_line && out->pic != 0 && out->slot == 0 && s->lit
+        && rgb_same(out->rgb, s->own)) {
+        out->slot = out->idx & 0x0F;    /* (session 92) as its line's entry,
+                                           a colour cycle's too: no mask */
+    }
 }
 
 /* Pixel (tx, ty) of tile `tile`: 0..15. */
@@ -992,7 +1081,7 @@ static void block_px(const Video *v, u16 from, Cell c, int px, int py, u8 n,
     bool over = s->over != NULL && s->over[at] != 0;
     u16 moves = s->moves[from];
     if (moves == 0) {
-        art_px(v, &s->blocks, at, c.pal, n, VIDEO_PIC_BLOCK, out);
+        art_px(v, &s->blocks, at, c.pal, n, VIDEO_PIC_BLOCK, false, out);
     } else {
         const AnimPiece *p = &s->piece[(moves & BLOCK_MOVES_PIECE) - 1];
         /* The first step shows each piece as it lies: a step counts from
@@ -1005,7 +1094,7 @@ static void block_px(const Video *v, u16 from, Cell c, int px, int py, u8 n,
         art_px(v, &s->anim,
                (long)((k / ANIM_ACROSS) * TILE_H + ay) * s->anim.w
                    + (k % ANIM_ACROSS) * TILE_W + ax,
-               c.pal, n, VIDEO_PIC_BLOCK, out);
+               c.pal, n, VIDEO_PIC_BLOCK, false, out);
     }
     if (out->idx != 0 && over != out->prio) {
         picture_stray(out, "a block is over the units where its tile is "
@@ -1014,9 +1103,21 @@ static void block_px(const Video *v, u16 from, Cell c, int px, int py, u8 n,
     out->prio = over;
 }
 
+/* (Session 92) Pixel (px, py) of the layer cell `c`, part `part` of `sheet`,
+ * whose tile's colour there is `n`. */
+static void part_px(const Video *v, const Picture *sheet, int part, Cell c,
+                    int px, int py, u8 n, Px *out)
+{
+    int across = sheet->w / TILE_W;
+    long x = (part % across) * TILE_W + (px & 7);
+    long y = (part / across) * TILE_H + (py & 7);
+    art_px(v, sheet, y * sheet->w + x, c.pal, n, VIDEO_PIC_PART, true, out);
+}
+
 /* A layer's pixel (px, py) in its own 512 x 256; (session 87) its
  * picture's where `bound` binds its cell to one; (session 91) its block's
- * where it is a map cell. */
+ * where it is a map cell; (session 92) its sheet's where it names a part
+ * of one (written since any binding there). */
 static Px layer_px(const Video *v, const Bound *bound, LayerId layer, int px,
                    int py)
 {
@@ -1034,6 +1135,13 @@ static Px layer_px(const Video *v, const Bound *bound, LayerId layer, int px,
     memset(&out, 0, sizeof out);
     out.idx = n ? (u8)(c.pal * 16 + n) : 0;
     out.prio = c.prio;
+    out.tile = c.tile;
+    const Picture *sheet = v->sheet_at[layer][py >> 3][px >> 3];
+    if (sheet != NULL) {
+        part_px(v, sheet, v->part_at[layer][py >> 3][px >> 3], c, px, py, n,
+                &out);
+        return out;
+    }
     if (bound != NULL) {
         int b = (*bound)[layer][py >> 3][px >> 3];
         if (b >= 0) {
@@ -1065,7 +1173,7 @@ static void sprite_art_px(const Video *v, const Sprite *s, int sx, int sy,
     int x = s->art_col * TILE_W + sx;
     int y = s->art_row * TILE_H + sy;
     art_px(v, p, (x < p->w && y < p->h) ? (long)y * p->w + x : -1, s->pal,
-           n, VIDEO_PIC_SPRITE, out);
+           n, VIDEO_PIC_SPRITE, true, out);
 }
 
 /* One sprite's pixels on line y (`sy` lines into it), the first `draw` of
@@ -1100,6 +1208,7 @@ static void sprite_line(const Video *v, Px spr[SCREEN_W], const Sprite *s,
             sprite_art_px(v, s, sx, sy, c, &spr[x]);
         } else if (c) {
             spr[x].idx = (u8)(s->pal * 16 + c);
+            spr[x].tile = (u16)tile;
         }
         if (spr[x].idx != 0) {
             spr[x].prio = s->prio;
@@ -1173,6 +1282,8 @@ void video_compose_pictures(const Video *v, u8 *out, VideoPictureFrame *pics)
         pics->stray = 0;
         pics->stray_at = 0;
         pics->stray_why = NULL;
+        pics->tiles = 0;                    /* (session 92) */
+        pics->tile = 0;
     }
     if (v->picture_count > 0) {
         bound_cells(v, bound_cells_now);
@@ -1226,6 +1337,8 @@ void video_compose_pictures(const Video *v, u8 *out, VideoPictureFrame *pics)
                 pics->rgb[i] = win->rgb;
                 pics->slot[i] = win->slot;
                 pics->pixels++;
+            } else if (win != NULL && pics->tiles++ == 0) {
+                pics->tile = win->tile;     /* (session 92) */
             }
         }
     }

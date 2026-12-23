@@ -511,6 +511,50 @@ with gcc 13 on Ubuntu with no warnings before this sync.)
 * **The release:** `v0.1.7`. As v0.1.6's, its notes say to unpack an
   update into a new folder: an older version's files lack these pictures.
 
+### The sync of 2026-12-22 (v0.1.8)
+
+From the private tree's commit "Step 3's piece 7, second part: the checks
+that run the cartridge's code compare the drawn screen ...", four commits
+on from v0.1.7's:
+
+* **The lettering and the windows are pictures:** the four fonts, the frame
+  round the order menu's radar, the gauges' bars, the wide menu's side
+  panels, the loading screen's ground, the radar of what is near and its
+  dots, the REPAIR patch's icon. `hz_assets` makes them from the image with
+  the rest (`hz/src/extract/ex_sheets.c`, new), and each can be painted in
+  any colours (`hz/docs/mods.md`).
+* **With PIXELS on, what is hit is the picture:** a unit redrawn in a mod is
+  hit where it is drawn; two players with different outlines don't meet.
+* On battery the window asks for no third frame in flight any more: a frame
+  less delay (`hz/docs/netplay.md`, "The pace").
+* The checks that run the cartridge's code compare the drawn screen.
+
+With the game's own files it plays and draws as before, but for that delay:
+`NET_GAME_CODE` stays 16.
+
+* **The sync:** 290 files, the author's name put as "the owner" 229
+  times, and nothing left for its checks to refuse; 48 files changed or
+  new.
+* **The files:** `hz_assets IMAGE` made 767, 22 of them new; of the old
+  list's 750 the 748 others the same, the order icons' list
+  (`order_icon.json`) with the REPAIR icon in it, and `README.md`, the
+  port's own, changed. `tools/assets.sha256` written again from them (772):
+  the private commit's assets are 771 of 772 as it, the README differing
+  only by the sync's own change of the author's name. The network id is
+  `DFAE7776C330B955`, the private commit's and v0.1.7's. Four headless runs
+  (the title, ABGRUND, LOCH, VULKAN against the nightmare AI; 1,500 to
+  2,400 frames, the colour check on, no difference and nothing drawn from
+  the old tiles) end on the private build's picture, byte for byte.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` build
+  with no warnings (MSYS2 UCRT64, Q v1.5.4). The private commit's
+  `hz_headless`, `hz_assets`, `hz_gameid` and `sdl-syntax` with gcc 13 on
+  Ubuntu: none either.
+* **The leak check:** the 48 changed files and the list: `hz/tools/
+  video_vdp.c` alone, its register values, kept as before.
+* **Identity:** as before; none of the owner's words in the changed files.
+* **The release:** `v0.1.8`. As v0.1.7's, its notes say to unpack an
+  update into a new folder: an older version's files lack these pictures.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -532,6 +576,7 @@ with gcc 13 on Ubuntu with no warnings before this sync.)
    (still 16: the sprites as pictures, and the Linux build mended),
    `v0.1.6` on 2026-12-22 (still 16: the rest of the sprites, drawn with
    their pictures' own shapes), `v0.1.7` the same day (still 16: the maps as
+   pictures), `v0.1.8` after it (still 16: the lettering and the windows as
    pictures).
 
 ## Open

@@ -171,8 +171,11 @@ void hud_flush_bars(HzGame *g)
         int at = bar->row * PLANE_COLS + bar->col;
         for (int k = 0; k < cells && k < HZ_GAUGE_CELLS; k++, at++) {
             at &= PLANE_COLS * PLANE_ROWS - 1;
-            video_set_word(g->video, (LayerId)bar->layer, at % PLANE_COLS,
-                           at / PLANE_COLS, bar->cells[k]);
+            /* (Session 92) from the gauge's sheet, a part a tile */
+            video_set_part(g->video, (LayerId)bar->layer, at % PLANE_COLS,
+                           at / PLANE_COLS, bar->cells[k],
+                           &g->assets->art_gauge,
+                           (bar->cells[k] & 0x7FF) - (GAUGE_EMPTY & 0x7FF));
         }
     }
 }

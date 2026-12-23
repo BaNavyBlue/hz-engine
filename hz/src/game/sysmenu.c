@@ -33,8 +33,8 @@
 #define FLIP_H 1
 #define FLIP_V 2
 
-/* Overlay colour 0: black, the window's inside. */
-#define FILL (OVERLAY_BASE + 0)
+/* The menu's colour 0: black, the window's inside. */
+#define FILL 0
 
 /* Cell layouts. The menu: no title, the rows two apart with a blank row
  * under the frame's top and over its bottom; a page: a title, a blank
@@ -153,6 +153,9 @@ void sysmenu_init(SysMenu *m, const HzAssets *assets)
                        SYSMENU_SERVER_BUILTIN);
     m->font = assets->font_tiles;
     m->hud = assets->hud_tiles;
+    m->font_art = &assets->art_font;        /* (session 92) */
+    m->strip_art = &assets->art_hud_frame;
+    m->strip = &assets->hud_frame[0][0];
     /* GamePalettes line 1, the HUD's and the font's; colour 0 (never a
      * tile's pixel) black for the inside. */
     memcpy(m->colours, assets->game_palettes, sizeof m->colours);
@@ -1593,32 +1596,89 @@ void sysmenu_button_text(const SysMenu *m, int action, int slot, char *out,
 
 /* ---- drawing ---- */
 
-/* An 8 x 8 tile (32 bytes, 4 bits a pixel, high nibble first) at cell
- * (col, row), colour 0 left as it is. */
-static void draw_tile(u8 *idx, const u8 *tile, int col, int row, int flip)
+/* (Session 92) An 8 x 8 picture to draw: part `part` of `sheet` (the
+ * picture's 8 x 8 cells, counted along its rows) where it has one, else
+ * its tile (32 bytes, 4 bits a pixel, high nibble first). */
+typedef struct {
+    const u8      *tile;
+    const Picture *sheet;
+    int            part;
+} Glyph;
+
+/* One pixel of the menu's: colour c of its palette, or `painted`. */
+static void put_px(const SysMenu *m, const SysMenuFrame *to, int px, int py,
+                   u8 c, const Rgb8 *painted)
 {
-    for (int y = 0; y < 8; y++) {
-        int sy = (flip & FLIP_V) ? 7 - y : y;
-        int py = row * 8 + y;
-        if (py < 0 || py >= SCREEN_H) {
-            continue;
-        }
+    if (px < 0 || px >= SCREEN_W || py < 0 || py >= SCREEN_H) {
+        return;
+    }
+    int i = py * SCREEN_W + px;
+    to->idx[i] = (u8)(OVERLAY_BASE + c);
+    to->rgb[i] = (painted != NULL) ? *painted : cram_to_rgb8(m->colours[c]);
+}
+
+/* (Session 92) Pixel (x, y) of a glyph: its colour in the menu's palette
+ * (0: nothing there) and, painted in a colour that isn't its palette's, the
+ * painting's. */
+static u8 glyph_px(const Glyph *t, int x, int y, Rgb8 *painted, bool *own)
+{
+    const Picture *p = t->sheet;
+    *own = false;
+    if (p == NULL || p->entry == NULL) {
+        u8 byte = t->tile[y * 4 + x / 2];
+        return (x & 1) ? (byte & 0x0F) : (byte >> 4);
+    }
+    int across = p->w / 8;
+    size_t at = (size_t)(t->part / across * 8 + y) * (size_t)p->w
+              + (size_t)(t->part % across * 8 + x);
+    u8 e = p->entry[at] & 0x0F;
+    if (e != 0) {
+        const u8 *q = p->rgba + at * 4;
+        *painted = (Rgb8){ q[0], q[1], q[2] };
+        *own = memcmp(painted, &p->palette[e], sizeof *painted) != 0;
+    }
+    return e;
+}
+
+/* A glyph at cell (col, row), its rows from `from` on, colour 0 left as it
+ * is. */
+static void draw_glyph(const SysMenu *m, const SysMenuFrame *to,
+                       const Glyph *t, int col, int row, int flip, int from)
+{
+    for (int y = from; y < 8; y++) {
         for (int x = 0; x < 8; x++) {
-            int sx = (flip & FLIP_H) ? 7 - x : x;
-            int px = col * 8 + x;
-            u8 byte = tile[sy * 4 + sx / 2];
-            u8 c = (sx & 1) ? (byte & 0x0F) : (byte >> 4);
-            if (c != 0 && px >= 0 && px < SCREEN_W) {
-                idx[py * SCREEN_W + px] = (u8)(OVERLAY_BASE + c);
+            Rgb8 painted;
+            bool own;
+            u8 c = glyph_px(t, (flip & FLIP_H) ? 7 - x : x,
+                            (flip & FLIP_V) ? 7 - y : y, &painted, &own);
+            if (c != 0) {
+                put_px(m, to, col * 8 + x, row * 8 + y, c,
+                       own ? &painted : NULL);
             }
         }
     }
 }
 
-static void draw_hud_tile(const SysMenu *m, u8 *idx, int tile, int col,
-                          int row, int flip)
+/* The strip's cell that shows HUD tile `tile` as it is, or its tile. */
+static void draw_hud_tile(const SysMenu *m, const SysMenuFrame *to, int tile,
+                          int col, int row, int flip)
 {
-    draw_tile(idx, m->hud + (tile - HUD_FIRST) * 32, col, row, flip);
+    Glyph t = { m->hud + (tile - HUD_FIRST) * 32, NULL, 0 };
+    for (int n = 0; n < HZ_HUD_ROWS * HZ_HUD_COLS; n++) {
+        if ((m->strip[n] & 0x1FFF) == tile) {   /* the tile, no flips */
+            t.sheet = m->strip_art;
+            t.part = n;
+            break;
+        }
+    }
+    draw_glyph(m, to, &t, col, row, flip, 0);
+}
+
+static void draw_letter(const SysMenu *m, const SysMenuFrame *to, int tile,
+                        int col, int row, int from)
+{
+    const Glyph t = { m->font + tile * 32, m->font_art, tile };
+    draw_glyph(m, to, &t, col, row, 0, from);
 }
 
 /* The font tile for a character, or -1 (a space, or one it hasn't). */
@@ -1649,61 +1709,54 @@ static int font_tile(char ch)
     return -1;
 }
 
-static void draw_text(const SysMenu *m, u8 *idx, int col, int row,
-                      const char *text)
+static void draw_text(const SysMenu *m, const SysMenuFrame *to, int col,
+                      int row, const char *text)
 {
     for (; *text != '\0'; text++, col++) {
         if (*text == '.') {
             /* (Session 56) The font has no full stop: '!' has its dot alone
-             * on row 6, the letters' baseline, so '!' with rows 0-5 blank
-             * (4 bytes a row) is one. For a server's address. */
-            u8 dot[32];
-            memcpy(dot, m->font + ('!' - FONT_FIRST) * 32, sizeof dot);
-            memset(dot, 0, 24);
-            draw_tile(idx, dot, col, row, 0);
+             * on row 6, the letters' baseline, so '!' from row 6 on is
+             * one. For a server's address. */
+            draw_letter(m, to, '!' - FONT_FIRST, col, row, 6);
             continue;
         }
         int t = font_tile(*text);
         if (t >= 0 && t < HZ_FONT_TILES) {
-            draw_tile(idx, m->font + t * 32, col, row, 0);
+            draw_letter(m, to, t, col, row, 0);
         }
     }
 }
 
-static void draw_arrow(const SysMenu *m, u8 *idx, int col, int row)
+static void draw_arrow(const SysMenu *m, const SysMenuFrame *to, int col,
+                       int row)
 {
-    draw_tile(idx, m->font + FONT_ARROW * 32, col, row, 0);
+    draw_letter(m, to, FONT_ARROW, col, row, 0);
 }
 
 /* A window of cols x rows cells at (col0, row0): black inside, the HUD
  * strip's frame round it. */
-static void draw_window(const SysMenu *m, u8 *idx, int col0, int row0,
-                        int cols, int rows)
+static void draw_window(const SysMenu *m, const SysMenuFrame *to, int col0,
+                        int row0, int cols, int rows)
 {
     for (int y = row0 * 8; y < (row0 + rows) * 8; y++) {
-        if (y < 0 || y >= SCREEN_H) {
-            continue;
-        }
         for (int x = col0 * 8; x < (col0 + cols) * 8; x++) {
-            if (x >= 0 && x < SCREEN_W) {
-                idx[y * SCREEN_W + x] = FILL;
-            }
+            put_px(m, to, x, y, FILL, NULL);
         }
     }
     int right = col0 + cols - 1;
     int bottom = row0 + rows - 1;
-    draw_hud_tile(m, idx, TILE_CORNER, col0, row0, 0);
-    draw_hud_tile(m, idx, TILE_CORNER, right, row0, FLIP_H);
-    draw_hud_tile(m, idx, TILE_CORNER, col0, bottom, FLIP_V);
-    draw_hud_tile(m, idx, TILE_CORNER, right, bottom, FLIP_H | FLIP_V);
+    draw_hud_tile(m, to, TILE_CORNER, col0, row0, 0);
+    draw_hud_tile(m, to, TILE_CORNER, right, row0, FLIP_H);
+    draw_hud_tile(m, to, TILE_CORNER, col0, bottom, FLIP_V);
+    draw_hud_tile(m, to, TILE_CORNER, right, bottom, FLIP_H | FLIP_V);
     for (int c = col0 + 1; c < right; c++) {
-        draw_hud_tile(m, idx, TILE_EDGE, c, row0, 0);
-        draw_hud_tile(m, idx, TILE_EDGE, c, bottom, FLIP_V);
+        draw_hud_tile(m, to, TILE_EDGE, c, row0, 0);
+        draw_hud_tile(m, to, TILE_EDGE, c, bottom, FLIP_V);
     }
     for (int r = row0 + 1; r < bottom; r++) {
         int v = ((r - row0) & 1) ? 0 : FLIP_V;
-        draw_hud_tile(m, idx, TILE_SIDE, col0, r, v);
-        draw_hud_tile(m, idx, TILE_SIDE, right, r, FLIP_H | v);
+        draw_hud_tile(m, to, TILE_SIDE, col0, r, v);
+        draw_hud_tile(m, to, TILE_SIDE, right, r, FLIP_H | v);
     }
 }
 
@@ -1726,7 +1779,7 @@ static const char *net_state_name(const SysMenu *m)
     }
 }
 
-static void draw_main(const SysMenu *m, u8 *idx)
+static void draw_main(const SysMenu *m, const SysMenuFrame *to)
 {
     static const char *const LABEL[SYSMENU_ITEMS] = {
         "CONTINUE", "DISPLAY", "FULLSCREEN", "CRT", "AUDIO", "CONTROLS",
@@ -1736,23 +1789,23 @@ static void draw_main(const SysMenu *m, u8 *idx)
     int col0 = (SCREEN_COLS - MENU_COLS) / 2;
     int row0 = (SCREEN_ROWS - rows) / 2;
 
-    draw_window(m, idx, col0, row0, MENU_COLS, rows);
+    draw_window(m, to, col0, row0, MENU_COLS, rows);
     for (int i = 0; i < SYSMENU_ITEMS; i++) {
         int row = row0 + 2 + 2 * i;
-        draw_text(m, idx, col0 + LABEL_COL, row, LABEL[i]);
+        draw_text(m, to, col0 + LABEL_COL, row, LABEL[i]);
         if (i == SYSMENU_DISPLAY) {
-            draw_text(m, idx, col0 + VALUE_COL, row,
+            draw_text(m, to, col0 + VALUE_COL, row,
                       DISPLAY_NAME[m->display]);
         } else if (i == SYSMENU_FULLSCREEN) {
-            draw_text(m, idx, col0 + VALUE_COL, row,
+            draw_text(m, to, col0 + VALUE_COL, row,
                       m->fullscreen ? "ON" : "OFF");
         } else if (i == SYSMENU_CRT) {
             char value[24], why[24];
             sysmenu_crt_value(m, SYSMENU_VALUE_SUMMARY, value, sizeof value,
                               why, sizeof why);
-            draw_text(m, idx, col0 + VALUE_COL, row, value);
+            draw_text(m, to, col0 + VALUE_COL, row, value);
         } else if (i == SYSMENU_AUDIO) {
-            draw_text(m, idx, col0 + VALUE_COL, row,
+            draw_text(m, to, col0 + VALUE_COL, row,
                       m->audio.synth == AUDIO_SYNTH_Q ? "Q" : "NUKED");
         } else if (i == SYSMENU_GAMEPAD) {
             int pads = pads_connected(m);
@@ -1763,7 +1816,7 @@ static void draw_main(const SysMenu *m, u8 *idx)
                 snprintf(value, sizeof value, "%d PAD%s", pads,
                          (pads > 1) ? "S" : "");
             }
-            draw_text(m, idx, col0 + VALUE_COL, row, value);
+            draw_text(m, to, col0 + VALUE_COL, row, value);
         } else if (i == SYSMENU_PATCHES) {
             char value[16];
             int on = 0;
@@ -1777,19 +1830,19 @@ static void draw_main(const SysMenu *m, u8 *idx)
             } else {
                 snprintf(value, sizeof value, "%d ON", on);
             }
-            draw_text(m, idx, col0 + VALUE_COL, row, value);
+            draw_text(m, to, col0 + VALUE_COL, row, value);
         } else if (i == SYSMENU_NETWORK) {
-            draw_text(m, idx, col0 + VALUE_COL, row, net_state_name(m));
+            draw_text(m, to, col0 + VALUE_COL, row, net_state_name(m));
         } else if (i == SYSMENU_CPU) {
-            draw_text(m, idx, col0 + VALUE_COL, row,
+            draw_text(m, to, col0 + VALUE_COL, row,
                       m->cpu_brain == HZ_BRAIN_NIGHTMARE ? "NIGHTMARE"
                                                          : "ORIGINAL");
         }
     }
-    draw_arrow(m, idx, col0 + LABEL_COL - 2, row0 + 2 + 2 * m->cursor);
+    draw_arrow(m, to, col0 + LABEL_COL - 2, row0 + 2 + 2 * m->cursor);
 }
 
-static void draw_audio(const SysMenu *m, u8 *idx)
+static void draw_audio(const SysMenu *m, const SysMenuFrame *to)
 {
     static const char *const LABEL[SYSMENU_AUDIO_ITEMS] = {
         "MASTER", "MUSIC", "EFFECTS", "SYNTH", "VOICES", "REPEATS",
@@ -1802,8 +1855,8 @@ static void draw_audio(const SysMenu *m, u8 *idx)
     int col0 = (SCREEN_COLS - AUDIO_COLS) / 2;
     int row0 = (SCREEN_ROWS - rows) / 2;
 
-    draw_window(m, idx, col0, row0, AUDIO_COLS, rows);
-    draw_text(m, idx, col0 + LABEL_COL, row0 + 1, "AUDIO");
+    draw_window(m, to, col0, row0, AUDIO_COLS, rows);
+    draw_text(m, to, col0 + LABEL_COL, row0 + 1, "AUDIO");
     for (int i = 0; i < SYSMENU_AUDIO_ITEMS; i++) {
         int row = row0 + 3 + 2 * i;
         char value[16];
@@ -1827,19 +1880,19 @@ static void draw_audio(const SysMenu *m, u8 *idx)
         } else {
             sysmenu_db_text(db[i], value, sizeof value);
         }
-        draw_text(m, idx, col0 + LABEL_COL, row, LABEL[i]);
-        draw_text(m, idx, col0 + VALUE_COL, row, value);
+        draw_text(m, to, col0 + LABEL_COL, row, LABEL[i]);
+        draw_text(m, to, col0 + VALUE_COL, row, value);
         if (i == SYSMENU_AUDIO_SYNTH && !hz_audio_has_q()) {
-            draw_text(m, idx, col0 + VALUE_COL, row + 1, "Q NOT BUILT");
+            draw_text(m, to, col0 + VALUE_COL, row + 1, "Q NOT BUILT");
         }
     }
-    draw_arrow(m, idx, col0 + LABEL_COL - 2, row0 + 3 + 2 * m->audio_cursor);
+    draw_arrow(m, to, col0 + LABEL_COL - 2, row0 + 3 + 2 * m->audio_cursor);
 }
 
 /* (PS2's) The CRT and HDR pages: wider than the menu, a title, then the
  * rows three apart -- the value, why it can't be had on the line under it,
  * a line of fill. */
-static void draw_crt_page(const SysMenu *m, u8 *idx)
+static void draw_crt_page(const SysMenu *m, const SysMenuFrame *to)
 {
     static const char *const CRT_LABEL[SYSMENU_CRT_ITEMS] = {
         "SCANLINES", "MASK", "SUBPIXELS", "HDR"
@@ -1863,17 +1916,17 @@ static void draw_crt_page(const SysMenu *m, u8 *idx)
     int col0 = (SCREEN_COLS - PAGE_COLS) / 2;
     int row0 = (SCREEN_ROWS - rows) / 2;
 
-    draw_window(m, idx, col0, row0, PAGE_COLS, rows);
-    draw_text(m, idx, col0 + LABEL_COL, row0 + 1, crt ? "CRT" : "HDR");
+    draw_window(m, to, col0, row0, PAGE_COLS, rows);
+    draw_text(m, to, col0 + LABEL_COL, row0 + 1, crt ? "CRT" : "HDR");
     for (int i = 0; i < n; i++) {
         int  row = row0 + 3 + PAGE_PITCH * i;
         char value[24], why[24];
         sysmenu_crt_value(m, rowv[i], value, sizeof value, why, sizeof why);
-        draw_text(m, idx, col0 + LABEL_COL, row, label[i]);
-        draw_text(m, idx, col0 + VALUE_COL, row, value);
-        draw_text(m, idx, col0 + VALUE_COL, row + 1, why);
+        draw_text(m, to, col0 + LABEL_COL, row, label[i]);
+        draw_text(m, to, col0 + VALUE_COL, row, value);
+        draw_text(m, to, col0 + VALUE_COL, row + 1, why);
     }
-    draw_arrow(m, idx, col0 + LABEL_COL - 2, row0 + 3 + PAGE_PITCH * cursor);
+    draw_arrow(m, to, col0 + LABEL_COL - 2, row0 + 3 + PAGE_PITCH * cursor);
 }
 
 /* PATCHES: a row per fix two apart, and under them what the one the
@@ -1884,7 +1937,7 @@ static void draw_crt_page(const SysMenu *m, u8 *idx)
  * shown, and the title says which of how many the arrow is on. */
 #define PATCH_SHOWN 10
 
-static void draw_patches(const SysMenu *m, u8 *idx)
+static void draw_patches(const SysMenu *m, const SysMenuFrame *to)
 {
     int shown = HZ_FIX_COUNT < PATCH_SHOWN ? HZ_FIX_COUNT : PATCH_SHOWN;
     int first = m->patches_cursor - shown + 2;
@@ -1898,30 +1951,30 @@ static void draw_patches(const SysMenu *m, u8 *idx)
     int col0 = (SCREEN_COLS - PAGE_COLS) / 2;
     int row0 = (SCREEN_ROWS - rows) / 2;
 
-    draw_window(m, idx, col0, row0, PAGE_COLS, rows);
-    draw_text(m, idx, col0 + LABEL_COL, row0 + 1, "PATCHES");
+    draw_window(m, to, col0, row0, PAGE_COLS, rows);
+    draw_text(m, to, col0 + LABEL_COL, row0 + 1, "PATCHES");
     if (shown < HZ_FIX_COUNT) {
         char at[32];
         snprintf(at, sizeof at, "%d OF %d", m->patches_cursor + 1,
                  HZ_FIX_COUNT);
-        draw_text(m, idx, col0 + VALUE_COL, row0 + 1, at);
+        draw_text(m, to, col0 + VALUE_COL, row0 + 1, at);
     }
     for (int k = 0; k < shown; k++) {
         int i = first + k;
         int row = row0 + 3 + 2 * k;
-        draw_text(m, idx, col0 + LABEL_COL, row, PATCH_NAME[i]);
-        draw_text(m, idx, col0 + VALUE_COL, row,
+        draw_text(m, to, col0 + LABEL_COL, row, PATCH_NAME[i]);
+        draw_text(m, to, col0 + VALUE_COL, row,
                   (m->fixes & PATCH_BIT[i]) ? "ON" : "OFF");
     }
-    draw_text(m, idx, col0 + LABEL_COL, row0 + rows - 2,
+    draw_text(m, to, col0 + LABEL_COL, row0 + rows - 2,
               PATCH_WHAT[m->patches_cursor]);
-    draw_arrow(m, idx, col0 + LABEL_COL - 2,
+    draw_arrow(m, to, col0 + LABEL_COL - 2,
                row0 + 3 + 2 * (m->patches_cursor - first));
 }
 
 /* (Session 54) GAMEPAD: a title, PAD 1, PAD 2 and RUMBLE two apart, and
  * under them what choosing does (or that there is nothing to feel). */
-static void draw_gamepad(const SysMenu *m, u8 *idx)
+static void draw_gamepad(const SysMenu *m, const SysMenuFrame *to)
 {
     static const char *const LABEL[SYSMENU_GAMEPAD_ITEMS] = {
         "PAD 1", "PAD 2", "RUMBLE", "BUTTONS"
@@ -1930,8 +1983,8 @@ static void draw_gamepad(const SysMenu *m, u8 *idx)
     int col0 = (SCREEN_COLS - PAGE_COLS) / 2;
     int row0 = (SCREEN_ROWS - rows) / 2;
 
-    draw_window(m, idx, col0, row0, PAGE_COLS, rows);
-    draw_text(m, idx, col0 + LABEL_COL, row0 + 1, "GAMEPAD");
+    draw_window(m, to, col0, row0, PAGE_COLS, rows);
+    draw_text(m, to, col0 + LABEL_COL, row0 + 1, "GAMEPAD");
     for (int i = 0; i < SYSMENU_GAMEPAD_ITEMS; i++) {
         int row = row0 + 3 + 2 * i;
         const char *value = rumble_level_name(m->rumble);
@@ -1940,13 +1993,13 @@ static void draw_gamepad(const SysMenu *m, u8 *idx)
         } else if (i != SYSMENU_GAMEPAD_RUMBLE) {
             value = (m->pad_name[i][0] != '\0') ? m->pad_name[i] : "NONE";
         }
-        draw_text(m, idx, col0 + LABEL_COL, row, LABEL[i]);
-        draw_text(m, idx, col0 + VALUE_COL, row, value);
+        draw_text(m, to, col0 + LABEL_COL, row, LABEL[i]);
+        draw_text(m, to, col0 + VALUE_COL, row, value);
     }
-    draw_text(m, idx, col0 + LABEL_COL, row0 + 3 + 2 * SYSMENU_GAMEPAD_ITEMS,
+    draw_text(m, to, col0 + LABEL_COL, row0 + 3 + 2 * SYSMENU_GAMEPAD_ITEMS,
               (pads_connected(m) == 0) ? "NO GAMEPAD CONNECTED"
                                        : "A C OR START ON A PAD: BUZZ IT");
-    draw_arrow(m, idx, col0 + LABEL_COL - 2,
+    draw_arrow(m, to, col0 + LABEL_COL - 2,
                row0 + 3 + 2 * m->gamepad_cursor);
 }
 
@@ -1956,7 +2009,7 @@ static void draw_gamepad(const SysMenu *m, u8 *idx)
  * then WAITING (right under NIGHTMARE's line since VIEW came) and a row
  * per player waiting, with how long, or OTHER GAME when their game
  * differs. 27 rows, as CONTROLS: the screen's height but a row. */
-static void draw_network(const SysMenu *m, u8 *idx)
+static void draw_network(const SysMenu *m, const SysMenuFrame *to)
 {
     int rows = 3 + 2 * SYSMENU_NET_ITEMS + 1 + SYSMENU_NET_LIST + 1;
     int col0 = (SCREEN_COLS - PAGE_COLS) / 2;
@@ -1964,8 +2017,8 @@ static void draw_network(const SysMenu *m, u8 *idx)
     const SysMenuNetView *v = &m->net;
     bool offline = v->state == SYSMENU_NETV_OFFLINE;
 
-    draw_window(m, idx, col0, row0, PAGE_COLS, rows);
-    draw_text(m, idx, col0 + LABEL_COL, row0 + 1, "NETWORK");
+    draw_window(m, to, col0, row0, PAGE_COLS, rows);
+    draw_text(m, to, col0 + LABEL_COL, row0 + 1, "NETWORK");
     for (int i = 0; i < SYSMENU_NET_ITEMS; i++) {
         int row = row0 + 3 + 2 * i;
         const char *label = "";
@@ -2068,9 +2121,9 @@ static void draw_network(const SysMenu *m, u8 *idx)
             }
             break;
         }
-        draw_text(m, idx, col0 + LABEL_COL, row, label);
-        draw_text(m, idx, col0 + VALUE_COL, row, value);
-        draw_text(m, idx, col0 + VALUE_COL, row + 1, under);
+        draw_text(m, to, col0 + LABEL_COL, row, label);
+        draw_text(m, to, col0 + VALUE_COL, row, value);
+        draw_text(m, to, col0 + VALUE_COL, row + 1, under);
     }
     int list0 = row0 + 3 + 2 * SYSMENU_NET_ITEMS;
     char head[48];
@@ -2081,7 +2134,7 @@ static void draw_network(const SysMenu *m, u8 *idx)
     } else {
         snprintf(head, sizeof head, "WAITING TO PLAY: %d", v->rooms_total);
     }
-    draw_text(m, idx, col0 + LABEL_COL, list0, head);
+    draw_text(m, to, col0 + LABEL_COL, list0, head);
     for (int k = 0; k < v->rooms && k < SYSMENU_NET_LIST; k++) {
         char when[16];
         if (!v->room_same[k]) {
@@ -2092,17 +2145,17 @@ static void draw_network(const SysMenu *m, u8 *idx)
             snprintf(when, sizeof when, "%d:%02d", v->room_secs[k] / 60,
                      v->room_secs[k] % 60);
         }
-        draw_text(m, idx, col0 + LABEL_COL, list0 + 1 + k, v->room_name[k]);
-        draw_text(m, idx, col0 + LABEL_COL + 18, list0 + 1 + k, when);
+        draw_text(m, to, col0 + LABEL_COL, list0 + 1 + k, v->room_name[k]);
+        draw_text(m, to, col0 + LABEL_COL + 18, list0 + 1 + k, when);
     }
     int at = m->net_cursor;
     int arrow = (at < SYSMENU_NET_ITEMS) ? row0 + 3 + 2 * at
                                          : list0 + 1 + (at - SYSMENU_NET_ITEMS);
-    draw_arrow(m, idx, col0 + LABEL_COL - 2, arrow);
+    draw_arrow(m, to, col0 + LABEL_COL - 2, arrow);
 }
 
-void sysmenu_draw_notice(const SysMenu *m, u8 *indices, const char *line1,
-                         const char *line2)
+void sysmenu_draw_notice(const SysMenu *m, const SysMenuFrame *to,
+                         const char *line1, const char *line2)
 {
     bool two = line2 != NULL && line2[0] != '\0';
     int len = (int)strlen(line1);
@@ -2113,17 +2166,17 @@ void sysmenu_draw_notice(const SysMenu *m, u8 *indices, const char *line1,
     int rows = two ? 6 : 5;
     int col0 = (SCREEN_COLS - cols) / 2;
     int row0 = (SCREEN_ROWS - rows) / 2;
-    draw_window(m, indices, col0, row0, cols, rows);
-    draw_text(m, indices, col0 + 3, row0 + 2, line1);
+    draw_window(m, to, col0, row0, cols, rows);
+    draw_text(m, to, col0 + 3, row0 + 2, line1);
     if (two) {
-        draw_text(m, indices, col0 + 3, row0 + 3, line2);
+        draw_text(m, to, col0 + 3, row0 + 3, line2);
     }
 }
 
 /* CONTROLS and (session 54) BUTTONS: a row per action, then DEFAULTS,
  * the slot being set blinking (16 frames on, 16 off), what to do under
  * it while one is. */
-static void draw_slots(const SysMenu *m, u8 *idx, bool pad)
+static void draw_slots(const SysMenu *m, const SysMenuFrame *to, bool pad)
 {
     int cols = pad ? BTN_COLS : CTRL_COLS;
     int slot0 = pad ? BTN_SLOT0 : CTRL_SLOT0;
@@ -2134,14 +2187,14 @@ static void draw_slots(const SysMenu *m, u8 *idx, bool pad)
     int col0 = (SCREEN_COLS - cols) / 2;
     int row0 = (SCREEN_ROWS - CTRL_ROWS) / 2;
 
-    draw_window(m, idx, col0, row0, cols, CTRL_ROWS);
-    draw_text(m, idx, col0 + 3, row0 + 1, pad ? "GAMEPAD BUTTONS"
-                                              : "CONTROLS");
-    draw_text(m, idx, col0 + slot0, row0 + 3, pad ? "1ST" : "KEY 1");
-    draw_text(m, idx, col0 + slot0 + pitch, row0 + 3, pad ? "2ND" : "KEY 2");
+    draw_window(m, to, col0, row0, cols, CTRL_ROWS);
+    draw_text(m, to, col0 + 3, row0 + 1, pad ? "GAMEPAD BUTTONS"
+                                             : "CONTROLS");
+    draw_text(m, to, col0 + slot0, row0 + 3, pad ? "1ST" : "KEY 1");
+    draw_text(m, to, col0 + slot0 + pitch, row0 + 3, pad ? "2ND" : "KEY 2");
     for (int a = 0; a < CONTROL_ACTIONS; a++) {
         int row = row0 + 5 + 2 * a;
-        draw_text(m, idx, col0 + 3, row, ACTION_NAME[a]);
+        draw_text(m, to, col0 + 3, row, ACTION_NAME[a]);
         for (int c = 0; c < slots; c++) {
             if (m->listening && a == row_at && c == col
                 && (m->ticks & 0x10) != 0) {
@@ -2153,56 +2206,56 @@ static void draw_slots(const SysMenu *m, u8 *idx, bool pad)
             } else {
                 sysmenu_slot_text(m, a, c, name, sizeof name);
             }
-            draw_text(m, idx, col0 + slot0 + pitch * c, row, name);
+            draw_text(m, to, col0 + slot0 + pitch * c, row, name);
         }
     }
-    draw_text(m, idx, col0 + 3, row0 + 5 + 2 * CONTROL_ACTIONS, "DEFAULTS");
+    draw_text(m, to, col0 + 3, row0 + 5 + 2 * CONTROL_ACTIONS, "DEFAULTS");
     if (row_at < CONTROL_ACTIONS) {
-        draw_arrow(m, idx, col0 + slot0 + pitch * col - 2,
+        draw_arrow(m, to, col0 + slot0 + pitch * col - 2,
                    row0 + 5 + 2 * row_at);
     } else {
-        draw_arrow(m, idx, col0 + 1, row0 + 5 + 2 * row_at);
+        draw_arrow(m, to, col0 + 1, row0 + 5 + 2 * row_at);
     }
     if (m->listening) {
-        draw_text(m, idx, col0 + 3, row0 + CTRL_ROWS - 3,
+        draw_text(m, to, col0 + 3, row0 + CTRL_ROWS - 3,
                   pad ? "PRESS A PAD BUTTON" : "PRESS A KEY");
-        draw_text(m, idx, col0 + 3, row0 + CTRL_ROWS - 2,
+        draw_text(m, to, col0 + 3, row0 + CTRL_ROWS - 2,
                   "ESC: KEEP   BACKSPC: NONE");
     }
 }
 
-void sysmenu_draw(const SysMenu *m, u8 *indices)
+void sysmenu_draw(const SysMenu *m, const SysMenuFrame *to)
 {
     if (!m->open) {
         return;
     }
     switch (m->page) {
     case SYSMENU_PAGE_AUDIO:
-        draw_audio(m, indices);
+        draw_audio(m, to);
         break;
     case SYSMENU_PAGE_CONTROLS:
-        draw_slots(m, indices, false);
+        draw_slots(m, to, false);
         break;
     case SYSMENU_PAGE_BUTTONS:
-        draw_slots(m, indices, true);
+        draw_slots(m, to, true);
         break;
     case SYSMENU_PAGE_CRT:
-        draw_crt_page(m, indices);
+        draw_crt_page(m, to);
         break;
     case SYSMENU_PAGE_HDR:
-        draw_crt_page(m, indices);
+        draw_crt_page(m, to);
         break;
     case SYSMENU_PAGE_PATCHES:
-        draw_patches(m, indices);
+        draw_patches(m, to);
         break;
     case SYSMENU_PAGE_GAMEPAD:
-        draw_gamepad(m, indices);
+        draw_gamepad(m, to);
         break;
     case SYSMENU_PAGE_NETWORK:
-        draw_network(m, indices);
+        draw_network(m, to);
         break;
     default:
-        draw_main(m, indices);
+        draw_main(m, to);
         break;
     }
 }

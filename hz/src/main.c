@@ -113,6 +113,8 @@ typedef struct {
     RumbleVoice test[PLATFORM_PADS];    /* the GAMEPAD page's buzz */
     u8        idx[SCREEN_W * SCREEN_H];
     u8        composed[SCREEN_W * SCREEN_H];   /* the frame + the menu */
+    Rgb8      over[SCREEN_W * SCREEN_H];    /* (session 92) the colours of
+                                               what the menu drew there */
     VideoPictureFrame pics;     /* (session 87) what the pictures gave idx,
                                    and so the composed frame made from it */
     Rgb8      colour[SCREEN_W * SCREEN_H];     /* (session 86) the colour
@@ -151,14 +153,16 @@ typedef struct {
 
 /* (Session 86) A frame to the platform (docs/hackable.md, step 3, piece
  * 2): `idx` (the game's frame, or it with the Esc screen or a notice over
- * it: `overlay`, the Esc screen's colours, NULL with none) and its colour
+ * it: `overlay`, the Esc screen's colours, NULL with none, and in
+ * h->over the ones it drew in) and its colour
  * plane, made from the colour path (video_frame_colour), which the
  * platforms show. `aside`: platform_show's, a frame outside the game's
  * pace. */
 static void hand_over(Host *h, const HzGame *g, const u8 *idx,
                       const u16 *overlay, bool aside)
 {
-    video_frame_colour(g->video, idx, &h->pics, overlay, h->colour);
+    video_frame_colour(g->video, idx, &h->pics, overlay,
+                       (overlay != NULL) ? h->over : NULL, h->colour);
     PlatformFrame f = { h->colour, idx, g->video->colours, overlay };
     if (aside) {
         platform_show(h->platform, &f);
@@ -643,7 +647,7 @@ static void menu_compose(Host *h)
      * now (a window resized or moved, HDR switched in the desktop). */
     platform_display_info(h->platform, &m->crt_display);
     memcpy(h->composed, h->idx, sizeof h->composed);
-    sysmenu_draw(m, h->composed);
+    sysmenu_draw(m, &(SysMenuFrame){ h->composed, h->over });
 }
 
 /* The Esc screen closed: the test buzz stopped, and what closed it kept
@@ -809,7 +813,8 @@ static void present_notice(Host *h, HzGame *g, const char *line1,
                            const char *line2)
 {
     memcpy(h->composed, h->idx, sizeof h->composed);
-    sysmenu_draw_notice(&h->menu, h->composed, line1, line2);
+    sysmenu_draw_notice(&h->menu, &(SysMenuFrame){ h->composed, h->over },
+                        line1, line2);
     hand_over(h, g, h->composed, h->menu.colours, true);
 }
 

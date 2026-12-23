@@ -219,6 +219,8 @@ bool video_picture_entries(Picture *p);
  * `pic`), beside the bindings' 1 to VIDEO_PICTURES_MAX. */
 #define VIDEO_PIC_SPRITE 0xFF
 #define VIDEO_PIC_BLOCK  0xFE   /* (session 91) a map block's */
+#define VIDEO_PIC_PART   0xFD   /* (session 92) a sheet's part's, or a
+                                   radar's dot's */
 
 /* (Session 91) A map's blocks as pictures (docs/hackable.md, step 3, piece
  * 5), as Tiled shows them: `blocks`, one sheet, BLOCK_ACROSS blocks of 32 x
@@ -271,6 +273,13 @@ typedef struct {
 #define VIDEO_PICTURES_MAX  32
 #define VIDEO_PICTURE_NONE  0xFFFF  /* in `words`: a cell not the picture's */
 
+/* (Session 92) Dots on a bound picture (the order menu's radar: the units
+ * round the mech), each VIDEO_DOT x VIDEO_DOT pixels, a small picture of
+ * its own. */
+#define VIDEO_DOT           2
+#define VIDEO_DOT_ROWS      8
+#define VIDEO_DOT_COLS      32
+
 typedef struct {
     const Picture *picture;
     LayerId    layer;
@@ -288,7 +297,20 @@ typedef struct {
     u8         shift;           /* 0-7: each tile's pixels pushed down so
                                    many rows, the rows above clear (the
                                    title logo's slide) */
+    bool       any_line;        /* (session 92) drawn in more than one palette
+                                   line, as a sheet's parts are: a pixel in
+                                   its picture's own colour shows its line's
+                                   entry, a colour cycle's glow too with no
+                                   glow mask; one painted otherwise shows
+                                   its paint in every line (the order menu's
+                                   radar: for some frames after its mode
+                                   changes a page is still the old mode's,
+                                   in the new one's line) */
     u32        stamp;           /* set by video_picture_bind */
+    const Picture *dot;         /* (session 92) the dots' pictures, one
+                                   after another; NULL: no dots */
+    u8         dots[VIDEO_DOT_ROWS][VIDEO_DOT_COLS];   /* over the binding
+                                   from its top left: 0 none, n dot[n - 1] */
 } VideoPicture;
 
 /* (Session 87) What the pictures gave a composed frame
@@ -305,6 +327,10 @@ typedef struct {
     u32  stray;
     int  stray_at;
     const char *stray_why;      /* (session 89) the first's kind */
+    u32  tiles;                 /* (session 92) the pixels drawn from a
+                                   tile, no picture's: none with the game's
+                                   own files */
+    u16  tile;                  /* the first's tile */
 } VideoPictureFrame;
 
 /* The screen's layout: which screen the layers make. */
@@ -407,6 +433,11 @@ struct Video {
     u32          block_step;
     u16          block_at[LAYER_COUNT][PLANE_ROWS][PLANE_COLS];
 
+    /* (Session 92) The sheet each cell is drawn from and its part of it
+     * (video_set_part; NULL: none). For the drawing alone: in no hash. */
+    const Picture *sheet_at[LAYER_COUNT][PLANE_ROWS][PLANE_COLS];
+    u16            part_at[LAYER_COUNT][PLANE_ROWS][PLANE_COLS];
+
     u32          tile_stamp[VIDEO_TILES];
     u32          stamp;
 
@@ -466,9 +497,22 @@ void video_blocks_step(Video *v);
 void video_set_block(Video *v, LayerId layer, int col, int row, u16 word,
                      u16 from);
 
-/* Every cell of the layer, or of `rows` rows from `row` on. */
+/* (Session 92) A cell drawn from a sheet (docs/hackable.md, step 3, piece
+ * 6): a picture cut in 8 x 8 parts, numbered along its rows -- a font's
+ * characters, a window's corners and edges, a gauge's cells -- and the
+ * part it shows, drawn as the sheet has it (`word`'s flips are its tile's
+ * alone). Any other write of the cell makes it no sheet's. A sheet that
+ * gave way to a mod of its tiles (no `entry`), or a part it doesn't have:
+ * drawn from the tile. */
+void video_set_part(Video *v, LayerId layer, int col, int row, u16 word,
+                    const Picture *sheet, int part);
+
+/* Every cell of the layer, or of `rows` rows from `row` on; (session 92)
+ * those rows, one part of a sheet all over. */
 void video_fill(Video *v, LayerId layer, Cell cell);
 void video_fill_rows(Video *v, LayerId layer, int row, int rows, Cell cell);
+void video_fill_part(Video *v, LayerId layer, int row, int rows, u16 word,
+                     const Picture *sheet, int part);
 
 /* Layer A's or B's scroll: the layer's pixel (x + sx, y + sy) at screen
  * pixel (x, y), wrapping round its 512 x 256. */
@@ -505,12 +549,14 @@ void video_shades(Video *v, int first, const Shade *shades, int n);
  * (docs/hackable.md, step 3, piece 2): the game's pixels the colours their
  * entries' shades show (session 85's video_compose_colour, which this
  * replaces), the Esc screen's their colours in
- * `overlay` through the DAC (black with no overlay); an index past the
+ * `overlay` through the DAC (black with no overlay), or (session 92) with
+ * `over`, the colours it drew them in (sysmenu_draw: its letters and frame
+ * are pictures); an index past the
  * Esc screen's taken as its entry in the palette's 64, as the platforms
  * always took it. */
 void video_frame_colour(const Video *v, const u8 *idx,
                         const VideoPictureFrame *pics, const Cram *overlay,
-                        Rgb8 *out);
+                        const Rgb8 *over, Rgb8 *out);
 
 /* (Session 86) The palette path's colours of the same frame: each pixel
  * its entry in `cram` (the palette's 64) or `overlay` through the DAC
@@ -548,6 +594,10 @@ typedef struct {
     u64  picture_frames;    /* frames with any */
     u64  sprite_pixels;     /* (session 89) of them, the sprites' */
     u64  block_pixels;      /* (session 91) and the maps' */
+    u64  part_pixels;       /* (session 92) and the sheets' parts' */
+    u64  tile_pixels;       /* (session 92) the pixels drawn from tiles */
+    u64  tile_frame;        /* the first frame with any, and the tile */
+    u16  tile;
     bool said;
 } VideoColourCheck;
 

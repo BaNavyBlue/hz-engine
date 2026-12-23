@@ -70,10 +70,16 @@ void video_sprites_print(const Video *v, FILE *f);
 
 u32 video_vdp_crc32(const u8 *p, size_t n);
 
+/* (Session 94) The frame the port shows, in colour (video_frame_colour), 3
+ * bytes a pixel; and its CRC-32, held to the original's screen drawn from
+ * its own video memory (tools/hzscreen.py). */
+void video_vdp_screen(const Video *v, u8 out[SCREEN_W * SCREEN_H * 3]);
+u32 video_vdp_screen_crc(const Video *v);
+
 /* A frame as the checks against the original print it (hz_demo's,
  * hz_front's, hz_gameend's F lines after the frame's number): the VRAM's
- * CRC (video_vdp_vram_crc), CRAM, VSRAM's CRC, the 24 registers and the
- * sprites' CRC (video_sprites_crc). */
+ * CRC (video_vdp_vram_crc), CRAM, VSRAM's CRC, the 24 registers, the
+ * sprites' CRC (video_sprites_crc) and the screen's (session 94). */
 void video_vdp_frame_line(const VideoVdp *w, const Video *v, FILE *f);
 
 #endif /* HZ_VIDEO_VDP_H */

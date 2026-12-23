@@ -103,9 +103,12 @@ static void put_cells(HzGame *g, At at, const u16 *words, int n)
     }
 }
 
-static void put_cell(HzGame *g, At at, u16 word)
+/* (Session 92) A cell showing part `part` of `sheet` (docs/hackable.md,
+ * step 3, piece 6), whose tile is `word`'s. */
+static void put_part(HzGame *g, At at, u16 word, const Picture *sheet,
+                     int part)
 {
-    put_cells(g, at, &word, 1);
+    video_set_part(g->video, at.layer, at.col, at.row, word, sheet, part);
 }
 
 /* Tiles' pictures from tile `first` on (`bytes` / 32 of them). */
@@ -134,14 +137,15 @@ static void bind_picture(HzGame *g, const Picture *p, LayerId plane, int col,
 }
 
 /* (Session 90) Order `order`'s icon, whose tiles are at `word`'s, from its
- * picture where its cells are, (col, row) on the menu's plane; the repair
- * order's (data/repair.json's) has none. */
+ * picture where its cells are, (col, row) on the menu's plane; (session
+ * 92) order 14's is the REPAIR patch's, while it is on. */
 static void bind_icon(HzGame *g, const HzMech *m, u8 order, int col, int row,
                       u16 word)
 {
     const HzAssets *a = g->assets;
     u8 n = a->icon_art[order & 0x0F];
-    if (n == 0 || order_icon_for(g, order) != a->order_icons[order & 0x0F]) {
+    bool own = order_icon_for(g, order) == a->order_icons[order & 0x0F];
+    if (n == 0 || own == ((order & 0x0F) == ORDER_REPAIR)) {
         return;
     }
     bind_picture(g, &a->art_frames[HZ_ART_ICON + n - 1], menu_layer(m), col,
@@ -178,12 +182,22 @@ static u16 font_cell(u8 c)
     return (u16)((c >= 0xB1) ? 0xA600 + c : 0xA6A0 + c);
 }
 
+#define FONT_TILE 0x6B1
+
+/* (Session 92) Character c at `at`, from the font's sheet (assets/art/
+ * fonts/game/), whose parts are its tiles in turn. */
+static void put_letter(HzGame *g, At at, u8 c)
+{
+    u16 word = font_cell(c);
+    put_part(g, at, word, &g->assets->art_font, (word & 0x7FF) - FONT_TILE);
+}
+
 /* PrintChars / PrintInline / TextBuf_Print: n characters from (col, row). */
 static void print_chars(HzGame *g, LayerId plane, int col, int row,
                         const u8 *text, int n)
 {
     for (int i = 0; i < n; i++) {
-        put_cell(g, cell_at(plane, col + i, row), font_cell(text[i]));
+        put_letter(g, cell_at(plane, col + i, row), text[i]);
     }
 }
 
@@ -311,9 +325,8 @@ static void draw_cursor(HzGame *g, HzMech *m)
     if (row > 2) {
         return;                     /* not carrying: Input keeps 0-2 */
     }
-    put_cell(g, cell_at(menu_layer(m), ORDER_MENU_CURSOR_POS[row][0],
-                          ORDER_MENU_CURSOR_POS[row][1]),
-             font_cell(FONT_CURSOR));
+    put_letter(g, cell_at(menu_layer(m), ORDER_MENU_CURSOR_POS[row][0],
+                          ORDER_MENU_CURSOR_POS[row][1]), FONT_CURSOR);
 }
 
 /* OrderMenu_EraseCursor */
@@ -323,8 +336,8 @@ static void erase_cursor(HzGame *g, const HzMech *m)
     if (row > 2) {
         return;                     /* never drawn there (draw_cursor) */
     }
-    put_cell(g, cell_at(menu_layer(m), ORDER_MENU_CURSOR_POS[row][0],
-                          ORDER_MENU_CURSOR_POS[row][1]), font_cell(' '));
+    put_letter(g, cell_at(menu_layer(m), ORDER_MENU_CURSOR_POS[row][0],
+                          ORDER_MENU_CURSOR_POS[row][1]), ' ');
 }
 
 /* OrderMenu_DrawUnitPic: the picked type's picture at (2, 2), its name at
@@ -434,8 +447,8 @@ static void draw_radar_mode(HzGame *g, HzMech *m)
     HzOrderMenu *mn = &m->menu;
     mn->radar_step = 0;
     mn->radar_mode_shown = mn->radar_mode;
-    put_cell(g, cell_at(menu_layer(m), 8, 0x0D),
-             font_cell((mn->radar_mode != 0) ? 0x2E : 0x2D));
+    put_letter(g, cell_at(menu_layer(m), 8, 0x0D),
+               (mn->radar_mode != 0) ? 0x2E : 0x2D);
 }
 
 /* OrderMenu_DrawCarriedIcon: the carried unit's order icon into its
@@ -491,8 +504,7 @@ static void draw_carried(HzGame *g, HzMech *m)
     draw_icon_cells(g, plane, 0x0E, 0x10, (m->view == 0) ? 0x26A5 : 0x26AD);
     static const char LETTERS[4] = { 'D', 'E', 'G', 'M' };
     for (int i = 0; i < 4; i++) {
-        put_cell(g, cell_at(plane, 0x0B, 0x13 + i),
-                 font_cell((u8)LETTERS[i]));
+        put_letter(g, cell_at(plane, 0x0B, 0x13 + i), (u8)LETTERS[i]);
     }
     draw_carried_gauges(g, m, 0x0F);
 }
@@ -528,18 +540,28 @@ static void draw_labels(HzGame *g, HzMech *m)
 
 /* OrderMenu_DrawBorder: the frame round the radar (cells 1-$A, rows
  * $E-$17); carrying, a second box on its right round the carried unit
- * ($A-$11, rows $F-$17). */
-static void fill_row(HzGame *g, At at, u16 word, int n)
+ * ($A-$11, rows $F-$17). (Session 92) Each cell by its part of the
+ * frame's sheet (HZ_FRAME_*), `n` across from `at` or down. */
+static void put_frame(HzGame *g, At at, int part)
+{
+    static const u16 WORD[HZ_FRAME_DIVIDER_BOTTOM + 1] = {
+        0x25FC, 0x25FD, 0x2DFC, 0x25AC, 0x2DFE, 0, 0x25FE, 0x25AD,
+        0x35FC, 0x35FD, 0x3DFC, 0x25AE
+    };
+    put_part(g, at, WORD[part], &g->assets->art_frame, part);
+}
+
+static void fill_row(HzGame *g, At at, int part, int n)
 {
     for (int i = 0; i < n; i++) {
-        put_cell(g, cell_at(at.layer, at.col + i, at.row), word);
+        put_frame(g, cell_at(at.layer, at.col + i, at.row), part);
     }
 }
 
-static void fill_column(HzGame *g, At at, u16 word, int n)
+static void fill_column(HzGame *g, At at, int part, int n)
 {
     for (int i = 0; i < n; i++) {
-        put_cell(g, cell_at(at.layer, at.col, at.row + i), word);
+        put_frame(g, cell_at(at.layer, at.col, at.row + i), part);
     }
 }
 
@@ -547,25 +569,25 @@ static void draw_border(HzGame *g, HzMech *m)
 {
     /* cmpi.b #1: only view 1 is plane B here (the rest test for 0) */
     LayerId p = (m->view == 1) ? LAYER_B : LAYER_A;
-    put_cell(g, cell_at(p, 1, 0x0E), 0x25FC);
-    fill_row(g, cell_at(p, 2, 0x0E), 0x25FD, 8);
-    put_cell(g, cell_at(p, 0x0A, 0x0E), 0x2DFC);
-    fill_column(g, cell_at(p, 0x0A, 0x0F), 0x25AD, 8);
-    put_cell(g, cell_at(p, 0x0A, 0x17), 0x25AE);
-    fill_row(g, cell_at(p, 2, 0x17), 0x35FD, 8);
-    put_cell(g, cell_at(p, 1, 0x17), 0x35FC);
-    fill_column(g, cell_at(p, 1, 0x0F), 0x2DFE, 8);
+    put_frame(g, cell_at(p, 1, 0x0E), HZ_FRAME_TOP_LEFT);
+    fill_row(g, cell_at(p, 2, 0x0E), HZ_FRAME_TOP, 8);
+    put_frame(g, cell_at(p, 0x0A, 0x0E), HZ_FRAME_TOP_RIGHT);
+    fill_column(g, cell_at(p, 0x0A, 0x0F), HZ_FRAME_DIVIDER, 8);
+    put_frame(g, cell_at(p, 0x0A, 0x17), HZ_FRAME_DIVIDER_BOTTOM);
+    fill_row(g, cell_at(p, 2, 0x17), HZ_FRAME_BOTTOM, 8);
+    put_frame(g, cell_at(p, 1, 0x17), HZ_FRAME_BOTTOM_LEFT);
+    fill_column(g, cell_at(p, 1, 0x0F), HZ_FRAME_LEFT, 8);
     if (!carrying(m)) {
-        fill_column(g, cell_at(p, 0x0A, 0x0F), 0x25FE, 8);
-        put_cell(g, cell_at(p, 0x0A, 0x17), 0x3DFC);
+        fill_column(g, cell_at(p, 0x0A, 0x0F), HZ_FRAME_RIGHT, 8);
+        put_frame(g, cell_at(p, 0x0A, 0x17), HZ_FRAME_BOTTOM_RIGHT);
         return;
     }
-    put_cell(g, cell_at(p, 0x0A, 0x0F), 0x25AC);      /* .carrying */
-    fill_row(g, cell_at(p, 0x0B, 0x0F), 0x25FD, 6);
-    put_cell(g, cell_at(p, 0x11, 0x0F), 0x2DFC);
-    fill_column(g, cell_at(p, 0x11, 0x10), 0x25FE, 7);
-    put_cell(g, cell_at(p, 0x11, 0x17), 0x3DFC);
-    fill_row(g, cell_at(p, 0x0B, 0x17), 0x35FD, 6);
+    put_frame(g, cell_at(p, 0x0A, 0x0F), HZ_FRAME_DIVIDER_TOP);
+    fill_row(g, cell_at(p, 0x0B, 0x0F), HZ_FRAME_TOP, 6);   /* .carrying */
+    put_frame(g, cell_at(p, 0x11, 0x0F), HZ_FRAME_TOP_RIGHT);
+    fill_column(g, cell_at(p, 0x11, 0x10), HZ_FRAME_RIGHT, 7);
+    put_frame(g, cell_at(p, 0x11, 0x17), HZ_FRAME_BOTTOM_RIGHT);
+    fill_row(g, cell_at(p, 0x0B, 0x17), HZ_FRAME_BOTTOM, 6);
 }
 
 /* OrderMenu_DrawSidePanels (wide screen): the patterned panels in plane A
@@ -576,8 +598,11 @@ static void draw_side_panels(HzGame *g)
     static const int COLS[2] = { 0x35, 0x13 };
     for (int s = 0; s < 2; s++) {
         for (int r = 0; r < 24; r++) {
-            put_cells(g, cell_at(LAYER_A, COLS[s], r),
-                      SIDE_PANEL_TILES[r % 4], 10);
+            for (int c = 0; c < 10; c++) {
+                put_part(g, cell_at(LAYER_A, COLS[s] + c, r),
+                         SIDE_PANEL_TILES[r % 4][c],
+                         &g->assets->art_side_panel, r % 4 * 10 + c);
+            }
         }
     }
 }
@@ -598,6 +623,12 @@ static u8 *radar_buffer(HzGame *g, const HzMech *m)
     return g->radar_buf[(m->view == 0) ? 0 : 1];
 }
 
+/* (Session 92) The buffer's pages as pictures. */
+static HzRadarPage *radar_pages(HzGame *g, const HzMech *m)
+{
+    return g->radar_page[(m->view == 0) ? 0 : 1];
+}
+
 /* Radar_LoadPage: page `page` of the buffer from RadarBlank or the map's
  * image. */
 static void radar_load_page(HzGame *g, const HzMech *m, int page)
@@ -606,11 +637,11 @@ static void radar_load_page(HzGame *g, const HzMech *m, int page)
                   ? g->assets->map[g->map & 7].radar
                   : g->assets->sprite_tiles + (0x4C0 - 0x240) * 32;
     memcpy(radar_buffer(g, m) + page * 0x200, src + page * 0x200, 0x200);
-    u8 *map = &g->radar_map[(m->view == 0) ? 0 : 1];
-    *map = (u8)(*map & ~(1u << page));
-    if (m->menu.radar_mode != 0) {
-        *map = (u8)(*map | (1u << page));
-    }
+    HzRadarPage *shown = &radar_pages(g, m)[page];
+    memset(shown, 0, sizeof *shown);
+    shown->picture = (m->menu.radar_mode != 0)
+                   ? &g->assets->map[g->map & 7].art_radar
+                   : &g->assets->art_radar_blank;
 }
 
 /* Units in grid rows first..first+count-1 of the 32 x 32 round the mech's
@@ -618,10 +649,6 @@ static void radar_load_page(HzGame *g, const HzMech *m, int page)
 static void radar_plot_rows(HzGame *g, const HzMech *m, int first, int count)
 {
     u8 *buf = radar_buffer(g, m);
-    for (int page = first / 8; page * 8 < first + count; page++) {
-        u8 *map = &g->radar_map[(m->view == 0) ? 0 : 1];
-        *map = (u8)(*map & ~(1u << page));      /* (session 90) dots on it */
-    }
     int cx = (u16)m->x >> 5;
     int cy = (u16)m->y >> 5;
     for (int r = first; r < first + count; r++) {
@@ -653,6 +680,8 @@ static void radar_plot_rows(HzGame *g, const HzMech *m, int first, int count)
                     + ((c & 0x1C) << 3) + (c & 3);
             buf[off & 0x7FF] = dot;
             buf[(off & 0x7FF) + 4] = dot;
+            radar_pages(g, m)[r / VIDEO_DOT_ROWS]
+                .dots[r % VIDEO_DOT_ROWS][c] = (u8)(side + 1);  /* (s. 92) */
         }
     }
 }
@@ -745,36 +774,40 @@ static void radar_plot_part(HzGame *g, HzMech *m, int part)
  * split view A's in layer A's columns 32-63, two tiles to a row of cells
  * ($602 on); the others in layer B's rows 24-31 ($760-$77F) and the
  * window layer's column 48 on, a tile to a row ($783 on, every fourth). */
-#define EIGHT(at, n)    at(n), at((n) + 1), at((n) + 2), at((n) + 3), \
-                        at((n) + 4), at((n) + 5), at((n) + 6), at((n) + 7)
+#define EIGHT(at, n)    LINE | at(n), LINE | at((n) + 1), \
+                        LINE | at((n) + 2), LINE | at((n) + 3), \
+                        LINE | at((n) + 4), LINE | at((n) + 5), \
+                        LINE | at((n) + 6), LINE | at((n) + 7)
 #define SPLIT_A(n)      (0x602 + ((n) / 16) * 0x20 + (((n) % 16) / 2) * 4 \
                          + ((n) % 2))
 #define PLANE_B(n)      (0x760 + (n))
 #define WINDOW(n)       (0x783 + ((n) - 32) * 4)
-static const u16 RADAR_TILES[2][64] = {     /* [split view A's] */
-    { EIGHT(PLANE_B, 0), EIGHT(PLANE_B, 8), EIGHT(PLANE_B, 16),
-      EIGHT(PLANE_B, 24), EIGHT(WINDOW, 32), EIGHT(WINDOW, 40),
-      EIGHT(WINDOW, 48), EIGHT(WINDOW, 56) },
-    { EIGHT(SPLIT_A, 0), EIGHT(SPLIT_A, 8), EIGHT(SPLIT_A, 16),
-      EIGHT(SPLIT_A, 24), EIGHT(SPLIT_A, 32), EIGHT(SPLIT_A, 40),
-      EIGHT(SPLIT_A, 48), EIGHT(SPLIT_A, 56) },
+#define RADAR_SET \
+    { { EIGHT(PLANE_B, 0), EIGHT(PLANE_B, 8), EIGHT(PLANE_B, 16), \
+        EIGHT(PLANE_B, 24), EIGHT(WINDOW, 32), EIGHT(WINDOW, 40), \
+        EIGHT(WINDOW, 48), EIGHT(WINDOW, 56) }, \
+      { EIGHT(SPLIT_A, 0), EIGHT(SPLIT_A, 8), EIGHT(SPLIT_A, 16), \
+        EIGHT(SPLIT_A, 24), EIGHT(SPLIT_A, 32), EIGHT(SPLIT_A, 40), \
+        EIGHT(SPLIT_A, 48), EIGHT(SPLIT_A, 56) } }
+static const u16 RADAR_CELLS[2][2][64] = {  /* [palette line 1's: mode 0's]
+                                               [split view A's] */
+#define LINE 0
+    RADAR_SET,
+#undef LINE
+#define LINE 0x2000
+    RADAR_SET
+#undef LINE
 };
 
-static const u16 *radar_tiles(const HzGame *g, const HzMech *m)
+/* The radar's 64 cells, a row at a time, as mode `mode` shows them. */
+static const u16 *radar_cells(const HzGame *g, const HzMech *m, int mode)
 {
-    return RADAR_TILES[g->split_screen && m->view == 0];
+    return RADAR_CELLS[mode == 0][g->split_screen && m->view == 0];
 }
 
 static u16 radar_tile_at(const HzGame *g, const HzMech *m, int n)
 {
-    return radar_tiles(g, m)[n];
-}
-
-/* The tile number the radar's cell (col, row) shows (Radar_DrawFrame's
- * order: as radar_tile_at put them). */
-static u16 radar_tile(const HzGame *g, const HzMech *m, int col, int row)
-{
-    return radar_tile_at(g, m, row * 8 + col);
+    return radar_cells(g, m, 1)[n];
 }
 
 static LayerId radar_plane(const HzGame *g, const HzMech *m)
@@ -782,27 +815,28 @@ static LayerId radar_plane(const HzGame *g, const HzMech *m)
     return (g->split_screen && m->view != 0) ? LAYER_B : LAYER_A;
 }
 
-/* (Session 90) Page `page` of the radar, where it holds the map's image
- * as it is (mode 1's, whose posts and mechs are sprites; radar_map): its
- * two rows of cells drawn from the map's radar picture (assets/art/radar/)
- * while they show its tiles in the map's palette line, 0. Not by the mode:
+/* (Session 90) Page `page` of the radar, as it was last put in its tiles:
+ * its two rows of cells drawn from the picture it was loaded from (assets/
+ * art/radar/: the map's, whose posts and mechs are sprites, or, session
+ * 92, the blank one) and the dots plotted on it since. Not by the mode:
  * for a refresh after the mode changes page 0 is still the old mode's
  * (radar_step starts over at 0 and moves on before the page is loaded). */
 static void radar_bind_page(HzGame *g, const HzMech *m, int page)
 {
     int buffer = g->split_screen && m->view != 0;   /* radar_upload_page's */
-    if (!((g->radar_map[buffer] >> page) & 1)) {
-        return;
-    }
+    const HzRadarPage *shown = &g->radar_shown[buffer][page];
     VideoPicture b;
     memset(&b, 0, sizeof b);
-    b.picture = &g->assets->map[g->map & 7].art_radar;
+    b.picture = shown->picture;
+    b.any_line = true;
+    b.dot = g->assets->art_radar_dot;
+    memcpy(b.dots, shown->dots, sizeof b.dots);
     b.layer = radar_plane(g, m);
     b.col = 2;
     b.row = (s16)(0x0F + page * 2);
     b.across = 8;
     b.rows = 2;
-    b.words = radar_tiles(g, m) + page * 16;
+    b.words = radar_cells(g, m, m->menu.radar_mode) + page * 16;
     b.from_row = (u8)(page * 2);
     video_picture_bind(g->video, &b);
 }
@@ -817,21 +851,22 @@ static void radar_upload_page(HzGame *g, const HzMech *m, int page)
     for (int n = page * 16; n < page * 16 + 16; n++) {
         put_tiles(g, radar_tile_at(g, m, n), buf + n * 32, 32);
     }
-    radar_bind_page(g, m, page);
+    int buffer = g->split_screen && m->view != 0;
+    g->radar_shown[buffer][page] = g->radar_page[buffer][page];
 }
 
 /* Radar_DrawFrame / Radar_DrawPage: the radar's cells (rows first..last)
- * at (2, $F) on the menu's plane; palette line 1 in mode 0, 0 in mode 1. */
+ * at (2, $F) on the menu's plane; palette line 1 in mode 0, 0 in mode 1;
+ * then (session 92) each page's picture over them. */
 static void radar_draw_rows(HzGame *g, const HzMech *m, int first, int count)
 {
     LayerId plane = radar_plane(g, m);
-    u16 pal = (m->menu.radar_mode != 0) ? 0 : 0x2000;
+    const u16 *cells = radar_cells(g, m, m->menu.radar_mode);
     for (int r = first; r < first + count; r++) {
-        u16 cells[8];
-        for (int c = 0; c < 8; c++) {
-            cells[c] = (u16)(radar_tile(g, m, c, r) | pal);
-        }
-        put_cells(g, cell_at(plane, 2, 0x0F + r), cells, 8);
+        put_cells(g, cell_at(plane, 2, 0x0F + r), cells + r * 8, 8);
+    }
+    for (int page = first / 2; page * 2 < first + count; page++) {
+        radar_bind_page(g, m, page);
     }
 }
 

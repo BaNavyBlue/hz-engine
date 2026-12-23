@@ -38,7 +38,9 @@ hidden behind the game's tracker, and a tracker mod is read over both.
     -> mods/art/units/amr_51d/amr_51d_heading_0.png
 
 It shows as it is painted, its outline too, in any colours; its size stays
-(24 x 24 for a vehicle), and what a shot hits stays the stock unit's. A
+(24 x 24 for a vehicle). With the PIXELS patch on it is hit where it is
+painted (session 93), so in a network game both players need a mod that
+changes a unit's outline, the same one; other colours alone don't matter. A
 frame with a team mask (`..._team.png` beside it) shows the side's colour
 wherever the mask names one, whatever is painted there: copy the mask too,
 and rub it out where the new frame isn't red or blue. The five headings
@@ -46,6 +48,16 @@ are five files. The older way, a copy of a tile sheet (`tiles/hud.png`),
 works too: the stock pictures made from that sheet give way to it, and a
 picture with a mod of its own is still drawn. `assets/README.md` ("art/")
 lists them all.
+
+(Session 92) So is the lettering, a sheet a font, and the windows' frames:
+
+    assets/art/fonts/game/game.png
+    -> mods/art/fonts/game/game.png
+
+That one is the order menu's and this Esc screen's; `menu` is the options',
+`winner` the results', `story` the endings'. Keep each letter in its place
+on the sheet (`game.json` beside it names them); its shape and colours are
+yours.
 
 (Session 91) A map is repainted the same way, by a copy of its block sheet,
 the picture Tiled opens:
@@ -158,12 +170,21 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `sea_broken` | a piece in it that shows picture 999 | set aside; the same |
 | `sea_painted` | STRAND's `blocks.png` magenta, the sea with it | in use; the frame shows it |
 | `sea_painted_still` | that, and `blocks.json` with no `anim` | both in use; the `sea_painted` case's frame: painted over, the sea stood still |
+| `font`, `font_esc` | (session 92) the game's font (`art/fonts/game/`) magenta, the order menu open; and the Esc screen | in use; the frame shows it |
+| `font_broken` | that sheet 8 x 8 pixels | set aside; the same |
+| `font_sheet`, `font_sheet_esc` | one colour for another in its tile sheet, `tiles/font.png` | in use; the frame differs: the picture gives way |
+| `font_as_sheet`, `font_as_sheet_esc` | the same change painted in the picture | in use; the `font_sheet` cases' frames |
+| `menu_font`, `menu_font_sheet` | the options' font magenta; its tile sheet's white made red | in use; the frame shows it; the frame differs |
+| `story_font` | the endings' font magenta, an ending shown | in use; the frame shows it |
+| `frame`, `gauge`, `side_panel`, `loading`, `radar_blank`, `radar_dot` | each of the windows' pictures magenta, where it shows | in use; the frame shows it |
+| `id_recoloured`, `id_shadow` | (session 93) an AMR-51D heading's pixels all magenta; the jet's shadow a square | the network game's id stays (`hz_gameid` on a copy of `assets/`) |
+| `id_unit`, `id_mech`, `id_missile` | an AMR-51D heading, a mech's frame, a missile's heading drawn as squares | the id changes: PIXELS hits them there |
 | `json_broken` | `data/units.json` with a stray `}` | set aside; a CPU game the same |
 | `json_refused` | `data/units.json` with no units | set aside; the same |
 | `map` | ABGRUND's palette inverted | in use; the game's frame differs |
 | `map_broken` | ABGRUND's `layout.tmx` without its layers | set aside; the same |
 | `unread` | files the game doesn't read | 0 in use, the same |
 
-30 of 30 agree (25 of 25 before session 90, 22 of 22 before session 89, 20 of 20 before session 88), the four no-mods runs
-included (title, title screen,
-game). `make roundtrip`, `make sound` and `make menu` hold.
+68 of 68 agree (63 of 63 before session 93, 41 of 41 before session 92, 30 of 30 before session 91,
+25 of 25 before session 90, 22 of 22 before session 89, 20 of 20 before
+session 88), the no-mods runs of each screen included. `make roundtrip`, `make sound` and `make menu` hold.

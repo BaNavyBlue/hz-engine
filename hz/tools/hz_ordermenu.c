@@ -18,7 +18,9 @@
  *
  * IN, per case: frames (byte), then frames x 2 pad bytes, RAM $10000,
  * VRAM $10000, CRAM 64 words, VSRAM 40 words (big-endian), 24 registers.
- * OUT, per case: RAM, VRAM, CRAM, VSRAM, registers after the frames.
+ * OUT, per case: RAM, VRAM, CRAM, VSRAM, registers after the frames; then
+ * (session 94) the screen as the port draws it, its sprites left out (the
+ * case runs the menus alone), 3 bytes a pixel.
  *
  * store() is where the port's state meets the 68k's bytes: everything the
  * module reads or writes, at the original's addresses (the rest of RAM is
@@ -537,6 +539,12 @@ int main(int argc, char **argv)
         store(&game, ram);
         fwrite(ram, 1, RAM_SIZE, out);
         write_vdp(&vdp, out);
+        static u8 screen[SCREEN_W * SCREEN_H * 3];
+        video_sprites_begin(&g_video);
+        video_divider(&g_video, false, cell_from_word(0), NULL);
+        video_display(&g_video, true);  /* (which no case compares) */
+        video_vdp_screen(&g_video, screen);
+        fwrite(screen, 1, sizeof screen, out);
         made++;
     }
     fclose(in);

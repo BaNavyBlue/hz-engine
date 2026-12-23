@@ -93,6 +93,7 @@ reference: `make assets_check` holds the C to it.
 | `ex_ending.c` | `extract_ending`: the endings' pictures, the stories, the staff roll |
 | `ex_demos.c` | `extract_demos`: data/demos.json, each map's demo.json |
 | `ex_blocks.c` | (session 91) `write_blocks_art`: each map's blocks as pictures (blocks.png, anim.png, their masks, blocks.json), what moves followed until it comes round |
+| `ex_sheets.c` | (session 92) the fonts' and the windows' sheets, the blank radar, the radar's dots, the REPAIR icon: `extract_window_art` and the fonts' `write_art` calls |
 | `ex_views.c` | `render_views`: hud_frame.png, drawn from the cartridge's bytes (the files render_views reads back hold exactly those) |
 | `rom_map.h` | where everything is in the ROM, by the disassembly's names |
 

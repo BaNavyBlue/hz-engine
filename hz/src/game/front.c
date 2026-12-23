@@ -20,6 +20,14 @@ void front_put(HzGame *g, LayerId layer, int col, int row, u16 word)
     video_set_word(g->video, layer, at % PLANE_COLS, at / PLANE_COLS, word);
 }
 
+void front_put_part(HzGame *g, LayerId layer, int col, int row, u16 word,
+                    const Picture *sheet, int part)
+{
+    int at = (row * PLANE_COLS + col) & (PLANE_COLS * PLANE_ROWS - 1);
+    video_set_part(g->video, layer, at % PLANE_COLS, at / PLANE_COLS, word,
+                   sheet, part);
+}
+
 void front_picture(HzGame *g, LayerId layer, int col, int row, u16 first,
                    int across, int rows)
 {
@@ -216,12 +224,13 @@ void front_cursor(HzGame *g, int x, int y)
 
 /* One character at the cursor's cell of the window, the cursor on: tile
  * = character - $30 + m_text_attr (M_PrintStrAtCursor and the others'
- * loop). */
+ * loop); (session 92) the font's sheet has a part a tile. */
 static void put_char(HzGame *g, u8 c)
 {
     HzFront *f = &g->front;
-    front_put(g, LAYER_W, f->cursor_x, f->cursor_y,
-              (u16)(c - 0x30 + f->text_attr));
+    u16 word = (u16)(c - 0x30 + f->text_attr);
+    front_put_part(g, LAYER_W, f->cursor_x, f->cursor_y, word,
+                   &g->assets->menu.art_font, word & 0x7FF);
     f->cursor_x++;
 }
 

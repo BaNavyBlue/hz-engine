@@ -12,7 +12,9 @@ cold boot and the title leave it: Game_SetupMode (Demo_SetupNext),
 VDP_Init, Game_LoadMap with the loading screen, Game_Start, the frame loop,
 until the demo goes back to the title (or N frames). Compared frame by
 frame: all of VRAM (by CRC), CRAM, VSRAM and the VDP's registers as the
-frame shows them; the state behind it (by CRC, images built from the
+frame shows them; (session 94) the drawn screen's colours, sprites and all
+(tools/hzscreen.py: the original's from its video memory, the port's from
+its pictures); the state behind it (by CRC, images built from the
 listed fields of RAM: hz_demo's fill_*): the globals (seed, frame
 counter, timers, counts, cameras, scroll, pads, the sfx queue, the
 split), both mechs (+$00-$7F, the order menu's fields but its step left
@@ -76,6 +78,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import hzlayer                                          # noqa: E402
+import hzscreen                                         # noqa: E402
 import m68k                                             # noqa: E402
 import m68krun                                          # noqa: E402
 
@@ -427,11 +430,13 @@ class Cpu(m68krun.M68k):
         self.flush_cmd()
         vs = b''.join(w.to_bytes(2, 'big') for w in v.vsram)
         k = len(self.frames)
-        f = 'F %d %08X %s %08X %s %08X' % (
+        drawn = hzlayer.sprites(v.vram, v.regs[5], cut, v.listed)
+        f = 'F %d %08X %s %08X %s %08X %08X' % (
             k, v.held.crc(v.vram),
             ''.join('%03X' % (c & 0x0EEE) for c in v.cram),
             crc(vs), ''.join('%02X' % r for r in v.regs[:19]),
-            hzlayer.sprites_crc(v.vram, v.regs[5], cut, v.listed))
+            hzlayer.sprites_crc(v.vram, v.regs[5], cut, v.listed),
+            hzscreen.crc(v.vram, v.regs, v.vsram, v.cram, drawn))
         r = 'R %d %08X %08X %08X %08X %08X %08X' % ((k,) + self.state_crcs())
         self.frames.append((f, r))
         self.pad = self.pads[k] if k < len(self.pads) else 0
@@ -441,7 +446,8 @@ class Cpu(m68krun.M68k):
                 k >= len(self.expect) or self.expect[k][0] != f
                 or (self.started and self.expect[k][1] != r)):
             self.mismatch = k
-            self.dump = self.state_images() + bytes(v.held.vram(v.vram))
+            self.dump = (self.state_images() + bytes(v.held.vram(v.vram))
+                         + hzscreen.rgb(v, drawn))
             raise Stop()
         if len(self.frames) >= self.limit:
             self.how = 'frames'
@@ -723,6 +729,7 @@ def explain(ours, theirs, started=True):
         out.append('VRAM: %d bytes differ, first $%04X (%s): port %02X, '
                    'original %02X' % (len(diffs), a, name_vram(a), vo[a],
                                       vt[a]))
+    out.append('the screen: ' + hzscreen.dumped(o[base:], t[base:]))
     return out
 
 
@@ -746,6 +753,8 @@ def describe_frame(ours, theirs, started=True):
             [t[5][i * 2:i * 2 + 2] for i in ra]))
     if o[6] != t[6]:
         what.append('sprites as drawn')
+    if o[7] != t[7]:
+        what.append('the screen')
     names = ('globals', 'mechs', 'units', 'posts', 'grid', 'shots')
     if not started:
         names = ()

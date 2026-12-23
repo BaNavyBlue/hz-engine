@@ -382,7 +382,8 @@ there, 0 where none does; its grey ramp is only so it can be looked at.
 The game binds each picture over the cells it was made from and draws it
 there as it is painted: its shape (session 90) and its colours. The tiles
 in `title/`, `ending/`, `tiles/` and `maps/` are still loaded beside it,
-drawn wherever the picture is not bound, and compared with it by the
+drawn wherever the picture is not bound (since session 92 nowhere, but for
+the first frame of a lost HQ's blasts), and compared with it by the
 colour check (`HZ_COLOUR_CHECK=1`), which so flags any edit. A mod of the
 file a picture was made from is still shown: the picture gives way to it,
 unless it has a mod of its own. A picture is made with one
@@ -392,7 +393,11 @@ from the assets, through the fades; and the entry's colour otherwise
 (the line cleared to black, another screen's palette left in it, or a
 palette a mod changed), as the tiles would. So a mod of a picture shows,
 and a mod of the palette it was made with still recolours the screen. The colour cycles work on the colours its glow mask names. The pictures are not in the
-network game's id: they change nothing a network game compares.
+network game's id, as they change nothing a network game compares, but for
+one thing (session 93): a unit's, a mech's, a blast's or a shot's picture
+with another outline than the game's own, which PIXELS hits. So two players
+whose units differ in colour play together, and a redrawn outline needs
+both to have it.
 
 `art/screens/`: the menus' pictures, each from its tiles and its palette
 line as loaded:
@@ -408,7 +413,7 @@ line as loaded:
 | `still_life`, `grave` | `ending/` | the story's picture, window (0, 0) |
 | `forest` | `ending/forest.png` | behind the staff roll and ENDE, window (0, 0) |
 | `ende` | `ending/ende.png` | ENDE, layer B (12, 12) |
-| `hud_frame` | `tiles/hud.png`'s tiles by `screens/hud_frame.txt`'s words, flipped as they say | (session 88) the HUD strip's frame, window (0, 0), in a game: bound by the cells' words, so a cell the HUD writes a gauge (or anything else) into is drawn from its tile |
+| `hud_frame` | `tiles/hud.png`'s tiles by `screens/hud_frame.txt`'s words, flipped as they say | (session 88) the HUD strip's frame, window (0, 0), in a game: bound by the cells' words, so a cell the HUD writes a gauge into is the gauge's (`art/windows/gauge/`) |
 
 `art/radar/`: (session 88) each map's radar, `<n>_<name>/` (as `maps/`),
 from `maps/<n>_<name>/radar.png` in the map's palette: the options
@@ -435,8 +440,8 @@ a sprite from its frame (a whole frame, mirrored as the sprite is, or one
 tile of it for the debris), its shape too (session 90). A frame painted
 anew needs its team mask to match: where the mask names a colour the side's
 shows whatever is painted, so rub the mask out (0) where the new frame
-isn't the side's. What a shot hits doesn't follow the picture: that is the
-tiles' (docs/hackable.md, "Piece 4, second part").
+isn't the side's. With the PIXELS patch what a shot hits follows the
+picture (session 93, docs/pixels.md): a unit is hit where it is drawn.
 
 `art/units/`: each unit type's frames, from `tiles/sprites.png`:
 
@@ -477,10 +482,41 @@ tiles' (docs/hackable.md, "Piece 4, second part").
 | Thing | Frames | Size | What |
 |---|---|---|---|
 | `unit_picture` | `infantry`, `tax_52`, `st_57u`, `fwa` | 24 x 24 | the units with a picture of their own in the menu, from `tiles/sprites.png`, with team masks; the others show their `heading_0` |
-| `order_icon` | `bdf_1sd`, `af_001a`, `at_101`, `df_f02a`, `at_101h`, `ba_001c`, `unused_11`, `pw_ss10` | 16 x 16 | the orders' icons, from `tiles/order_icons.png` (the REPAIR patch's RP-MC02 is `data/repair.json`'s rows) |
+| `order_icon` | `bdf_1sd`, `af_001a`, `at_101`, `df_f02a`, `at_101h`, `ba_001c`, `unused_11`, `pw_ss10`, `rp_mc02` | 16 x 16 | the orders' icons, from `tiles/order_icons.png`; `rp_mc02` (session 92) is the REPAIR patch's, from `data/repair.json`'s rows |
 
-Not pictures yet (docs/hackable.md, step 3, pieces 5 and 6): the maps,
-the fonts, and the menus' frames, strips and gauge bars.
+(Session 92) **The sheets.** The lettering and the windows' pieces are
+sheets of parts, one picture each: `<thing>.json` has its `cell` (a part's
+size in pixels) and `names`, a row of the sheet a line, which part is which
+(`""`: nothing draws it). The game names a part by where it is on the sheet,
+so a sheet keeps its layout; each part is drawn as painted, its shape too,
+in any colours. A part drawn in several palette lines (below) shows its own
+colour in all of them where it is painted in one its `palette` doesn't
+have, and otherwise each line's.
+
+`art/fonts/`:
+
+| Thing | From | Where |
+|---|---|---|
+| `game` | `tiles/font.png`, line 1 | the order menu's text, with the frame round its units, its cursor and its red and cyan words (`red U`, `cyan 1`); and all of the Esc screen's text, whose digits are the cyan ones. A full stop there is the `!` from its row 6 down |
+| `menu` | `title/menu_font.png`, lines 0 and 1 | the options screen: four sets of letters (plain; `highlight`, under the cursor; `won`, a map or difficulty won; `title`, headings) and the frames of its boxes |
+| `winner` | `title/winner_font.png`, lines 0 (red), 1 (white) and 2 (made in it) | WINNER and the results; 16 x 16 a character |
+| `story` | `ending/story_font.png`, lines 0 and 1 | the endings' story and staff roll |
+
+`art/windows/`, all from `tiles/hud.png` in line 1:
+
+| Thing | Parts | What |
+|---|---|---|
+| `frame` | 4 x 3 | the frame round the order menu's radar, and the second round a carried unit, parted from it by the `divider`s |
+| `gauge` | 8 x 2 | a bar's cells (the HUD's and the carried unit's), a cell four quarters: `2 of 3` is two full of the three the bar has there |
+| `side_panel` | 10 x 4 | either side of the order menu on a wide screen, 6 times down |
+| `loading` | 1 | all over the views while a game loads |
+
+The Esc screen's own frame is the HUD strip's (`art/screens/hud_frame/`):
+its corner, a stretch of its edge and its side.
+
+`art/radar/blank/` is the order menu's radar of the units round the mech,
+64 x 64, and `art/sprites/radar_dot/` (`p1`, `p2`, 2 x 2) a unit of each
+side on it.
 
 ## screens/
 

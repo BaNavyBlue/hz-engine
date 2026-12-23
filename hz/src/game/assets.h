@@ -199,6 +199,11 @@ typedef struct {
     Picture art_copyright[2];            /* [0] an overseas machine's, [1]
                                             a Japanese one's; glow masks */
     Picture art_winner_photo;            /* tank_photo2's */
+    /* (Session 92) The fonts as sheets (assets/art/fonts/: docs/
+     * hackable.md, step 3, piece 6), a cell naming its character: */
+    Picture art_font;                    /* menu_font's: tile n is part n */
+    Picture art_winner_font;             /* winner_font's, each character's
+                                            2 x 2 tiles whole */
 } HzMenuAssets;
 
 /* The endings (ending.c), after a record of every map won on every
@@ -235,6 +240,7 @@ typedef struct {
     Picture art_pictures[2];             /* the still life, the grave */
     Picture art_forest;
     Picture art_ende;
+    Picture art_font;                    /* (session 92) story_font's */
 } HzEndingAssets;
 
 /* (Session 89) The sprites' pictures (assets/art/units/, art/sprites/:
@@ -264,13 +270,25 @@ typedef struct {
                                                     pictures of INFANTRY,
                                                     TAX-52, ST-57U, FWA */
 #define HZ_ART_ICON      (HZ_ART_MENUUNIT + 4)   /* the orders' icons */
-#define HZ_ART_ICONS     8
+#define HZ_ART_ICONS     9          /* (session 92) the ninth the REPAIR
+                                       patch's */
 #define HZ_ART_DIVIDER   (HZ_ART_ICON + HZ_ART_ICONS)
 #define HZ_ART_FRAMES    (HZ_ART_DIVIDER + 1)
+#define HZ_ART_ROWS      32         /* pixels: the tallest frame, and the
+                                       widest */
 
 /* The first frame of SUPPLY's five headings (load_sprite_art's THINGS):
  * the repair truck is drawn from its tiles. */
 #define HZ_ART_SUPPLY    (4 * 5)
+
+/* (Session 92) The parts of assets/art/windows/frame/, 4 a row: the frame
+ * round the order menu's radar and the one round a carried unit. */
+enum {
+    HZ_FRAME_TOP_LEFT, HZ_FRAME_TOP, HZ_FRAME_TOP_RIGHT, HZ_FRAME_DIVIDER_TOP,
+    HZ_FRAME_LEFT, HZ_FRAME_NONE, HZ_FRAME_RIGHT, HZ_FRAME_DIVIDER,
+    HZ_FRAME_BOTTOM_LEFT, HZ_FRAME_BOTTOM, HZ_FRAME_BOTTOM_RIGHT,
+    HZ_FRAME_DIVIDER_BOTTOM
+};
 
 /* (Session 89) A sprite tile's frame: the game's data names a frame by
  * its first tile (UnitDirTable, ExplosionFrames, the drawers' own), and
@@ -311,10 +329,11 @@ typedef struct {
     u8  mech_frames[HZ_MECH_FRAMES][HZ_MECH_FRAME_BYTES];
     u8  sprite_tiles[HZ_SPRITE_TILE_BYTES];
     u8  hud_tiles[HZ_HUD_TILE_BYTES];
-    /* (Session 75, HZ_FIX_PIXELS) where the tiles above are drawn, made
-     * from them once they are loaded (hitmask_build): per pixel row a
-     * byte, bit 7 the left pixel, set where its colour isn't 0. Sprite
-     * tiles $240-$5FF (units, shots, blasts) and each mech frame's 16. */
+    /* (Session 75) where the tiles above are drawn, made from them once
+     * they are loaded: per pixel row a byte, bit 7 the left pixel, set
+     * where its colour isn't 0. Sprite tiles $240-$5FF (units, shots,
+     * blasts) and each mech frame's 16. (Session 93) What art_rows is held
+     * to, and made from where a picture gave way to a mod of its tiles. */
     u8  tile_rows[HZ_MASK_TILES][8];
     u8  mech_rows[HZ_MECH_FRAMES][16][8];
     /* (Session 89) the sprites' pictures; each sprite tile's frame,
@@ -322,12 +341,26 @@ typedef struct {
      * (art_frames[HZ_ART_MECH + frame]) */
     Picture     art_frames[HZ_ART_FRAMES];
     HzSpriteArt sprite_art[HZ_MASK_TILES];
+    /* (Session 93, HZ_FIX_PIXELS, hitmask.c) where each frame is drawn: a
+     * word a pixel row, bit 31 the left pixel (hz_art_shape). */
+    u32         art_rows[HZ_ART_FRAMES][HZ_ART_ROWS];
     u8          icon_art[HZ_ORDERS];    /* (session 90) each order's icon,
                                            HZ_ART_ICON's + 1; 0: none */
     u8  font_tiles[HZ_FONT_TILES * 32];
     u16 hud_frame[HZ_HUD_ROWS][HZ_HUD_COLS];
     Picture art_hud_frame;          /* (session 88) the strip's picture
                                        (assets/art/screens/) */
+    /* (Session 92) What a cell names a part of (assets/art/fonts/, art/
+     * windows/: docs/hackable.md, step 3, piece 6): */
+    Picture art_font;               /* font_tiles': tile n is part n */
+    Picture art_frame;              /* the order menu's frame (HZ_FRAME_*) */
+    Picture art_gauge;              /* a bar's cells: tiles $5B0-$5BE */
+    Picture art_side_panel;         /* SidePanelTiles, 10 x 4 */
+    Picture art_loading;            /* the loading screen's ground, 1 */
+    Picture art_radar_blank;        /* art/radar/blank/: the radar round
+                                       the mech */
+    Picture art_radar_dot[2];       /* art/sprites/radar_dot/: a side's
+                                       units on it */
 
     HzUnitStats unit_stats[HZ_UNIT_TYPES];
     u16 unit_sprites[HZ_UNIT_SPRITE_TYPES][16];  /* UnitDirTable: sprite
@@ -382,6 +415,10 @@ typedef struct {
  * (Session 87) `a` is zeroed (static) or loaded before: the pictures'
  * memory from a load before is let go. */
 bool hz_assets_load(HzAssets *a, const char *dir);
+
+/* (Session 93) Frame `frame`'s art_rows, from its picture; from its tiles
+ * where it has none. True: the picture is drawn where its tiles are. */
+bool hz_art_shape(HzAssets *a, int frame);
 
 /* The folder name of map n under assets/maps ("0_abgrund" ...). */
 const char *hz_map_folder(int n);

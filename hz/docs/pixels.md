@@ -92,15 +92,23 @@ for units on top of each other, crowd.c's `moves_off`): they part, and
 neither goes further in. For the same reason `hz_arena --check-crowd`
 doesn't look for units on top of each other with PIXELS on.
 
-**The pixels.** `hz_assets_load` keeps a byte a pixel row for each sprite
-tile $240-$5FF and each tile of the 64 mech frames (`HzAssets.tile_rows`,
-`mech_rows`: bit 7 the left pixel, set where the colour isn't 0), made
-from the tiles it loaded, so a mod's pictures are its shapes. A shape is
-up to 32 rows of 32 bits, laid out as the VDP draws the sprite (down each
-column of tiles first, the flips over the whole sprite), cut to the
-object's box. A tile outside $240-$5FF (a mod's sprite table pointing
-elsewhere) counts as solid. A unit's REPAIR colours, which can turn a
-colour off, aren't looked at: no shipped colour table turns one off.
+**The pixels** (session 93: the pictures'; the tiles' before).
+`hz_assets_load` keeps a word a pixel row for each sprite's frame
+(`HzAssets.art_rows`, `hz_art_shape`: bit 31 the left pixel, set where the
+picture is drawn), and a shape is up to 32 such rows, flipped as the sprite
+is and cut to the object's box. The frame is found as the draw layer finds
+it (`sprite_art`), so an object is hit where it is seen: a unit redrawn in a
+mod has its new outline, and the repair truck and its mechanic have their
+own pictures' and not the SUPPLY's and the INFANTRY's. A sprite with no
+picture (a mod's sprite table pointing elsewhere) counts as solid. Until
+the tile sheets go, a picture that gave way to a mod of its sheet has the
+sheet's shape.
+
+With the game's own art nothing changed: every frame's shape is its tiles'
+(`make artcheck` holds each, stock and painted over: 3,856 drawings),
+and 24 games with PIXELS on, three a map, 846,186 frames, play as
+the build before. With the AMR-51D and the TAX-52 drawn as squares a game
+on ABGRUND goes another way with PIXELS on, and the same way with it off.
 
 ## Network games
 
@@ -108,6 +116,13 @@ The host's PATCHES are the game's, so both machines must know the bit:
 `NET_GAME_CODE` is 11 (it was 10). A build with this can't meet one
 without it, and the server's AI (`hz_netai`) and the Windows download
 have to be updated together.
+
+(Session 93) Two players' shapes must be alike too, and the pictures are
+outside the game's id. So a picture that can be hit and whose outline isn't
+its tiles' goes into the id (`shapes_build`, assets.c): with the game's own
+art the id is what it was, DFAE7776C330B955, and `NET_GAME_CODE` stays 16;
+units in other colours still play together; a redrawn outline plays with
+who has the same.
 
 ## Checks
 

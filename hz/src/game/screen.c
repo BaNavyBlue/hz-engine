@@ -29,9 +29,11 @@ void screen_start_game(HzGame *g)
 void screen_init_game(HzGame *g)
 {
     Video *v = g->video;
-    const Cell frame = cell_from_word(0x25FF);
+    const u16 frame = 0x25FF;
+    const Picture *ground = &g->assets->art_loading;    /* (session 92) */
 
-    video_fill(v, LAYER_A, frame);                      /* .plane_a */
+    video_fill_part(v, LAYER_A, 0, PLANE_ROWS, frame, ground, 0);
+                                                        /* .plane_a */
     video_fill(v, LAYER_B, cell_from_word(0));          /* .plane_b */
 
     /* The window layer's fill runs on from the last cell written: in wide
@@ -47,7 +49,7 @@ void screen_init_game(HzGame *g)
         video_scroll(v, LAYER_B, -0xB0, -0x20);         /* B: +$B0, -32 */
         for (int row = 0; row <= 0x17; row++) {         /* .frame_row */
             for (int col = 0; col < 18; col++) {        /* .frame_cells */
-                video_set_tile(v, LAYER_B, col, row, frame);
+                video_set_part(v, LAYER_B, col, row, frame, ground, 0);
             }
         }
         run = LAYER_B;

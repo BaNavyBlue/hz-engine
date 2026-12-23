@@ -14,7 +14,8 @@ GameEnd_Run) on tools/m68krun.py with the title check's model of the VDP
 and of the menu module's waits, pads and sound commands (hzfront_check.Cpu),
 and compares frame by frame: all of VRAM (by CRC; the first differing
 address is found by dumping the port's), CRAM, VSRAM and the registers as
-each frame shows them, every sound command and its frame, and at the end
+each frame shows them, the drawn screen's colours (session 94,
+tools/hzscreen.py), every sound command and its frame, and at the end
 v_options and the win record.
 
 The records are made so that many runs reach the endings: every map won
@@ -46,6 +47,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import hzlayer                                          # noqa: E402
+import hzscreen                                         # noqa: E402
 import m68k                                             # noqa: E402
 import m68krun                                          # noqa: E402
 import hzfront_check                                    # noqa: E402
@@ -110,7 +113,10 @@ class Cpu(hzfront_check.Cpu):
             if exp is not None and self.mismatch is None and (
                     k >= len(exp) or exp[k] != self.frames[k]):
                 self.mismatch = k
-                self.dump = bytes(self.vdp.held.vram(self.vdp.vram))
+                v = self.vdp
+                self.dump = bytes(v.held.vram(v.vram)) + hzscreen.rgb(
+                    v, hzlayer.sprites(v.vram, v.regs[5], hzlayer.link5(
+                        v.vram, v.regs[5]) == 0))
                 raise Stop()
 
     def step(self):
@@ -345,7 +351,8 @@ def main():
                 if ours[k] != theirs[k]:
                     problem = 'frame %d: %s' % (k, describe_frame(
                         ours[k], theirs[k]))
-                    if ours[k].split()[0] != theirs[k].split()[0]:
+                    if ours[k].split()[0] != theirs[k].split()[0] \
+                            or ours[k].split()[5] != theirs[k].split()[5]:
                         if cpu.mismatch != k:
                             script['dump'] = k
                             cpu, _ = run_original(rom, sym, script)

@@ -279,10 +279,13 @@ bool ex_write_sprite_sheet(HzEx *x, const char *folder, const char *name,
 
 /* ---- (session 87) the art as pictures (docs/hackable.md, step 3) ---- */
 
-bool ex_write_art(HzEx *x, const char *kind, const char *thing,
-                  const u8 *tiles, u32 len, const int *cells, int first,
-                  int across, int rows, const u16 *pal, u16 slots,
-                  const char *source)
+/* ex_write_art, and (session 92) ex_write_sheet: `names` NULL for no
+ * sheet. */
+static bool write_art(HzEx *x, const char *kind, const char *thing,
+                      const u8 *tiles, u32 len, const int *cells, int first,
+                      int across, int rows, const u16 *pal, u16 slots,
+                      int cell, const char *const *names,
+                      const char *source)
 {
     ExCanvas c;
     if (!exc_new(x, &c, across * 8, rows * 8)) {
@@ -346,12 +349,44 @@ bool ex_write_art(HzEx *x, const char *kind, const char *thing,
         if (slots != 0) {
             desc = exj_set(desc, "slots", exj_strf("%s_slots.png", thing));
         }
+        if (names != NULL) {                    /* (session 92) */
+            ExJson *all = exj_array();
+            for (int r = 0; r < c.h / cell; r++) {
+                ExJson *row = exj_array();
+                for (int k = 0; k < c.w / cell; k++) {
+                    row = exj_push(row, exj_str(*names++));
+                }
+                all = exj_push(all, row);
+            }
+            desc = exj_set(desc, "cell",
+                           exj_push(exj_push(exj_array(), exj_int(cell)),
+                                    exj_int(cell)));
+            desc = exj_set(desc, "names", all);
+        }
         desc = exj_set(desc, "source", exj_str(source));
         snprintf(rel, sizeof rel, "art/%s/%s/%s.json", kind, thing, thing);
         ok = ex_write_json(x, rel, desc);
     }
     exc_free(&c);
     return ok;
+}
+
+bool ex_write_art(HzEx *x, const char *kind, const char *thing,
+                  const u8 *tiles, u32 len, const int *cells, int first,
+                  int across, int rows, const u16 *pal, u16 slots,
+                  const char *source)
+{
+    return write_art(x, kind, thing, tiles, len, cells, first, across, rows,
+                     pal, slots, 0, NULL, source);
+}
+
+bool ex_write_sheet(HzEx *x, const char *kind, const char *thing,
+                    const u8 *tiles, u32 len, const int *cells,
+                    int across, int rows, const u16 *pal, int cell,
+                    const char *const *names, const char *source)
+{
+    return write_art(x, kind, thing, tiles, len, cells, 0, across, rows, pal,
+                     0, cell, names, source);
 }
 
 /* ---- (session 89) the sprites as pictures (docs/hackable.md, step 3,
@@ -429,6 +464,12 @@ bool ex_write_frames(HzEx *x, const ExFrames *f)
         for (int i = 0; f->colours != NULL && i < c.w * c.h; i++) {
             c.px[i] = f->colours[c.px[i] & 15];
         }
+        if (f->size != 0) {                     /* (session 92) cut down */
+            for (int i = 0; i < f->size * f->size; i++) {
+                c.px[i] = c.px[i / f->size * c.w + i % f->size];
+            }
+            c.w = c.h = f->size;
+        }
         char rel[EX_PATH];
         char name[96];
         snprintf(name, sizeof name, "%s_%s", thing, f->keys[k]);
@@ -455,8 +496,9 @@ bool ex_write_frames(HzEx *x, const ExFrames *f)
         exj_free(frames);
         return false;
     }
-    ExJson *size = exj_push(exj_push(exj_array(), exj_int(w * 8)),
-                            exj_int(h * 8));
+    ExJson *size = exj_push(exj_push(exj_array(),
+                                     exj_int(f->size ? f->size : w * 8)),
+                            exj_int(f->size ? f->size : h * 8));
     ExJson *desc = exj_set(exj_object(), "size", size);
     ExJson *made = exj_array();
     for (int i = 0; i < 16; i++) {

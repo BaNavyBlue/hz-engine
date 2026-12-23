@@ -158,6 +158,14 @@ bool ex_write_art(HzEx *x, const char *kind, const char *thing,
                   int across, int rows, const u16 *pal, u16 slots,
                   const char *source);
 
+/* (Session 92) write_art's sheet of parts, `cell` pixels square each:
+ * THING.json has their `names` too, along the sheet's rows ("": a cell
+ * nothing draws). */
+bool ex_write_sheet(HzEx *x, const char *kind, const char *thing,
+                    const u8 *tiles, u32 len, const int *cells,
+                    int across, int rows, const u16 *pal, int cell,
+                    const char *const *names, const char *source);
+
 /* (Session 89) write_frames: art/KIND/THING/ -- a picture a frame,
  * THING_KEY.png for keys[k]: the w x h tiles sprite from tile firsts[k]
  * of `tiles` (its tiles down each column, as the sprites draw them), in
@@ -179,6 +187,8 @@ typedef struct {
     u16         team, slots;
     const u8   *colours;        /* 16; NULL: as they are */
     const char *source;
+    int         size;           /* (session 92) pixels square, of its top
+                                   left; 0: all of it */
 } ExFrames;
 
 bool ex_write_frames(HzEx *x, const ExFrames *f);
@@ -190,6 +200,18 @@ bool ex_write_frames(HzEx *x, const ExFrames *f);
  * the animated tiles' records). */
 bool ex_write_blocks_art(HzEx *x, const char *folder, const u8 *tiles,
                          u32 tiles_len, const u8 *blocks, const u16 *pal);
+
+/* (Session 92; ex_sheets.c) The fonts and the menus' pieces as sheets
+ * (docs/hackable.md, step 3, piece 6): extract_window_art; and the
+ * options' and the endings' fonts. */
+bool ex_window_art(HzEx *x, const u8 *sprite, const u8 *hud, const u8 *font,
+                   const u16 *line1);
+bool ex_menu_font_art(HzEx *x, const u8 *font, u32 len, const u16 *pal);
+bool ex_winner_font_art(HzEx *x, const u8 *font, u32 len, const u16 *pal);
+bool ex_story_font_art(HzEx *x, const u8 *font, u32 len, const u16 *pal);
+/* The REPAIR patch's order icon (REPAIR_ICON) as four tiles, down each
+ * column. */
+void ex_repair_icon(u8 tiles[4 * 32]);
 
 /* write_picture: `rows` rows of `across` consecutive tiles, no
  * transparency. */

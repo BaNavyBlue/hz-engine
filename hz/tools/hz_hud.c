@@ -296,11 +296,13 @@ int main(int argc, char **argv)
     static Video video;
     static Vdp vdp;
     static HzGame game;
+    static HzAssets assets;     /* (session 92) no pictures: the tiles */
     video_init(&video);
     vdp_reset(&vdp);
     video_vdp_watch(&g_cart, &video, &vdp);
     memset(&game, 0, sizeof game);
     game.video = &video;
+    game.assets = &assets;
     fprintf(f, "HZH1\n");
     part_queue(f, &game);
     part_update(f, &game, states);

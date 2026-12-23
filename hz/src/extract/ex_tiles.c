@@ -5,6 +5,7 @@
 #include "ex.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #define COUNT(a) ((int)(sizeof (a) / sizeof (a)[0]))
 
@@ -349,19 +350,26 @@ static bool ex_menu_art(HzEx *x, const u8 *sprite, const u8 *icons,
                   "the others show their unit's heading_0"
     };
     /* the orders whose icon isn't blank, by name (OrderInfo) */
-    static const char *const ICON[8] = {
+    static const char *const ICON[9] = {
         "bdf_1sd", "af_001a", "at_101", "df_f02a", "at_101h", "ba_001c",
-        "unused_11", "pw_ss10"
+        "unused_11", "pw_ss10", "rp_mc02"
     };
-    static const int ICON_AT[8] = { 1 * 4, 2 * 4, 3 * 4, 5 * 4, 9 * 4,
-                                    10 * 4, 11 * 4, 15 * 4 };
+    static const int ICON_AT[9] = { 1 * 4, 2 * 4, 3 * 4, 5 * 4, 9 * 4,
+                                    10 * 4, 11 * 4, 15 * 4, 16 * 4 };
+    /* (session 92) the cartridge's, then the REPAIR patch's */
+    u8 all[0x800 + 4 * 32];
+    memcpy(all, icons, 0x800);
+    ex_repair_icon(all + 0x800);
     const ExFrames orders = {
-        .kind = "menu", .thing = "order_icon", .tiles = icons, .len = 0x800,
-        .w = 2, .h = 2, .keys = ICON, .firsts = ICON_AT, .n = 8,
+        .kind = "menu", .thing = "order_icon", .tiles = all,
+        .len = sizeof all,
+        .w = 2, .h = 2, .keys = ICON, .firsts = ICON_AT, .n = 9,
         .pal = line1,
         .source = "HUDIcons in GamePalettes line 1: the order menu's icons, "
                   "by the order's name (OrderInfo); order 11 has no name and "
-                  "no unit takes it. The other orders' are blank"
+                  "no unit takes it. The other orders' are blank. rp_mc02 "
+                  "is the REPAIR patch's (docs/repair.md), "
+                  "data/repair.json's \"icon\""
     };
     return ex_write_frames(x, &units) && ex_write_frames(x, &orders);
 }
@@ -403,6 +411,7 @@ bool ex_tiles(HzEx *x)
            && ex_menu_art(x, sprite, icons, line1, line2, game + 32)
            && ex_write_tile_sheet(x, "tiles/font.png", font, 0x9E0, 79,
                                   line1, 16, true)
+           && ex_window_art(x, sprite, hud, font, line1)
            && ex_write_palette(x, "palettes/game.png", game, 48, 16)
            && ex_write_palette(x, "palettes/cycles.png", cycles, 32, 16);
     if (!ok) {

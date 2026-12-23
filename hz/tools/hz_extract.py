@@ -839,8 +839,9 @@ def extract_tiles(rom, root):
                        ORDER_ICON_GROUPS, line1)
     extract_menu_art(root, sprite_tiles, icons, line1, line2,
                      game_pal[32:48])
-    write_tile_sheet(os.path.join(folder, 'font.png'),
-                     rom.block('FontTiles', 0x9E0), 79, line1, True)
+    font = rom.block('FontTiles', 0x9E0)
+    write_tile_sheet(os.path.join(folder, 'font.png'), font, 79, line1, True)
+    extract_window_art(root, sprite_tiles, hud_tiles, font, line1)
     os.makedirs(os.path.join(root, 'palettes'), exist_ok=True)
     write_palette(os.path.join(root, 'palettes', 'game.png'), game_pal)
     write_palette(os.path.join(root, 'palettes', 'cycles.png'), cycles)
@@ -917,13 +918,15 @@ def art_canvas(tiles, cells, across, rows):
 
 
 def write_art(root, thing, img, pal_words, source, slots=(),
-              kind='screens'):
+              kind='screens', names=(), cell=8):
     """art/KIND/THING/: THING.png, the indexed picture `img` in full
     colour (its palette `pal_words` through the DAC, colour 0 clear);
     THING_slots.png, its glow mask, where any colour of `slots` (the
     colours an effect writes) is drawn: that colour, 0 elsewhere, a grey
     ramp to look at; THING.json, its size, (session 88) the palette it was
-    made with, the mask and its source."""
+    made with, the mask and its source; (session 92) for a sheet of parts,
+    `cell` pixels square each, their `names` along its rows ('': a cell
+    nothing draws)."""
     folder = os.path.join(root, 'art', kind, thing)
     os.makedirs(folder, exist_ok=True)
     rgb = rgb_list(pal_words)
@@ -942,6 +945,13 @@ def write_art(root, thing, img, pal_words, source, slots=(),
         mask.frombytes(bytes(i if i in slots else 0 for i in px))
         mask.save(os.path.join(folder, thing + '_slots.png'))
         desc['slots'] = thing + '_slots.png'
+    if names:
+        across = w // cell
+        if len(names) != across * (h // cell):
+            sys.exit('%s: %d names for its cells' % (thing, len(names)))
+        desc['cell'] = [cell, cell]
+        desc['names'] = [list(names[k:k + across])
+                         for k in range(0, len(names), across)]
     desc['source'] = source
     write_json(os.path.join(folder, thing + '.json'), desc)
 
@@ -993,6 +1003,135 @@ def sprite_frame(tiles, first, w, h):
     its tiles down each column in turn, as the sprites draw them."""
     return art_canvas(tiles, [first + (n % w) * h + n // w
                               for n in range(w * h)], w, h)
+
+
+# -- (session 92) the fonts and the menus' pieces (docs/hackable.md, step 3,
+# piece 6): each a sheet of parts, which the game names by its cell.
+
+def in_order(first, n):
+    return list(range(first, first + n))
+
+
+def letter(c):
+    """A code that is its own letter or digit."""
+    return 0x30 <= c <= 0x39 or 0x41 <= c <= 0x5A or 0x61 <= c <= 0x7A
+
+
+# FontTiles, the game's font: the order menu's (font_cell, PrintChars) and
+# the Esc screen's.
+GAME_FONT = [
+    'frame top left', 'frame top right', 'frame bottom left',
+    'frame bottom right', 'frame top and bottom', 'bar', 'cursor',
+    'cyan 1', 'cyan 2', 'cyan 3', 'cyan 4', 'cyan 5', 'cyan 6', 'cyan 7',
+    'cyan 8', 'space',
+    '!', '"', 'red L', 'red A', 'red D', 'red E', 'red R', 'red U', 'red N',
+    'red I', 'red T', 'red G', 'radar S', 'radar L', 'money G', '0',
+    '1', '2', '3', '4', '5', '6', '7', '8', '9', ':', ';', '<', 'red =', '>',
+    'cyan 9', 'cyan 0',
+] + [chr(c) for c in range(0x41, 0x5B)] + ['[', 'yen', ']', '^', '-', '']
+
+# The menu font's codes that are no letter: the plain set's.
+MENU_PIECES = {
+    0x3A: 'frame tee down', 0x3B: 'frame bar', 0x3C: 'frame tee up',
+    0x3D: 'frame divider left', 0x3E: 'frame divider',
+    0x3F: 'frame divider right', 0x5B: 'arrow', 0x5C: 'frame top',
+    0x5D: 'frame left', 0x5E: 'frame right', 0x5F: 'frame bottom',
+    0x60: 'background', 0x7B: 'ED', 0x7C: 'frame top left',
+    0x7D: 'frame bottom left', 0x7E: 'frame top right',
+    0x7F: 'frame bottom right',
+}
+
+
+def menu_font_names():
+    """The menu font's cells: its four sets of the codes from $30 on."""
+    names = []
+    for n, who in ((0x50, ''), (0x50, 'highlight '), (0x30, 'won '),
+                   (0x30, 'title ')):
+        for c in range(0x30, 0x30 + n):
+            s = chr(c) if letter(c) else 'space' if c == 0x40 else ''
+            if who == '':
+                s = MENU_PIECES.get(c, s)
+            elif who == 'highlight ' and c in (0x5B, 0x7B):
+                s = MENU_PIECES[c]
+            names.append(who + s if s else '')
+    return names
+
+
+def winner_font_names():
+    """The winner font's 64 characters, from $30 on."""
+    return ['space' if c == 0x40 else ':' if c == 0x3A else '%'
+            if c == 0x3B else chr(c) if letter(c) and c < 0x5B else ''
+            for c in range(0x30, 0x70)]
+
+
+def story_font_names():
+    return ['space' if c == 0x40 else STORY_PUNCT.get(c) or
+            (chr(c) if letter(c) else '') for c in range(0x30, 0x80)]
+
+
+# Its characters are 2 x 2 tiles, down each column: the sheet has them
+# whole, 8 a row.
+WINNER_CELLS = [(row // 2 * 8 + col // 2) * 4 + col % 2 * 2 + row % 2
+                for row in range(16) for col in range(16)]
+
+
+def extract_window_art(root, sprite_tiles, hud_tiles, font, line1):
+    """The game's font, the order menu's windows, the gauges' bars, the
+    loading screen's ground and the radar's."""
+    write_art(root, 'game', art_canvas(font, in_order(0, 79) + [None], 16,
+                                       5), line1,
+              'FontTiles in GamePalettes line 1: the order menu\'s text, '
+              'and the Esc screen\'s (tiles $6B1-$6FF)', kind='fonts',
+              names=GAME_FONT)
+
+    def hud(thing, cells, across, rows, source, names=()):
+        cells = [None if t is None else
+                 ((t & 0x7FF) - 0x500, bool(t & 0x800), bool(t & 0x1000))
+                 for t in cells]
+        write_art(root, thing, art_canvas(hud_tiles, cells, across, rows),
+                  line1, source, kind='windows', names=names)
+
+    hud('frame', [0x25FC, 0x25FD, 0x2DFC, 0x25AC,
+                  0x2DFE, None, 0x25FE, 0x25AD,
+                  0x35FC, 0x35FD, 0x3DFC, 0x25AE], 4, 3,
+        'HUDTiles $5AC-$5AE and $5FC-$5FE in GamePalettes line 1, each as '
+        'OrderMenu_DrawBorder flips it: the frame round the order menu\'s '
+        'radar and, carrying a unit, the second round the unit, the two '
+        'parted by the divider',
+        ['top left', 'top', 'top right', 'divider top',
+         'left', '', 'right', 'divider',
+         'bottom left', 'bottom', 'bottom right', 'divider bottom'])
+    hud('gauge', in_order(0x5B0, 15) + [None], 8, 2,
+        'HUDTiles $5B0-$5BE in GamePalettes line 1: a bar\'s cells '
+        '(HUD_QueueBar), named by the quarters of it that are full of those '
+        'the bar has there; "0 of 0" is past its end',
+        ['0 of 4', '1 of 4', '2 of 4', '3 of 4', '4 of 4', '0 of 3',
+         '0 of 2', '0 of 1', '1 of 3', '1 of 2', '1 of 1', '2 of 3',
+         '2 of 2', '3 of 3', '0 of 0', ''])
+    side = []
+    for left, right, fill in ((0x5D6, 0x5D9, 0x5DD), (0x5D7, 0x5DA, 0x5DE),
+                              (0x5D8, 0x5DB, 0x5DF), (0x5D7, 0x5DC, 0x5FB)):
+        side += [left, right] + [fill] * 6 + [right | 0x800, left | 0x800]
+    hud('side_panel', side, 10, 4,
+        'HUDTiles $5D6-$5DF and $5FB in GamePalettes line 1, by '
+        'SidePanelTiles: the panels either side of the order menu on a wide '
+        'screen, 6 times down')
+    hud('loading', [0x5FF], 1, 1,
+        'HUDTiles $5FF in GamePalettes line 1: all over the views while a '
+        'game loads (Screen_InitGame)')
+    write_art(root, 'blank', art_canvas(sprite_tiles,
+                                        in_order(0x4C0 - 0x240, 64), 8, 8),
+              line1,
+              'SpriteTiles $4C0-$4FF in GamePalettes line 1 (RadarBlank): '
+              'the order menu\'s radar of the units round the mech, before '
+              'their dots (art/sprites/radar_dot/)', kind='radar')
+    dots = []
+    for key, colour in (('p1', 5), ('p2', 3)):
+        dots.append((key, Image.new('P', (2, 2), colour)))
+    write_frames(root, 'sprites', 'radar_dot', dots, line1,
+                 'Radar_PlotRows\' 2 x 2 pixels, colours 5 and 3 of '
+                 'GamePalettes line 1: a side\'s units on the order menu\'s '
+                 'radar of what is round the mech')
 
 
 # (Session 89) The sprites as pictures (docs/hackable.md, step 3, piece 4):
@@ -1169,6 +1308,23 @@ ORDER_ICONS = [('bdf_1sd', 1), ('af_001a', 2), ('at_101', 3), ('df_f02a', 5),
                ('at_101h', 9), ('ba_001c', 10), ('unused_11', 11),
                ('pw_ss10', 15)]
 
+# (Session 92) The REPAIR patch's order RP-MC02 (the port's own), as
+# data/repair.json's "icon" has it.
+REPAIR_ICON = ('8888888888888888', '8..............8', '8.........88...8',
+               '8........88....8', '8........88..8.8', '8........88888.8',
+               '8.......88888..8', '8......888.....8', '8.....888......8',
+               '8....888.......8', '8...888........8', '8..888.........8',
+               '8.888..........8', '8.88...........8', '8..............8',
+               '8888888888888888')
+
+
+def drawn(rows):
+    """An indexed picture from rows of colours, '.' for 0."""
+    img = Image.new('P', (len(rows[0]), len(rows)), 0)
+    img.frombytes(bytes(0 if c == '.' else int(c, 16)
+                        for row in rows for c in row))
+    return img
+
 
 def extract_menu_art(root, sprite_tiles, icons, line1, line2, line3):
     """(Session 90) The order menu's pictures (art/menu/): the units that
@@ -1184,14 +1340,13 @@ def extract_menu_art(root, sprite_tiles, icons, line1, line2, line3):
                  team_colours(line2, line3))
     write_frames(root, 'menu', 'order_icon',
                  [(k, sprite_frame(icons, n * 4, 2, 2))
-                  for k, n in ORDER_ICONS], line1,
+                  for k, n in ORDER_ICONS] + [('rp_mc02',
+                                               drawn(REPAIR_ICON))], line1,
                  'HUDIcons in GamePalettes line 1: the order menu\'s icons, '
                  'by the order\'s name (OrderInfo); order 11 has no name and '
-                 'no unit takes it. The other orders\' are blank')
-
-
-def in_order(first, n):
-    return list(range(first, first + n))
+                 'no unit takes it. The other orders\' are blank. rp_mc02 is '
+                 'the REPAIR patch\'s (docs/repair.md), data/repair.json\'s '
+                 '"icon"')
 
 
 def menu_text(b):
@@ -1293,6 +1448,21 @@ def extract_title(rom, root):
                   'machine, the window (8, 22), 16 cells from tile $%X over '
                   '24, palette line 3; Title_CycleCopyright writes colours '
                   '6-14' % (who, first), slots=range(6, 15))
+    # (Session 92) The fonts, a sheet each.
+    write_art(root, 'menu', art_canvas(rom.rle('RLE_MenuGfx', 0),
+                                       in_order(0, 256), 16, 16),
+              menu_pal[:16],
+              'RLE_MenuGfx 0 in MenuPalette line 0: the options\' text and '
+              'frames, a set each for plain text, the cursor\'s (highlight), '
+              'maps and difficulties won, and the headings (title); drawn in '
+              'lines 0 and 1', kind='fonts', names=menu_font_names())
+    write_art(root, 'winner', art_canvas(rom.rle('RLE_WinnerFont', 0),
+                                         WINNER_CELLS, 16, 16),
+              winner_pal[32:],
+              'RLE_WinnerFont in WinnerPalette line 2: WINNER and the '
+              'results (M_PutBigChar), a character of 2 x 2 tiles whole; '
+              'drawn in lines 0 (red), 1 (white) and 2', kind='fonts',
+              names=winner_font_names(), cell=16)
     write_art(root, 'winner_photo',
               art_canvas(rom.rle('RLE_TankPhotos', 1), in_order(0, 1120),
                          40, 28),
@@ -1373,6 +1543,12 @@ def extract_ending(rom, root):
     write_picture(os.path.join(folder, 'forest.png'),
                   rom.lzw(rom.at('pack_forest'), 0), 40, 28,
                   palette_words(rom.block('ForestPalette', 0x20), 1))
+
+    write_art(root, 'story', art_canvas(font, in_order(0, 80), 16, 5),
+              text_pal,
+              'RLE_MenuGfx 3 in EndingTextPalette: the endings\' story and '
+              'staff roll; drawn in line 0 and, a heading of the roll, line '
+              '1', kind='fonts', names=story_font_names())   # (session 92)
 
     # (Session 87) The pictures, each as the screen shows its cells.
     write_art(root, 'ende',

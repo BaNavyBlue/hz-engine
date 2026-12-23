@@ -28,15 +28,17 @@
  * middles further apart, as UNITS has it for units on top of each other
  * (crowd.c, moves_off): they part, and neither goes further in.
  *
- * The pixels: assets.c keeps a byte a pixel row of each sprite tile and
- * mech frame tile (HzAssets.tile_rows, mech_rows), a bit set where the
- * colour isn't 0; a shape is up to 32 rows of 32 bits from those, as the
- * VDP lays the tiles out (down each column first, flips over the whole
- * sprite). A tile outside $240-$5FF (a mod's) counts as solid. */
+ * The pixels (session 93: the pictures', docs/hackable.md, step 3, piece
+ * 7): assets.c keeps where each frame is drawn (HzAssets.art_rows), a bit
+ * a pixel, so a unit drawn over in a mod is hit where its new picture is;
+ * a shape is up to 32 rows of 32 bits from those, flipped as the sprite
+ * is. A sprite with no picture counts as solid. */
 
 #include "game.h"
 
 #include <string.h>
+
+#define MECH_TILE 0x200     /* a mech's sprite: the frame it shows */
 
 bool hitmask_on(const HzGame *g)
 {
@@ -53,20 +55,6 @@ static u32 reverse32(u32 x)
     return (x >> 16) | (x << 16);
 }
 
-/* Row r of a tile: mech frame `frame`'s tile `tile` (0-15), or (frame
- * < 0) VRAM tile `tile`. */
-static u8 tile_row(const HzAssets *a, int frame, u16 tile, int r)
-{
-    if (frame >= 0) {
-        return a->mech_rows[frame][tile & 15][r];
-    }
-    tile &= 0x07FF;
-    if (tile < HZ_MASK_FIRST || tile >= HZ_MASK_FIRST + HZ_MASK_TILES) {
-        return 0xFF;
-    }
-    return a->tile_rows[tile - HZ_MASK_FIRST][r];
-}
-
 static void shape_start(HzShape *s, s16 x, s16 y, u8 size)
 {
     memset(s, 0, sizeof *s);
@@ -75,28 +63,30 @@ static void shape_start(HzShape *s, s16 x, s16 y, u8 size)
     s->size = size;
 }
 
-/* A sprite into s's rows: `attr` its tile and flips (bits 0-10, $800,
- * $1000), `size` its size word (bits 8-9 the height - 1 in tiles, 10-11
- * the width - 1), `frame` a mech frame or -1. */
-static void add_sprite(const HzAssets *a, HzShape *s, int frame, u16 attr,
-                       u16 size)
+/* A sprite into s's rows, as it is drawn: `attr` its tile, line and flips,
+ * `size` its size word (a colour table with it: the repair truck's, the
+ * mechanic's), `frame` the mech frame a mech's tile shows. (Session 93)
+ * Its shape is its picture's, the one the draw layer draws it from
+ * (sprite_art); one with no picture is solid. */
+static void add_sprite(const HzAssets *a, HzShape *s, u16 attr, u16 size,
+                       u16 frame)
 {
-    int w = ((size >> 10) & 3) + 1;
-    int h = ((size >> 8) & 3) + 1;
-    int wpx = w * 8;
-    int hpx = h * 8;
-    bool hf = (attr & 0x0800) != 0;
-    bool vf = (attr & 0x1000) != 0;
-    u16 base = (u16)(attr & 0x07FF);
+    const HzSprite word = { .size_link = size, .attr = attr };
+    const u16 frames[2] = { frame, frame };
+    Sprite o = sprite_from_ram(&word);
+    sprite_art(a, &o, frames);
+    const u32 *rows = (o.art != NULL) ? a->art_rows[o.art - a->art_frames]
+                                      : NULL;
+    int wpx = o.w * 8;
+    int hpx = o.h * 8;
+    u32 cols = ~0u << (32 - wpx);
     for (int dy = 0; dy < hpx; dy++) {
-        int sy = vf ? hpx - 1 - dy : dy;
-        u32 bits = 0;
-        for (int cx = 0; cx < w; cx++) {
-            u16 tile = (u16)(base + cx * h + (sy >> 3));
-            bits = (bits << 8) | tile_row(a, frame, tile, sy & 7);
+        int y = o.art_row * 8 + (o.flip_v ? hpx - 1 - dy : dy);
+        u32 bits = cols;
+        if (rows != NULL) {
+            bits = (y < HZ_ART_ROWS) ? (rows[y] << (o.art_col * 8)) & cols : 0;
         }
-        bits <<= 32 - wpx;
-        if (hf) {
+        if (o.flip_h) {
             bits = reverse32(bits) << (32 - wpx);
         }
         s->row[dy] |= bits;
@@ -125,9 +115,9 @@ static void clip(HzShape *s)
 void hitmask_unit(const HzGame *g, const HzUnit *u, HzShape *s)
 {
     shape_start(s, u->x, u->y, u->size);
-    add_sprite(g->assets, s, -1, u->sprite_attr, u->sprite_size);
+    add_sprite(g->assets, s, u->sprite_attr, u->sprite_size, 0);
     if (u->turret & 0x80) {
-        add_sprite(g->assets, s, -1, u->overlay_attr, u->sprite_size);
+        add_sprite(g->assets, s, u->overlay_attr, u->sprite_size, 0);
     }
     clip(s);
 }
@@ -147,10 +137,10 @@ void hitmask_unit_new(const HzGame *g, const HzUnit *u, u8 dir, s16 x,
         attr = row < HZ_UNIT_SPRITE_TYPES ? table[row][dir] : 0;
     }
     shape_start(s, x, y, u->size);
-    add_sprite(g->assets, s, -1, attr, u->sprite_size);
+    add_sprite(g->assets, s, attr, u->sprite_size, 0);
     u8 t = (u8)(u->turret & 0x7F);
     if ((u->turret & 0x80) && t < HZ_UNIT_SPRITE_TYPES) {
-        add_sprite(g->assets, s, -1, table[t][dir], u->sprite_size);
+        add_sprite(g->assets, s, table[t][dir], u->sprite_size, 0);
     }
     clip(s);
 }
@@ -160,7 +150,7 @@ void hitmask_mech(const HzGame *g, const HzMech *m, HzShape *s)
 {
     shape_start(s, m->x, m->y, m->size);
     u16 flips = m->form == HZ_FORM_ROBOT ? 0 : (u16)(m->frame & 0x1800);
-    add_sprite(g->assets, s, m->frame & (HZ_MECH_FRAMES - 1), flips, 0x0F00);
+    add_sprite(g->assets, s, (u16)(MECH_TILE | flips), 0x0F00, m->frame);
     clip(s);
 }
 
@@ -168,14 +158,14 @@ void hitmask_mech(const HzGame *g, const HzMech *m, HzShape *s)
 void hitmask_robot(const HzGame *g, const HzMech *m, HzShape *s)
 {
     shape_start(s, m->x, m->y, m->size);
-    add_sprite(g->assets, s, m->dir & 0x0F, 0, 0x0F00);
+    add_sprite(g->assets, s, MECH_TILE, 0x0F00, m->dir & 0x0F);
     clip(s);
 }
 
 void hitmask_shot(const HzGame *g, const HzShot *sh, HzShape *s)
 {
     shape_start(s, sh->x, sh->y, 8);
-    add_sprite(g->assets, s, -1, sh->attr, 0);
+    add_sprite(g->assets, s, sh->attr, 0, 0);
 }
 
 void hitmask_ref(const HzGame *g, HzRef id, HzShape *s)

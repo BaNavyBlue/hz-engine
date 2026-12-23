@@ -17,9 +17,14 @@
 #define PHOTO_TILE      0x100
 #define PHOTO_CELL      0x6100      /* palette 3, tile $100 */
 
+/* (Session 92) The font's sheet has its characters whole, 8 a row: tile n's
+ * part is quarter n % 4 of character n / 4. */
 static void put_cell(HzGame *g, int x, int y, u16 word)
 {
-    front_put(g, LAYER_B, x, y, word);
+    int n = (word & 0x7FF) - BIG_FONT_TILE;
+    int part = (n / 32 * 2 + n % 2) * 16 + n / 4 % 8 * 2 + n / 2 % 2;
+    front_put_part(g, LAYER_B, x, y, word, &g->assets->menu.art_winner_font,
+                   part);
 }
 
 /* M_PutBigChar ($56C78): c at the cursor on plane B, the cursor 2 cells

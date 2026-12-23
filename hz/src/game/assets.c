@@ -176,7 +176,8 @@ static bool load_picture(const char *path, u8 *out, int across, int rows,
  * (session 88) its "palette" is not 16 colours (CRAM words, as "$0EEE"),
  * and when the mask is another size or holds a colour past 15. The files are
  * read outside the network game's id (png.h): they change nothing a
- * network game compares. */
+ * network game compares but, with PIXELS, what is hit (session 93:
+ * shapes_build). */
 static bool json_number(const JsonValue *v, long *out);
 
 static void art_free(Picture *p)
@@ -2070,7 +2071,10 @@ static bool load_title(const char *dir, HzMenuAssets *m)
         || !load_art(dir, "screens", "copyright_japan", 192, 16,
                      &m->art_copyright[1])
         || !load_art(dir, "screens", "winner_photo", 320, 224,
-                     &m->art_winner_photo)) {
+                     &m->art_winner_photo)
+        || !load_art(dir, "fonts", "menu", 128, 128, &m->art_font)
+        || !load_art(dir, "fonts", "winner", 128, 128,
+                     &m->art_winner_font)) {        /* (session 92) */
         return false;
     }
     join(path, dir, "data/menu.json");
@@ -2303,7 +2307,8 @@ static bool load_ending(const char *dir, HzEndingAssets *e)
                   &e->art_pictures[0])
         || !load_art(dir, "screens", "grave", 320, 224, &e->art_pictures[1])
         || !load_art(dir, "screens", "forest", 320, 224, &e->art_forest)
-        || !load_art(dir, "screens", "ende", 128, 32, &e->art_ende)) {
+        || !load_art(dir, "screens", "ende", 128, 32, &e->art_ende)
+        || !load_art(dir, "fonts", "story", 128, 40, &e->art_font)) {
         return false;
     }
     static const char *const STORIES[2] = { "story_p1.txt", "story_p2.txt" };
@@ -2331,7 +2336,7 @@ static bool load_ending(const char *dir, HzEndingAssets *e)
         }                                                                \
     } while (0)
 
-/* (Session 75, HZ_FIX_PIXELS, hitmask.c) A packed 4 bpp tile's pixel
+/* (Session 75) A packed 4 bpp tile's pixel
  * rows as bits: bit 7 the left pixel, set where the colour isn't 0. */
 static void tile_bits(const u8 *tile, u8 out[8])
 {
@@ -2440,15 +2445,16 @@ static bool load_sprite_art(const char *dir, HzAssets *a)
     };
     /* The order menu's (session 90): the types with a picture of their own
      * there, and the orders whose icon isn't blank (order 11 has no name
-     * and no unit takes it). */
+     * and no unit takes it; session 92: 14's is the REPAIR patch's). */
     static const char *const MENU_UNIT[4] = {
         "infantry", "tax_52", "st_57u", "fwa"
     };
     static const char *const ICON[HZ_ART_ICONS] = {
         "bdf_1sd", "af_001a", "at_101", "df_f02a", "at_101h", "ba_001c",
-        "unused_11", "pw_ss10"
+        "unused_11", "pw_ss10", "rp_mc02"
     };
-    static const u8 ICON_ORDER[HZ_ART_ICONS] = { 1, 2, 3, 5, 9, 10, 11, 15 };
+    static const u8 ICON_ORDER[HZ_ART_ICONS] = { 1, 2, 3, 5, 9, 10, 11, 15,
+                                                 14 };
     static const char HEADING[] = "heading_%u";
     const ArtThing THINGS[] = {
         { "units", "amr_51d", 3, 3, 0 * 5, 5, 0x240, HEADING, NULL },
@@ -2512,6 +2518,21 @@ static bool load_sprite_art(const char *dir, HzAssets *a)
     return true;
 }
 
+/* (Session 92) The sheets the game's screens name parts of (docs/
+ * hackable.md, step 3, piece 6), and the radar round the mech. */
+static bool load_window_art(const char *dir, HzAssets *a)
+{
+    static const char *const SIDES[2] = { "p1", "p2" };
+    return load_art(dir, "fonts", "game", 128, 40, &a->art_font)
+        && load_art(dir, "windows", "frame", 32, 24, &a->art_frame)
+        && load_art(dir, "windows", "gauge", 64, 16, &a->art_gauge)
+        && load_art(dir, "windows", "side_panel", 80, 32, &a->art_side_panel)
+        && load_art(dir, "windows", "loading", 8, 8, &a->art_loading)
+        && load_art(dir, "radar", "blank", 64, 64, &a->art_radar_blank)
+        && load_frames(dir, "sprites", "radar_dot", VIDEO_DOT, VIDEO_DOT,
+                       SIDES, 2, a->art_radar_dot);
+}
+
 /* (Session 90) The pictures give way to a mod of the file they were made
  * from: where `file` is read from the mods folder, each of p[0..n-1] that
  * no mod changed goes, and what it showed is drawn from the tiles, as
@@ -2541,7 +2562,7 @@ static bool art_yields_all(const char *dir, HzAssets *a)
         { "tiles/hud", HZ_ART_EXPLOSION, HZ_ART_REPAIR },   /* $500 on */
         { "tiles/hud", HZ_ART_BULLET, HZ_ART_MENUUNIT },
         { "tiles/hud", HZ_ART_DIVIDER, HZ_ART_DIVIDER + 1 },
-        { "tiles/order_icons", HZ_ART_ICON, HZ_ART_DIVIDER },
+        { "tiles/order_icons", HZ_ART_ICON, HZ_ART_DIVIDER - 1 },
     };
     char file[64];
     for (size_t i = 0; i < sizeof FRAMES / sizeof FRAMES[0]; i++) {
@@ -2555,6 +2576,8 @@ static bool art_yields_all(const char *dir, HzAssets *a)
     /* the truck's and the mechanic's colours */
     art_yields(dir, "data/repair.json", &a->art_frames[HZ_ART_REPAIR],
                HZ_ART_BULLET - HZ_ART_REPAIR);
+    art_yields(dir, "data/repair.json",             /* (s. 92) its icon */
+               &a->art_frames[HZ_ART_DIVIDER - 1], 1);
     for (int n = 0; n < HZ_MAPS; n++) {
         snprintf(file, sizeof file, "maps/%s/radar.png", MAP_FOLDERS[n]);
         art_yields(dir, file, &a->map[n].art_radar, 1);
@@ -2591,11 +2614,107 @@ static bool art_yields_all(const char *dir, HzAssets *a)
         { "ending/grave.png", &e->art_pictures[1], 1 },
         { "ending/forest.png", &e->art_forest, 1 },
         { "ending/ende.png", &e->art_ende, 1 },
+        /* (Session 92) the fonts' and the windows' */
+        { "tiles/font.png", &a->art_font, 1 },
+        { "tiles/hud.png", &a->art_frame, 1 },
+        { "tiles/hud.json", &a->art_frame, 1 },
+        { "tiles/hud.png", &a->art_gauge, 1 },
+        { "tiles/hud.json", &a->art_gauge, 1 },
+        { "tiles/hud.png", &a->art_side_panel, 1 },
+        { "tiles/hud.json", &a->art_side_panel, 1 },
+        { "tiles/hud.png", &a->art_loading, 1 },
+        { "tiles/hud.json", &a->art_loading, 1 },
+        { "tiles/sprites.png", &a->art_radar_blank, 1 },
+        { "tiles/sprites.json", &a->art_radar_blank, 1 },
+        { "title/menu_font.png", &m->art_font, 1 },
+        { "title/winner_font.png", &m->art_winner_font, 1 },
+        { "ending/story_font.png", &e->art_font, 1 },
     };
     for (size_t i = 0; i < sizeof SCREENS / sizeof SCREENS[0]; i++) {
         art_yields(dir, SCREENS[i].file, SCREENS[i].p, SCREENS[i].n);
     }
     return true;
+}
+
+/* (Session 93) Frame `frame`'s shape as its tiles have it (tile_rows,
+ * mech_rows): the repair truck's the SUPPLY's, the mechanic's the
+ * INFANTRY's. */
+static void tiles_shape(const HzAssets *a, int frame, u32 rows[HZ_ART_ROWS])
+{
+    memset(rows, 0, HZ_ART_ROWS * sizeof rows[0]);
+    if (frame >= HZ_ART_MECH && frame < HZ_ART_EXPLOSION) {
+        for (int t = 0; t < 16; t++) {
+            for (int r = 0; r < 8; r++) {
+                rows[(t % 4) * 8 + r] |=
+                    (u32)a->mech_rows[frame - HZ_ART_MECH][t][r]
+                    << (24 - (t / 4) * 8);
+            }
+        }
+        return;
+    }
+    int from = frame;
+    if (frame >= HZ_ART_REPAIR && frame < HZ_ART_MECHANIC) {
+        from = frame - HZ_ART_REPAIR + HZ_ART_SUPPLY;
+    } else if (frame >= HZ_ART_MECHANIC && frame < HZ_ART_BULLET) {
+        from = frame - HZ_ART_MECHANIC + HZ_ART_INFANTRY;
+    }
+    for (int t = 0; t < HZ_MASK_TILES; t++) {
+        const HzSpriteArt *n = &a->sprite_art[t];
+        if (n->frame != from + 1) {
+            continue;
+        }
+        for (int r = 0; r < 8; r++) {
+            rows[n->row * 8 + r] |= (u32)a->tile_rows[t][r]
+                                    << (24 - n->col * 8);
+        }
+    }
+}
+
+bool hz_art_shape(HzAssets *a, int frame)
+{
+    u32 tiles[HZ_ART_ROWS];
+    u32 *rows = a->art_rows[frame];
+    const Picture *p = &a->art_frames[frame];
+    tiles_shape(a, frame, tiles);
+    if (p->entry == NULL) {
+        memcpy(rows, tiles, sizeof tiles);
+        return true;
+    }
+    memset(rows, 0, sizeof tiles);
+    for (int y = 0; y < p->h && y < HZ_ART_ROWS; y++) {
+        for (int x = 0; x < p->w && x < 32; x++) {
+            if (p->entry[y * p->w + x] != 0) {
+                rows[y] |= 0x80000000u >> x;
+            }
+        }
+    }
+    return memcmp(rows, tiles, sizeof tiles) == 0;
+}
+
+/* (Session 93) Every frame's shape. The pictures are outside the network
+ * game's id, but with PIXELS a game turns on their shapes: one drawn where
+ * its tiles aren't (a mod's), of a frame that is hit or hits, goes into
+ * the id. So units painted in other colours still play together, and one
+ * with another outline plays with who has it too. */
+static void shapes_build(HzAssets *a)
+{
+    for (int f = 0; f < HZ_ART_FRAMES; f++) {
+        bool same = hz_art_shape(a, f);
+        bool hit = f < HZ_ART_SHADOW            /* units, mech, blasts */
+                || (f >= HZ_ART_REPAIR && f < HZ_ART_BURST);    /* shots */
+        if (same || !hit) {
+            continue;
+        }
+        u8 b[2 + HZ_ART_ROWS * 4];
+        b[0] = (u8)(f >> 8);
+        b[1] = (u8)f;
+        for (int y = 0; y < HZ_ART_ROWS; y++) {
+            for (int k = 0; k < 4; k++) {
+                b[2 + y * 4 + k] = (u8)(a->art_rows[f][y] >> (24 - k * 8));
+            }
+        }
+        hz_file_hash_data(b, sizeof b);
+    }
 }
 
 /* (Session 87) The pictures' memory, from a load before. */
@@ -2615,6 +2734,15 @@ static void art_free_all(HzAssets *a)
     art_free(&a->ending.art_forest);
     art_free(&a->ending.art_ende);
     art_free(&a->art_hud_frame);                /* (session 88) */
+    Picture *const sheets[] = {                 /* (session 92) */
+        &a->art_font, &a->art_frame, &a->art_gauge, &a->art_side_panel,
+        &a->art_loading, &a->art_radar_blank, &a->art_radar_dot[0],
+        &a->art_radar_dot[1], &a->menu.art_font, &a->menu.art_winner_font,
+        &a->ending.art_font
+    };
+    for (size_t i = 0; i < sizeof sheets / sizeof sheets[0]; i++) {
+        art_free(sheets[i]);
+    }
     for (int n = 0; n < HZ_MAPS; n++) {
         art_free(&a->map[n].art_radar);
         blocks_art_free(&a->map[n].art_blocks);     /* (session 91) */
@@ -2642,7 +2770,7 @@ bool hz_assets_load(HzAssets *a, const char *dir)
                            HZ_SPRITE_TILE_BYTES / 32));
     STEP(load_sprite_sheet(tiles, "hud", a->hud_tiles, 0x500,
                            HZ_HUD_TILE_BYTES / 32));
-    tile_rows_build(a);             /* (session 75) HZ_FIX_PIXELS */
+    tile_rows_build(a);             /* (session 75) */
     STEP(load_sprite_art(dir, a));  /* (session 89) */
     STEP(load_sprite_sheet(tiles, "order_icons",&a->order_icons[0][0], 0,
                            HZ_ORDERS * HZ_ORDER_ICON_BYTES / 32));
@@ -2654,6 +2782,7 @@ bool hz_assets_load(HzAssets *a, const char *dir)
     /* (Session 88) the strip's picture */
     STEP(load_art(dir, "screens", "hud_frame", HZ_HUD_COLS * 8,
                   HZ_HUD_ROWS * 8, &a->art_hud_frame));
+    STEP(load_window_art(dir, a));      /* (session 92) */
     join(path, dir, "data/units.json");
     STEP(load_units(path, a));
     join(path, dir, "data/turrets.json");
@@ -2671,6 +2800,7 @@ bool hz_assets_load(HzAssets *a, const char *dir)
     STEP(load_title(dir, &a->menu));
     STEP(load_ending(dir, &a->ending));
     STEP(art_yields_all(dir, a));   /* (session 90) */
+    shapes_build(a);                /* (session 93) HZ_FIX_PIXELS */
     /* sound/: the songs and effects as text (docs/sound.md), built into
      * SoundData, the 32 KB the Z80 driver's bank window shows, or a window
      * per song once they outgrow it; songtext names the file and line of

@@ -61,8 +61,9 @@ static void print_b(HzGame *g, int x, int y, const u8 *codes, int n)
     HzFront *f = &g->front;
     front_cursor(g, x, y);
     for (int i = 0; i < n; i++) {
-        front_put(g, LAYER_B, f->cursor_x, y,
-                  (u16)(codes[i] - 0x30 + f->text_attr));
+        u16 word = (u16)(codes[i] - 0x30 + f->text_attr);
+        front_put_part(g, LAYER_B, f->cursor_x, y, word,
+                       &g->assets->ending.art_font, word & 0x7FF);
         f->cursor_x++;
     }
 }

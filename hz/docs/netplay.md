@@ -457,27 +457,19 @@ that doesn't wait (no vsync, a hidden window) is followed by a sleep to
 the clock. A frame that took long is caught up by at most a quarter of a
 second, the rest lost. `HZ_PACE=1` writes a line every 5 s of what the
 pace did (locked or free, the display's rate, frames shown and shown
-again, held back) and (session 82) how many frames the display may have
-queued, `in flight N`.
+again, held back).
 
-**On battery, a frame more in flight (session 82, as PS2's build 194).**
-On the Linux laptop on battery the game was "a little choppy", and smooth
-plugged in. There the game's light frames leave the GPU at its lowest
-clock and asleep between them, and a frame it wakes late for misses its
-refresh. SDL_GPU lets 2 frames be in flight by default. On battery the
-SDL3 platform sets 3, SDL's most (`SDL_SetGPUAllowedFramesInFlight`), so
-the game draws a frame further ahead and a late wake still lands in time.
-It costs a frame (16.7 ms) of latency, so plugged in it stays 2. A thread
-of its own reads `SDL_GetPowerInfo` every 5 s (it can be slow, and isn't
-thread safe), the next frame takes what it read, and a line says each
-change (`display: 3 frames in flight (on battery)`).
-`HZ_FRAMES_IN_FLIGHT=1`, `2` or `3` fixes the number, to try one against
-another; SDL_Renderer has no such setting (`in flight 0`). The music
-needs nothing of the kind: the driver runs on the audio thread on the
-audio's own clock (core/audio.h), so a missed refresh never holds it,
-where PS2's music moves in the game's ticks. In a network game the extra
-frame of latency is the local picture's alone: the lockstep and its
-delay are untouched.
+**A choppy picture: look for a system monitor first.** Session 82 put the
+Linux laptop's choppy game down to a GPU asleep between light frames on
+battery, and let SDL_GPU have 3 frames in flight there instead of its 2.
+It wasn't the battery: PS2's port, measured on the same laptop, missed as
+many refreshes plugged in, and the picture was smooth once a task manager
+left open on the desktop ("Task Manager OG") was closed. The third frame
+did nothing for the misses and cost a frame (16.7 ms) of latency, so it is
+out again (2026-12-22, with PS2's build 215), and `HZ_FRAMES_IN_FLIGHT`
+with it: SDL's 2 everywhere. The music was never touched by a missed
+refresh: the driver runs on the audio thread, on the audio's own clock
+(core/audio.h).
 
 **The network game: neither side waits.** Both machines run their own
 clocks at the game's rate (or their 60 Hz displays'). Two things the

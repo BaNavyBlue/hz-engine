@@ -498,8 +498,9 @@ hz_shot: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_shot.c $(HDRS)
 	$(CC) $(CFLAGS) -o $@ $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_shot.c $(LDLIBS)
 
 # (Session 90) Every sprite and menu picture (assets/art/units/, sprites/,
-# menu/) in each palette line and flip against the tiles it was made from,
-# then painted over in memory and the screen held to the paint
+# menu/), session 91's maps' blocks and session 92's fonts and windows
+# (fonts/, windows/) in each palette line and flip against the tiles it was
+# made from, then painted over in memory and the screen held to the paint
 # (tools/hz_artcheck.c; no ROM, 20 s).
 hz_artcheck: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_artcheck.c $(HDRS)
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) $(LDLIBS)
@@ -834,7 +835,8 @@ unitai: hz_unitai $(ROM)
 # every map and mode with each mech's menu poked closed, opening, open or
 # closing (rows, types, orders, money near the cost, carrying, destroyed,
 # radar), 1-24 frames of pads each; all of RAM and VRAM/CRAM/VSRAM byte
-# for byte after. 4 seeds x 400 cases, about 60 s.
+# for byte after, and the screen drawn from them (session 94). 4 seeds x
+# 400 cases, about 70 s.
 ordermenu: hz_ordermenu $(ROM)
 	test -f hz.sym || python3 tools/hzasm_check.py asm/hz.asm -o hz.md -s hz.sym
 	for s in 1 2 3 4; do \
@@ -846,7 +848,8 @@ ordermenu: hz_ordermenu $(ROM)
 # through tools/hz_front) against the original Menu_TitleFlow on
 # tools/m68krun.py (tools/hzfront_check.py): made-up scripts of pads (and
 # the title song's end), compared frame by frame -- VRAM, CRAM, VSRAM,
-# registers, every sound command, the options and record left; CONT stops
+# registers, the drawn screen (session 94), every sound command, the
+# options and record left; CONT stops
 # both (it loads saved games in the port, takes a password on the
 # cartridge), and a saved game's load is checked against Password_Check
 # accepting a password for the same record. About 4 minutes.
@@ -860,8 +863,9 @@ front: hz_front $(ROM)
 # The attract demos end to end (tools/hz_demo: the whole game from the
 # demo's setup, through its loading screen and Game_Start, to the title
 # again) against the original on tools/m68krun.py (tools/hzdemo_check.py):
-# every frame's VRAM, CRAM, VSRAM and registers, the state behind them
-# (globals, mechs, units, outposts) and every sound command, all 16 demos;
+# every frame's VRAM, CRAM, VSRAM and registers, the drawn screen (session
+# 94), the state behind them (globals, mechs, units, outposts) and every
+# sound command, all 16 demos;
 # then Start on demo 5's loading screen (back to the title) and in demo 6
 # (its end). The port's CHANGED points are patched into the original.
 # About 30 minutes: run it detached; DEMO_DONE=DIR skips the demos that
@@ -1040,7 +1044,8 @@ controls: hz_controls
 # tools/m68krun.py (tools/hzgameend_check.py): made-up states as Game_Over
 # leaves them (many with a record complete or one win short of it, so the
 # endings run) and pads, compared frame by frame -- VRAM, CRAM, VSRAM,
-# registers, every sound command, the options and record left; the
+# registers, the drawn screen (session 94), every sound command, the
+# options and record left; the
 # password the cartridge shows is skipped (the port saves the win).
 # About 7 minutes.
 gameend: hz_gameend $(ROM)
@@ -1089,8 +1094,8 @@ menu: hz_headless hz_sound hz_ymchan hz_rumble
 # good and broken, each in a scratch mods folder, against the game with
 # none: named in use or set aside, the same WAV and last frame or (a good
 # one) the one it changes different. tools/hzmods_check.py; no ROM.
-mods_check: hz_headless
-	python3 tools/hzmods_check.py ./hz_headless "$(ASSETS)"
+mods_check: hz_headless hz_gameid
+	python3 tools/hzmods_check.py ./hz_headless "$(ASSETS)" ./hz_gameid
 
 # Each map in modes 0-3 (none, P2's, P1's, no start units): the records
 # Game_Start leaves and ~9,000-14,000 spawn probes each (hz_shot

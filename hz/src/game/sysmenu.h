@@ -361,7 +361,20 @@ typedef struct {
     u16       colours[OVERLAY_COLOURS];   /* for OVERLAY_BASE + 0..15 */
     const u8 *font;             /* FontTiles */
     const u8 *hud;              /* HUDTiles: VRAM tiles $500-$5FF */
+    /* (Session 92) their pictures (docs/hackable.md, step 3, piece 6) */
+    const Picture *font_art;    /* the font's sheet */
+    const Picture *strip_art;   /* the HUD strip's */
+    const u16     *strip;       /* and the words of its HZ_HUD_ROWS x
+                                   HZ_HUD_COLS cells */
 } SysMenu;
+
+/* (Session 92) What the Esc screen and the notices are drawn on, a
+ * composed frame: its palette indices, and the colour of each pixel drawn
+ * (for video_frame_colour's `over`; the others are left as they are). */
+typedef struct {
+    u8   *idx;
+    Rgb8 *rgb;
+} SysMenuFrame;
 
 /* Closed, the defaults (TV aspect, windowed, 0 dB, controls_default, the
  * fixes on, the CRT off, RUMBLE MEDIUM), the art and colours from the
@@ -391,9 +404,9 @@ void sysmenu_tick(SysMenu *m, const Input *in);
  * SYSMENU_PAD_NAME. */
 void sysmenu_set_pad_name(SysMenu *m, int pad, const char *name);
 
-/* Draws the open menu over a composed frame (palette indices), in
- * OVERLAY_BASE + 0..15. */
-void sysmenu_draw(const SysMenu *m, u8 *indices);
+/* Draws the open menu over a composed frame, its indices in OVERLAY_BASE +
+ * 0..15. */
+void sysmenu_draw(const SysMenu *m, const SysMenuFrame *to);
 
 /* What a row shows, for the menu and the harness: the dB text ("-6 DB",
  * "OFF"), a CONTROLS slot's key ("-" when none), and (session 54) a
@@ -432,7 +445,7 @@ void sysmenu_pick_server(SysMenu *m);
 
 /* (Session 56) A notice over the frame, the menu closed: a window with
  * one or two lines (`line2` NULL or ""), e.g. WAITING FOR RIVAL. */
-void sysmenu_draw_notice(const SysMenu *m, u8 *indices, const char *line1,
-                         const char *line2);
+void sysmenu_draw_notice(const SysMenu *m, const SysMenuFrame *to,
+                         const char *line1, const char *line2);
 
 #endif /* HZ_SYSMENU_H */

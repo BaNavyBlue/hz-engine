@@ -810,6 +810,15 @@ typedef struct {
     u8  clear;              /* plane B's: the row or column to clear */
 } HzScrollQueue;
 
+/* (Session 92) A page of an order menu's radar (two of its rows of cells)
+ * as a picture: the map's or the blank one's (NULL: neither yet) and the
+ * dots plotted on it, 0 none, else a side + 1. For the drawing alone: in
+ * no hash. */
+typedef struct {
+    const Picture *picture;
+    u8 dots[VIDEO_DOT_ROWS][VIDEO_DOT_COLS];
+} HzRadarPage;
+
 /* A bar HUD_QueueBar queued for HUD_FlushBars (v_gauge_queue, 16 of $26
  * bytes): the cell count - 1 (as the dbf counts; 0 is a free entry), the
  * layer and cell of its first cell (the 68k keeps the VDP write command
@@ -1336,10 +1345,9 @@ struct HzGame {
     HzSprite      radar_sprites[2][HZ_RADAR_SPRITES]; /* v_radar_sprites1/2 */
     u8            radar_buf[2][HZ_RADAR_IMAGE];       /* v_radar_buf1/2: the
                                      order menus' radar tiles */
-    u8            radar_map[2];     /* (session 90) which of its four pages
-                                       are the map's image as it is (bit n:
-                                       page n), drawn from its picture; for
-                                       the drawing alone, in no hash */
+    HzRadarPage   radar_page[2][4]; /* (session 92) their four pages as
+                                       pictures */
+    HzRadarPage   radar_shown[2][4];    /* and as last put in the tiles */
     HzGaugeBar    gauge_queue[HZ_GAUGE_BARS];         /* v_gauge_queue */
     HzAnimTileJob anim_tile_queue[HZ_ANIM_RECORDS];   /* v_anim_tile_queue */
     u16           colour_cycle[2];  /* v_colour_cycle: ColourCycles' steps */

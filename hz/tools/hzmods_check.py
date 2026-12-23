@@ -3,7 +3,7 @@
 good and broken, each in a mods folder of its own beside the tree's
 assets, held to the game with none.
 
-    python3 tools/hzmods_check.py ./hz_headless assets
+    python3 tools/hzmods_check.py ./hz_headless assets [./hz_gameid]
 
 A case runs the title (900 frames, its song and into the attract demo; or
 300, the title screen itself) or a CPU game on ABGRUND (600 frames) in a
@@ -24,7 +24,16 @@ its own; the order menu's unit pictures. (Session 91) A map's blocks
 painted, in a colour no palette has, and so do the order menu's radar and
 the sea; a recoloured block sheet shows as the same recolouring of the tile
 sheet; what moves stands still where it is painted over or blocks.json says
-nothing moves.
+nothing moves. (Session 92) The fonts and the windows (art/fonts/,
+art/windows/): each painted over shows where the game draws it -- the order
+menu, its frame, panels and radars, the gauges, the loading screen, the
+options, an ending and the Esc screen -- and a font recoloured shows as the
+same recolouring of its tile sheet, on the Esc screen too. WINNER's font
+takes a whole game to reach: make artcheck paints that one. (Session 93)
+With hz_gameid, the network game's id of a copy of assets/ with one picture
+changed: a unit in other colours keeps it, a unit or a mech with another
+outline, which PIXELS hits, does not, and the jet's shadow, which nothing
+hits, does.
 """
 import hashlib
 import io
@@ -42,11 +51,23 @@ from PIL import Image
 HEADLESS = os.path.abspath(sys.argv[1] if len(sys.argv) > 1
                            else './hz_headless')
 ASSETS = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else 'assets')
+GAMEID = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else None
 SCENES = {'title': ([], 900), 'logo': ([], 300),
           'game': (['--map', '0', '--mode', '1'], 600),
           'menu': (['--map', '0', '--mode', '1'], 460,
                    '300:C,303:-,340:R,343:-'),
-          'sea': (['--map', '3', '--mode', '5'], 600)}
+          'sea': (['--map', '3', '--mode', '5'], 600),
+         # (session 92) Escape is the keyboard's; the options from the
+         # title; the wide order menu; the radar of what is round the mech
+         'esc': (['--map', '0', '--mode', '1'], 330, '', '300:E,303:-'),
+         'options': ([], 640, '420:S,426:-'),
+         'ending': (['--ending', 'p1'], 520),
+         'load': (['--map', '3', '--mode', '5'], 60),
+         'wide': (['--map', '3', '--mode', '5'], 420, '300:C,303:-'),
+         # P1 flown to where one of the CPU's units is in its reach
+         'near': (['--map', '0', '--mode', '1'], 730,
+                  '260:UL,540:-,550:C,553:-,580:D,583:-,595:D,598:-,'
+                  '610:R,613:-')}
 TITLE = 'sound/songs/00_jagd_flieger.txt'
 TITLE_TRK = 'sound/songs/00_jagd_flieger.trk'
 SONG1 = 'sound/songs/01_the_previous_war.txt'
@@ -80,8 +101,10 @@ def run(root, scene, mods):
     for k in ('HZ_KEYS', 'HZ_RAW', 'HZ_PAD1', 'HZ_PAD2', 'HZ_FRAMES_DIR',
               'HZ_DISPLAY'):
         env.pop(k, None)
-    if pad:                     # (session 90) P1's, held from each frame
+    if pad and pad[0]:          # (session 90) P1's, held from each frame
         env['HZ_PAD1'] = pad[0]
+    if len(pad) > 1:            # (session 92) the keyboard's
+        env['HZ_KEYS'] = pad[1]
     p = subprocess.run([HEADLESS, '--assets', ASSETS] + args, env=env,
                        capture_output=True, text=True, cwd=root)
     return (p.returncode, p.stderr, md5(os.path.join(root, 'out.wav')),
@@ -394,6 +417,59 @@ def unread(r):
     put(r, 'sound/songs/99_spare.txt', 'song  volume 80\n')
 
 
+# -- (session 92) the fonts and the windows ------------------------------
+
+MAGENTA = b'\xff\x00\xff\xff'
+FONT_ART = 'art/fonts/game/game.png'
+MENU_FONT_ART = 'art/fonts/menu/menu.png'
+STORY_FONT_ART = 'art/fonts/story/story.png'
+DOT_ART = ['art/sprites/radar_dot/radar_dot_%s.png' % n for n in ('p1', 'p2')]
+
+
+def painted(*rels):
+    """Every pixel each picture draws magenta."""
+    def setup(r):
+        for rel in rels:
+            img = Image.open(io.BytesIO(own(rel, binary=True)))
+            solid = Image.new('RGBA', img.size, tuple(MAGENTA))
+            out = Image.new('RGBA', img.size, (0, 0, 0, 0))
+            out.paste(solid, (0, 0), img.getchannel('A'))
+            put(r, rel, png_bytes(out))
+    return setup
+
+
+def font_broken(r):
+    put(r, FONT_ART, rgba_png(8, 8, MAGENTA))
+
+
+def font_sheet(r):
+    """The font's tile sheet with its cyan (colour 8) made colour 3."""
+    img = Image.open(io.BytesIO(own('tiles/font.png', binary=True)))
+    img.putdata([3 if i == 8 else i for i in img.tobytes()])
+    put(r, 'tiles/font.png', png_bytes(img))
+
+
+def font_as_sheet(r):
+    """The same recolouring of its picture."""
+    pal = Image.open(io.BytesIO(own('tiles/font.png',
+                                    binary=True))).getpalette()
+    old, new = (tuple(pal[c * 3:c * 3 + 3]) + (255,) for c in (8, 3))
+    img = Image.open(io.BytesIO(own(FONT_ART, binary=True)))
+    px = img.load()
+    for y in range(img.height):
+        for x in range(img.width):
+            if px[x, y] == old:
+                px[x, y] = new
+    put(r, FONT_ART, png_bytes(img))
+
+
+def menu_font_sheet(r):
+    """The options' tile sheet with its white (colour 15) made colour 5."""
+    img = Image.open(io.BytesIO(own('title/menu_font.png', binary=True)))
+    img.putdata([5 if i == 15 else i for i in img.tobytes()])
+    put(r, 'title/menu_font.png', png_bytes(img))
+
+
 def nothing(r):
     pass
 
@@ -439,6 +515,30 @@ CASES = [
     ('sea_painted', 'sea', sea_painted, [SEA + 'blocks.png'], [], 'magenta'),
     ('sea_painted_still', 'sea', sea_painted_still,
      [SEA + 'blocks.png', SEA + 'blocks.json'], [], '@sea_painted'),
+    ('font', 'menu', painted(FONT_ART), [FONT_ART], [], 'magenta'),
+    ('font_esc', 'esc', painted(FONT_ART), [FONT_ART], [], 'magenta'),
+    ('font_broken', 'menu', font_broken, [], [FONT_ART], ''),
+    ('font_sheet', 'menu', font_sheet, ['tiles/font.png'], [], 'png'),
+    ('font_as_sheet', 'menu', font_as_sheet, [FONT_ART], [], '@font_sheet'),
+    ('font_sheet_esc', 'esc', font_sheet, ['tiles/font.png'], [], 'png'),
+    ('font_as_sheet_esc', 'esc', font_as_sheet, [FONT_ART], [],
+     '@font_sheet_esc'),
+    ('menu_font', 'options', painted(MENU_FONT_ART), [MENU_FONT_ART], [],
+     'magenta'),
+    ('menu_font_sheet', 'options', menu_font_sheet, ['title/menu_font.png'],
+     [], 'png'),
+    ('story_font', 'ending', painted(STORY_FONT_ART), [STORY_FONT_ART], [],
+     'magenta'),
+] + [
+    (name, scene, painted(*rels), rels, [], 'magenta')
+    for name, scene, rels in (
+        ('frame', 'menu', ['art/windows/frame/frame.png']),
+        ('gauge', 'game', ['art/windows/gauge/gauge.png']),
+        ('side_panel', 'wide', ['art/windows/side_panel/side_panel.png']),
+        ('loading', 'load', ['art/windows/loading/loading.png']),
+        ('radar_blank', 'near', ['art/radar/blank/blank.png']),
+        ('radar_dot', 'near', DOT_ART))
+] + [
     ('json_broken', 'game', json_broken, [], ['data/units.json'], ''),
     ('json_refused', 'game', json_refused, [], ['data/units.json'], ''),
     ('map', 'game', map_good, ['maps/0_abgrund/palette.png'], [], 'png'),
@@ -446,6 +546,55 @@ CASES = [
      ''),
     ('unread', 'title', unread, [], [], ''),
 ]
+
+
+def recoloured(img):
+    """(Session 93) Every pixel drawn magenta, the outline as it was."""
+    img.putdata([(255, 0, 255, 255) if p[3] else p for p in img.getdata()])
+
+
+def squared(img):
+    """(Session 93) Drawn all over: another outline."""
+    img.paste((255, 0, 255, 255), (0, 0, img.width, img.height))
+
+
+# name, picture, what is done to it, whether the id stays
+IDS = [
+    ('id_recoloured', AMR_ART[0], recoloured, True),
+    ('id_unit', AMR_ART[0], squared, False),
+    ('id_mech', 'art/sprites/mech/mech_00.png', squared, False),
+    ('id_missile', 'art/sprites/missile/missile_p1_heading_0.png', squared,
+     False),
+    ('id_shadow', SHADOW_ART, squared, True),
+]
+
+
+def ids(top):
+    """(Session 93) IDS on one copy of assets/, a picture at a time.
+    How many fail."""
+    copy = os.path.join(top, 'ids')
+    shutil.copytree(ASSETS, copy)
+
+    def game_id():
+        p = subprocess.run([GAMEID, copy], capture_output=True, text=True)
+        return p.stdout.split()[0] if p.returncode == 0 else None
+
+    stock = game_id()
+    failures = 0
+    for name, rel, change, stays in IDS:
+        path = os.path.join(copy, rel)
+        with Image.open(path) as im:
+            img = im.convert('RGBA')
+        change(img)
+        img.save(path)
+        got = game_id()
+        shutil.copyfile(os.path.join(ASSETS, rel), path)
+        ok = stock is not None and got is not None and (got == stock) == stays
+        print('%-22s %s  %s, %s' % (name, 'ok' if ok else 'FAILED', got,
+                                    'the stock id' if got == stock
+                                    else 'not the stock id'))
+        failures += not ok
+    return failures
 
 
 def main():
@@ -523,6 +672,9 @@ def main():
                 failures += 1
                 print('    ' + err.strip().replace('\n', '\n    '))
         total = len(CASES) + len(SCENES)
+        if GAMEID is not None:          # (session 93)
+            failures += ids(top)
+            total += len(IDS)
         print('%d of %d agree' % (total - failures, total))
         return 1 if failures else 0
     finally:

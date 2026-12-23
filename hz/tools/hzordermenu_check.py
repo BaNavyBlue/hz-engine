@@ -14,7 +14,10 @@ RAM (but v_textbuf and v_dma_word, the original's scratch, and the
 stack) and the VDP's
 VRAM, CRAM, VSRAM and registers (but 1 and the DMA registers 19-23: the
 module turns the display off and on for its fills, which the port has no
-need to do).
+need to do). (Session 94) And the screen the port draws, from its pictures,
+against the one the original's video memory makes (tools/hzscreen.py), in
+colour, both with the display on and no sprites (the menu's are the
+frame's, made elsewhere).
 
 The port's CHANGED point is applied to the original as a patch:
 OrderMenu_DrawCursor, carrying, takes any row other than 1 or 2 as 1 (the
@@ -42,7 +45,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import numpy as np                                      # noqa: E402
 import hzlayer                                          # noqa: E402
+import hzscreen                                         # noqa: E402
 import m68krun                                          # noqa: E402
 
 RAM_SIZE = 0x10000
@@ -65,6 +70,9 @@ class Vdp:
         self.addr = 0
         self.fill = False
         self.held = hzlayer.Held(self.regs[5])
+        # (Session 94) The bytes last written by Radar_UploadPage.
+        self.radar = bytearray(0x10000)
+        self.uploading = 0
 
     def control(self, w):
         if self.pending is not None:
@@ -98,6 +106,7 @@ class Vdp:
             for _ in range(n + 1):
                 self.vram[a & 0xFFFF] = (w >> 8) & 0xFF
                 self.held.wrote(a & 0xFFFF)
+                self.radar[a & 0xFFFF] = 0
                 a += inc if inc else 1
             self.addr = a & 0xFFFF
             return
@@ -117,6 +126,7 @@ class Vdp:
             self.vram[a + 1] = w & 0xFF
             self.held.wrote(a)
             self.held.wrote(a + 1)
+            self.radar[a] = self.radar[a + 1] = self.uploading
         self.addr = (self.addr + inc) & 0xFFFF
 
 
@@ -161,7 +171,7 @@ class Cpu(m68krun.M68k):
 
 
 def read_cases(f_in, f_out):
-    """(frames, pads, ram, vdp) before; (ram, vdp) after the port."""
+    """(frames, pads, ram, vdp) before; (ram, vdp, screen) after the port."""
     while True:
         b = f_in.read(1)
         if not b:
@@ -172,8 +182,9 @@ def read_cases(f_in, f_out):
         vdp_in = read_vdp(f_in)
         ram_out = f_out.read(RAM_SIZE)
         vdp_out = read_vdp(f_out)
+        screen = f_out.read(320 * 224 * 3)
         yield [(pads[i * 2], pads[i * 2 + 1]) for i in range(n)], ram, \
-            vdp_in, ram_out, vdp_out
+            vdp_in, ram_out, vdp_out, screen
 
 
 def read_vdp(f):
@@ -193,6 +204,9 @@ class Original:
         self.input = sym['OrderMenu_Input']
         self.update = sym['OrderMenu_UpdateBoth']
         self.cursor_store = sym['OrderMenu_DrawCursor.store']
+        lo = sym['Radar_UploadPage']
+        self.upload = lo, min(a for n, a in sym.items()
+                              if a > lo and '.' not in n)
         self.hits = 0
 
     def run(self, frames, ram, vdp, seen=None):
@@ -200,10 +214,12 @@ class Original:
         cpu.ram = bytearray(ram)
         cpu.vdp = Vdp(*vdp)
         store = self.cursor_store
+        lo, hi = self.upload
 
         def trace(c, insn):
             if seen is not None:
                 seen.add(insn.addr)
+            c.vdp.uploading = lo <= insn.addr < hi
             if insn.addr == store:
                 # CHANGED (order_menu.c draw_cursor): carrying, any row
                 # other than 1 or 2 becomes 1
@@ -229,8 +245,10 @@ class Original:
                     r[base] = flags | 0x40
             cpu.call(self.update)
         v = cpu.vdp
-        return bytes(cpu.ram), (bytes(v.vram), v.cram, v.vsram, v.regs), \
-            cpu.count
+        after = (bytes(v.vram), v.cram, v.vsram, list(v.regs))
+        v.regs[1] |= 0x40               # the screen on, as the port's is
+        return bytes(cpu.ram), after, cpu.count, hzscreen.rgb(v, []), \
+            v.radar
 
 
 def describe_ram(a):
@@ -280,6 +298,40 @@ def compare(ram_ours, vdp_ours, ram_theirs, vdp_theirs):
             diffs.append('register %d: port $%02X, original $%02X'
                          % (i, ro[i], rt[i]))
     return diffs
+
+
+def radar_tiles():
+    """The tiles the menus keep the radar in: on the cartridge their VRAM is
+    cells of the planes nothing shows while a menu is open (order_menu.c,
+    RADAR_CELLS); in the port nothing is shared."""
+    tiles = [0x602 + n // 16 * 0x20 + n % 16 // 2 * 4 + n % 2
+             for n in range(64)]
+    tiles += [0x760 + n for n in range(32)]
+    tiles += [0x783 + n * 4 for n in range(32)]
+    return tiles
+
+
+RADAR_TILES = radar_tiles()
+RADAR_BYTES = [t * 32 + b for t in RADAR_TILES for b in range(32)]
+
+
+def screens_differ(ours, theirs, vdp, radar):
+    """(Session 94) The port's screen against the original's (RGB): the
+    first difference (None: alike) and the pixels it left out. A poked
+    case can show cells the radar's tiles are in, or a radar whose tiles
+    cells were written over (closed with no redraw, say), which no game
+    does (hzdemo_check compares whole screens): those pixels aren't
+    compared, so the radar is where the case put it up itself."""
+    o, t = (np.frombuffer(s, np.uint8).reshape(224, 320, 3).copy()
+            for s in (ours, theirs))
+    vram, _, vsram, regs = vdp
+    stale = [t for t in RADAR_TILES
+             if not all(radar[t * 32:t * 32 + 32])]
+    hidden = hzscreen.shows(regs, vram, vsram, RADAR_BYTES, stale)
+    left = int(((o != t).any(axis=2) & hidden).sum())
+    o[hidden] = t[hidden]
+    return (None if (o == t).all() else hzscreen.first_difference(o, t),
+            left)
 
 
 def describe_case(frames, ram):
@@ -366,11 +418,15 @@ def main():
     bad = 0
     n = 0
     insns = 0
+    left_cases = 0
+    left_pixels = 0
     frames_run = 0
     with open(f_in, 'rb') as fi, open(f_out, 'rb') as fo:
-        for frames, ram, vdp_in, ram_out, vdp_out in read_cases(fi, fo):
+        for frames, ram, vdp_in, ram_out, vdp_out, screen in read_cases(
+                fi, fo):
             try:
-                ram_t, vdp_t, count = orig.run(frames, ram, vdp_in, seen)
+                ram_t, vdp_t, count, screen_t, radar = orig.run(
+                    frames, ram, vdp_in, seen)
             except m68krun.M68kError as e:
                 print('case %d: the original stopped: %s' % (n, e))
                 for line in describe_case(frames, ram):
@@ -381,6 +437,12 @@ def main():
             insns += count
             frames_run += len(frames)
             diffs = compare(ram_out, vdp_out, ram_t, vdp_t)
+            if screen != screen_t:                      # (session 94)
+                d, left = screens_differ(screen, screen_t, vdp_t, radar)
+                left_cases += 1 if left else 0
+                left_pixels += left
+                if d is not None:
+                    diffs.append('the screen: ' + d)
             if diffs:
                 bad += 1
                 if bad <= 5:
@@ -395,8 +457,10 @@ def main():
             os.remove(f)
         os.rmdir(folder)
     print('seed %d: %d cases, %d frames, %d differ; %d instructions of the '
-          'original; CHANGED patch hit %d' % (seed, n, frames_run, bad, insns,
-                                              orig.hits))
+          'original; CHANGED patch hit %d; %d differing pixels over the '
+          "radar's tiles left out, in %d cases"
+          % (seed, n, frames_run, bad, insns, orig.hits, left_pixels,
+             left_cases))
     if coverage:
         report_coverage(rom, sym, seen)
     return 1 if bad else 0

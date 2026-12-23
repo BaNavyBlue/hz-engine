@@ -65,6 +65,10 @@ void front_blank_planes(HzGame *g);         /* M_BlankPlanes */
  * layer filled with one cell. */
 void front_tiles(HzGame *g, u16 first, const u8 *src, u32 bytes);
 void front_put(HzGame *g, LayerId layer, int col, int row, u16 word);
+/* (Session 92) ... showing part `part` of `sheet` (a font's: docs/
+ * hackable.md, step 3, piece 6). */
+void front_put_part(HzGame *g, LayerId layer, int col, int row, u16 word,
+                    const Picture *sheet, int part);
 void front_picture(HzGame *g, LayerId layer, int col, int row, u16 first,
                    int across, int rows);
 void front_fill(HzGame *g, LayerId layer, int row, int rows, u16 word);

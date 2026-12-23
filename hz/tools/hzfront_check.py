@@ -13,7 +13,9 @@ with the order menu check's model of the VDP's ports, and compares frame
 by frame: all of VRAM (by CRC; the first differing address is found by
 dumping the port's), CRAM, VSRAM and the registers as each frame shows
 them, every sound command and the frame it went at, and at the end the
-result, v_options, the win record and the sfx queue.
+result, v_options, the win record and the sfx queue. (Session 94) And the
+screen itself: the colours of the port's drawn frame, from its pictures,
+against those the original's video memory makes (tools/hzscreen.py).
 
 CONT differs on purpose: on the cartridge it takes a password, in the port
 it loads a saved game (src/game/saves.h). A run stops on both sides as
@@ -57,6 +59,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import hzlayer                                          # noqa: E402
+import hzscreen                                         # noqa: E402
 import m68krun                                          # noqa: E402
 from hzordermenu_check import Vdp                       # noqa: E402
 
@@ -149,15 +152,17 @@ class Cpu(m68krun.M68k):
         v = self.vdp
         vs = b''.join(w.to_bytes(2, 'big') for w in v.vsram)
         cut = hzlayer.link5(v.vram, v.regs[5]) == 0     # (no HBlank here)
-        self.frames.append('%08X %s %08X %s %08X' % (
+        drawn = hzlayer.sprites(v.vram, v.regs[5], cut)
+        self.frames.append('%08X %s %08X %s %08X %08X' % (
             v.held.crc(v.vram),
             ''.join('%03X' % (c & 0x0EEE) for c in v.cram),
             zlib.crc32(vs) & 0xFFFFFFFF,
             ''.join('%02X' % r for r in v.regs),
-            hzlayer.sprites_crc(v.vram, v.regs[5], cut)))
+            hzlayer.sprites_crc(v.vram, v.regs[5], cut),
+            hzscreen.crc(v.vram, v.regs, v.vsram, v.cram, drawn)))
         k = len(self.frames) - 1
         if self.script.get('dump') == k:
-            self.dump = bytes(v.held.vram(v.vram))
+            self.dump = bytes(v.held.vram(v.vram)) + hzscreen.rgb(v, drawn)
         self.pads = self.script['pads'][k] if k < len(
             self.script['pads']) else 0
         if len(self.frames) >= len(self.script['pads']):
@@ -430,15 +435,17 @@ def first_vram_diff(hz_front, assets, script_path, frame, theirs):
     for a in range(0x10000):
         if ours[a] != theirs[a]:
             n = sum(1 for k in range(0x10000) if ours[k] != theirs[k])
-            return 'VRAM $%04X: port $%02X, original $%02X (%d bytes differ)' \
-                % (a, ours[a], theirs[a], n)
-    return 'VRAM: no difference at the dump'
+            return ('VRAM $%04X: port $%02X, original $%02X (%d bytes '
+                    'differ); the screen: %s'
+                    % (a, ours[a], theirs[a], n,
+                       hzscreen.dumped(ours, theirs)))
+    return 'the screen: ' + hzscreen.dumped(ours, theirs)
 
 
 def describe_frame(ours, theirs):
     o, t = ours.split(), theirs.split()
     names = ['VRAM CRC', 'CRAM', 'VSRAM CRC', 'registers',
-             'sprites as drawn']
+             'sprites as drawn', 'the screen']
     out = []
     for i, n in enumerate(names):
         if o[i] != t[i]:
@@ -513,7 +520,8 @@ def main():
                 if ours[k] != theirs[k]:
                     problem = 'frame %d: %s' % (k, describe_frame(
                         ours[k], theirs[k]))
-                    if ours[k].split()[0] != theirs[k].split()[0]:
+                    if ours[k].split()[0] != theirs[k].split()[0] \
+                            or ours[k].split()[5] != theirs[k].split()[5]:
                         script['dump'] = k
                         cpu2, _ = run_original(rom, sym, script)
                         problem += '; ' + first_vram_diff(

@@ -214,7 +214,9 @@ static bool pictures(HzEx *x)
       && ex_write_palette(x, "palettes/copyright_cycle.png", copy_cycle, 23,
                           23);
     ok = ok && art(x, tank, n0, logo, n1, gfx, n2, tank2, n5, photo, title,
-                   photo2);
+                   photo2)
+         && ex_menu_font_art(x, font, n3, menu)     /* (session 92) */
+         && ex_winner_font_art(x, wfont, n4, winner + 32);
     free(tank);
     free(logo);
     free(gfx);

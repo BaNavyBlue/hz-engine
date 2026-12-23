@@ -77,6 +77,7 @@ static bool pictures(HzEx *x)
       && ex_write_picture(x, "ending/grave.png", p1, n3, 40, 28, grave, 16)
       && ex_write_picture(x, "ending/forest.png", forest, n4, 40, 28,
                           forest_pal, 16)
+      && ex_story_font_art(x, font, n0, text)   /* (session 92) */
       /* (Session 87) The pictures, each as the screen shows its cells. */
       && ex_write_art(x, "screens", "ende", ende, n1, NULL, 0, 16, 4, text,
                       0,

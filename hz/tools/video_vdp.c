@@ -160,14 +160,42 @@ void video_vdp_watch(VideoVdp *w, Video *video, Vdp *vdp)
 
 u32 video_vdp_crc32(const u8 *p, size_t n)
 {
-    u32 c = 0xFFFFFFFFu;
-    for (size_t i = 0; i < n; i++) {
-        c ^= p[i];
-        for (int k = 0; k < 8; k++) {
-            c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1)));
+    static u32 table[256];
+    if (table[1] == 0) {
+        for (u32 i = 0; i < 256; i++) {
+            u32 c = i;
+            for (int k = 0; k < 8; k++) {
+                c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1)));
+            }
+            table[i] = c;
         }
     }
+    u32 c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; i++) {
+        c = table[(c ^ p[i]) & 0xFF] ^ (c >> 8);
+    }
     return ~c;
+}
+
+void video_vdp_screen(const Video *v, u8 out[SCREEN_W * SCREEN_H * 3])
+{
+    static u8 idx[SCREEN_W * SCREEN_H];
+    static VideoPictureFrame pics;
+    static Rgb8 rgb[SCREEN_W * SCREEN_H];
+    video_compose_pictures(v, idx, &pics);
+    video_frame_colour(v, idx, &pics, NULL, NULL, rgb);
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        out[i * 3] = rgb[i].r;
+        out[i * 3 + 1] = rgb[i].g;
+        out[i * 3 + 2] = rgb[i].b;
+    }
+}
+
+u32 video_vdp_screen_crc(const Video *v)
+{
+    static u8 screen[SCREEN_W * SCREEN_H * 3];
+    video_vdp_screen(v, screen);
+    return video_vdp_crc32(screen, sizeof screen);
 }
 
 void video_vdp_vram(const VideoVdp *w, u8 out[VDP_VRAM_SIZE])
@@ -300,5 +328,6 @@ void video_vdp_frame_line(const VideoVdp *w, const Video *v, FILE *f)
     for (int i = 0; i < VDP_REG_COUNT; i++) {
         fprintf(f, "%02X", d->reg[i]);
     }
-    fprintf(f, " %08X", (unsigned)video_sprites_crc(v));
+    fprintf(f, " %08X %08X", (unsigned)video_sprites_crc(v),
+            (unsigned)video_vdp_screen_crc(v));
 }
