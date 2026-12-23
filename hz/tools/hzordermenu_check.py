@@ -30,8 +30,9 @@ register 23's mode $80 makes the next data write a fill: (register 19-20)
 + 1 bytes of the value's high byte from the address, stepping by register
 15. Data writes go to VRAM (a word, byte-swapped at an odd address, as
 tools/hz_vdp.c), CRAM or VSRAM, then the address steps by register 15.
-Which VRAM bytes are a sprite table's is kept too (tools/hzlayer.py: the
-front's and the game end's checks leave them out).
+VRAM is compared where it holds cells and the scroll (tools/hzlayer.py's
+Cells); (session 95) the tiles the original starts with are the
+cartridge's sheets, which the port hasn't (tools/old_tiles.h).
 Reading the control port gives 0 (no DMA running). The RAM routine
 v_dma_trigger ($FFF8F2: move.w #v_dma_word,(a6) / rts) is run as what it
 does.
@@ -69,10 +70,7 @@ class Vdp:
         self.code = 1
         self.addr = 0
         self.fill = False
-        self.held = hzlayer.Held(self.regs[5])
-        # (Session 94) The bytes last written by Radar_UploadPage.
-        self.radar = bytearray(0x10000)
-        self.uploading = 0
+        self.cells = hzlayer.Cells(self.regs[5])
 
     def control(self, w):
         if self.pending is not None:
@@ -92,7 +90,7 @@ class Vdp:
             if r < 24:
                 self.regs[r] = w & 0xFF
                 if r == 5:
-                    self.held.table(w & 0xFF)
+                    self.cells.table(w & 0xFF)
             return
         self.pending = w
 
@@ -105,8 +103,7 @@ class Vdp:
             a = self.addr
             for _ in range(n + 1):
                 self.vram[a & 0xFFFF] = (w >> 8) & 0xFF
-                self.held.wrote(a & 0xFFFF)
-                self.radar[a & 0xFFFF] = 0
+                self.cells.wrote(a & 0xFFFF)
                 a += inc if inc else 1
             self.addr = a & 0xFFFF
             return
@@ -124,9 +121,8 @@ class Vdp:
             a &= 0xFFFE
             self.vram[a] = w >> 8
             self.vram[a + 1] = w & 0xFF
-            self.held.wrote(a)
-            self.held.wrote(a + 1)
-            self.radar[a] = self.radar[a + 1] = self.uploading
+            self.cells.wrote(a)
+            self.cells.wrote(a + 1)
         self.addr = (self.addr + inc) & 0xFFFF
 
 
@@ -171,7 +167,8 @@ class Cpu(m68krun.M68k):
 
 
 def read_cases(f_in, f_out):
-    """(frames, pads, ram, vdp) before; (ram, vdp, screen) after the port."""
+    """(frames, pads, ram, vdp, tiles) before, `tiles` the VRAM bytes that
+    are a radar's; (ram, vdp, screen) after the port."""
     while True:
         b = f_in.read(1)
         if not b:
@@ -179,7 +176,7 @@ def read_cases(f_in, f_out):
         n = b[0]
         pads = f_in.read(n * 2)
         ram = f_in.read(RAM_SIZE)
-        vdp_in = read_vdp(f_in)
+        vdp_in = read_vdp(f_in) + (f_in.read(0x10000),)
         ram_out = f_out.read(RAM_SIZE)
         vdp_out = read_vdp(f_out)
         screen = f_out.read(320 * 224 * 3)
@@ -204,22 +201,21 @@ class Original:
         self.input = sym['OrderMenu_Input']
         self.update = sym['OrderMenu_UpdateBoth']
         self.cursor_store = sym['OrderMenu_DrawCursor.store']
-        lo = sym['Radar_UploadPage']
-        self.upload = lo, min(a for n, a in sym.items()
-                              if a > lo and '.' not in n)
+        self.upload = hzlayer.radar_routine(sym)
         self.hits = 0
 
     def run(self, frames, ram, vdp, seen=None):
         cpu = Cpu(self.rom)
         cpu.ram = bytearray(ram)
-        cpu.vdp = Vdp(*vdp)
+        cpu.vdp = Vdp(*vdp[:4])
+        cpu.vdp.cells.tile[:] = vdp[4]
         store = self.cursor_store
         lo, hi = self.upload
 
         def trace(c, insn):
             if seen is not None:
                 seen.add(insn.addr)
-            c.vdp.uploading = lo <= insn.addr < hi
+            c.vdp.cells.tiles = lo <= insn.addr < hi
             if insn.addr == store:
                 # CHANGED (order_menu.c draw_cursor): carrying, any row
                 # other than 1 or 2 becomes 1
@@ -245,10 +241,11 @@ class Original:
                     r[base] = flags | 0x40
             cpu.call(self.update)
         v = cpu.vdp
-        after = (bytes(v.vram), v.cram, v.vsram, list(v.regs))
+        after = (bytes(v.cells.vram(v.vram)), v.cram, v.vsram, list(v.regs))
+        whole = bytes(v.vram)
         v.regs[1] |= 0x40               # the screen on, as the port's is
         return bytes(cpu.ram), after, cpu.count, hzscreen.rgb(v, []), \
-            v.radar
+            whole, v.cells.tile
 
 
 def describe_ram(a):
@@ -425,7 +422,7 @@ def main():
         for frames, ram, vdp_in, ram_out, vdp_out, screen in read_cases(
                 fi, fo):
             try:
-                ram_t, vdp_t, count, screen_t, radar = orig.run(
+                ram_t, vdp_t, count, screen_t, whole, radar = orig.run(
                     frames, ram, vdp_in, seen)
             except m68krun.M68kError as e:
                 print('case %d: the original stopped: %s' % (n, e))
@@ -438,7 +435,8 @@ def main():
             frames_run += len(frames)
             diffs = compare(ram_out, vdp_out, ram_t, vdp_t)
             if screen != screen_t:                      # (session 94)
-                d, left = screens_differ(screen, screen_t, vdp_t, radar)
+                d, left = screens_differ(screen, screen_t,
+                                         (whole,) + vdp_t[1:], radar)
                 left_cases += 1 if left else 0
                 left_pixels += left
                 if d is not None:

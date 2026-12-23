@@ -104,22 +104,16 @@ static void put_cells(HzGame *g, At at, const u16 *words, int n)
 }
 
 /* (Session 92) A cell showing part `part` of `sheet` (docs/hackable.md,
- * step 3, piece 6), whose tile is `word`'s. */
+ * step 3, piece 6), where the cartridge has `word`'s tile. */
 static void put_part(HzGame *g, At at, u16 word, const Picture *sheet,
                      int part)
 {
     video_set_part(g->video, at.layer, at.col, at.row, word, sheet, part);
 }
 
-/* Tiles' pictures from tile `first` on (`bytes` / 32 of them). */
-static void put_tiles(HzGame *g, u16 first, const u8 *src, u32 bytes)
-{
-    video_load_tiles(g->video, first, src, bytes / 32);
-}
-
 /* (Session 90) The across x rows cells from (col, row) drawn from their
- * picture (docs/hackable.md, step 3, piece 4), whose tiles, from the first
- * cell's `word`, go down each column; none: from their tiles. */
+ * picture (docs/hackable.md, step 3, piece 4), whose tiles on the
+ * cartridge, from the first cell's `word`, go down each column. */
 static void bind_picture(HzGame *g, const Picture *p, LayerId plane, int col,
                          int row, u16 word, int across, int rows)
 {
@@ -136,41 +130,43 @@ static void bind_picture(HzGame *g, const Picture *p, LayerId plane, int col,
     video_picture_bind(g->video, &b);
 }
 
-/* (Session 90) Order `order`'s icon, whose tiles are at `word`'s, from its
- * picture where its cells are, (col, row) on the menu's plane; (session
- * 92) order 14's is the REPAIR patch's, while it is on. */
+/* (Session 90) Order `order`'s icon where its cells are, (col, row) on the
+ * menu's plane, the first `word`; (session 92) order 14's is the REPAIR
+ * patch's, while it is on; (session 95) an order with none: nothing there,
+ * whatever was. */
 static void bind_icon(HzGame *g, const HzMech *m, u8 order, int col, int row,
                       u16 word)
 {
     const HzAssets *a = g->assets;
     u8 n = a->icon_art[order & 0x0F];
-    bool own = order_icon_for(g, order) == a->order_icons[order & 0x0F];
-    if (n == 0 || own == ((order & 0x0F) == ORDER_REPAIR)) {
+    if (n == 0 || ((order & 0x0F) == ORDER_REPAIR && !repair_on(g))) {
+        video_picture_unbind(g->video, menu_layer(m), col, row);
         return;
     }
     bind_picture(g, &a->art_frames[HZ_ART_ICON + n - 1], menu_layer(m), col,
                  row, word, 2, 2);
 }
 
-/* The tile whose 32 bytes are, on the cartridge, cells 0-15 of `layer`'s
- * row `row` (its tiles and the game screen's layers share VRAM: layer A
- * from tile $600, B from $700, the window from $780; four tiles a row). */
-static u16 row_tile(LayerId layer, int row)
-{
-    static const u16 FIRST[LAYER_COUNT] = { 0x700, 0x600, 0x780 };
-    return (u16)(FIRST[layer] + row * 4);
-}
+#define RADAR_COL 2             /* the radar's first cell on its layer */
+#define RADAR_ROW 0x0F
 
 /* Half the layer (VDP_Fill2K's DMA fill of $800 bytes): the 16 rows from
- * `row`, clear. QUIRK: the radar keeps its tiles in those rows' unseen
- * cells (radar_tile_at), so the fill clears the radar's tiles there too.
- * Closing shows it: the top half's fill wipes the split view A radar's
- * top rows a frame before the bottom half's clears their cells, so the
- * radar goes blank for that frame. */
-static void clear_rows(HzGame *g, LayerId layer, int row)
+ * `row`, clear. QUIRK: the split view A's radar keeps its tiles in those
+ * rows' unseen cells (RADAR_CELLS: two of its four pages in each half), so
+ * the fill clears them there too. Closing shows it: the top half's fill
+ * wipes the radar's top half a frame before the bottom half's clears its
+ * cells, so that much of it goes blank for that frame. (Session 95) Here:
+ * those two pages' pictures let go of. */
+static void clear_rows(HzGame *g, const HzMech *m, int row)
 {
+    LayerId layer = menu_layer(m);
     video_fill_rows(g->video, layer, row, 16, cell_from_word(0));
-    video_clear_tiles(g->video, row_tile(layer, row), 16 * 4);
+    if (g->split_screen && m->view == 0) {
+        for (int page = row / 8; page < row / 8 + 2; page++) {
+            video_picture_unbind(g->video, layer, RADAR_COL,
+                                 RADAR_ROW + page * 2);
+        }
+    }
 }
 
 /* The nametable word for a character of the game's font (FontTiles,
@@ -248,7 +244,8 @@ static u8 next_in_mask(u16 mask, u8 from, int step)
 }
 
 #define REPAIR_MENU_TILE 0x3CC  /* (session 72) the repair truck's
-                                   picture: 9 of the 32 blank tiles */
+                                   picture's cells: 9 of the cartridge's 32
+                                   blank tiles, which nothing draws */
 
 static const HzUnitStats *type_stats(const HzGame *g, u8 type)
 {
@@ -268,21 +265,7 @@ static void draw_picture(HzGame *g, const HzMech *m, int col, int row,
     int art;                    /* (session 90) its picture: the frame its
                                    tile names, as a sprite's */
     if (type == UNIT_REPAIR && repair_on(g)) {
-        /* (session 72) REPAIR: the SUPPLY's picture in the truck's
-         * colours. A layer's cells have no colour table (video.h), so
-         * the 9 tiles go, recoloured, into the blank sprite tiles
-         * ($3CC on: nothing draws them). At each drawing: a network game
-         * compares what the draw layer holds (statehash.c). */
-        const u8 *colours = g->assets->repair.colours[0];
-        const u8 *src = g->assets->sprite_tiles
-                        + (UNIT_MENU_TILES[UNIT_SUPPLY] - 0x240) * 32;
-        u8 pic[9 * 32];
-        for (int i = 0; i < 9 * 32; i++) {
-            pic[i] = (u8)((colours[src[i] >> 4] << 4)
-                          | colours[src[i] & 0x0F]);
-        }
-        tile = REPAIR_MENU_TILE;
-        put_tiles(g, REPAIR_MENU_TILE, pic, sizeof pic);
+        tile = REPAIR_MENU_TILE;                        /* (session 72) */
         art = HZ_ART_REPAIR;
     } else {
         art = g->assets->sprite_art[tile - HZ_MASK_FIRST].frame - 1;
@@ -296,11 +279,14 @@ static void draw_picture(HzGame *g, const HzMech *m, int col, int row,
     if (art >= 0) {
         bind_picture(g, &g->assets->art_frames[art], menu_layer(m), col, row,
                      tile, 3, 3);
+    } else {
+        video_picture_unbind(g->video, menu_layer(m), col, row);
     }
 }
 
-/* A 2 x 2 icon whose tiles are at `tile` (down each column). */
-static void draw_icon_cells(HzGame *g, LayerId plane, int col, int row, u16 tile)
+/* A 2 x 2 icon's cells, `tile` on (down each column). */
+static void draw_icon_cells(HzGame *g, LayerId plane, int col, int row,
+                            u16 tile)
 {
     u16 top[2] = { tile, (u16)(tile + 2) };
     u16 bottom[2] = { (u16)(tile + 1), (u16)(tile + 3) };
@@ -359,9 +345,9 @@ static void draw_unit_choice(HzGame *g, HzMech *m)
     print_number5(g, menu_layer(m), 7, 3, mn->price);
 }
 
-/* OrderMenu_DrawOrder: the picked order's icon (to its tiles, $6A1 or
- * view B's $6A9), its name at (6, 5) and fee at (7, 6), and that fee as
- * mech_order_fee. */
+/* OrderMenu_DrawOrder: the picked order's icon (on the cartridge to its
+ * tiles, $6A1 or view B's $6A9), its name at (6, 5) and fee at (7, 6), and
+ * that fee as mech_order_fee. */
 static void draw_order_choice(HzGame *g, HzMech *m)
 {
     HzOrderMenu *mn = &m->menu;
@@ -370,8 +356,6 @@ static void draw_order_choice(HzGame *g, HzMech *m)
     /* UNKNOWN: an order past $F would read past OrderInfo / HUDIcons; the
      * menu keeps it within 0-$F. */
     const HzOrderInfo *info = order_info_for(g, order);    /* (s. 72) */
-    put_tiles(g, (m->view == 0) ? 0x6A1 : 0x6A9,
-              order_icon_for(g, order), HZ_ORDER_ICON_BYTES);
     bind_icon(g, m, order, 2, 5, (m->view == 0) ? 0x26A1 : 0x26A9);
     print_chars(g, menu_layer(m), 6, 5, info->name, HZ_ORDER_NAME);
     mn->fee = info->fee;
@@ -451,16 +435,14 @@ static void draw_radar_mode(HzGame *g, HzMech *m)
                (mn->radar_mode != 0) ? 0x2E : 0x2D);
 }
 
-/* OrderMenu_DrawCarriedIcon: the carried unit's order icon into its
- * tiles ($6A5, view B's $6AD). Not carrying: nothing. */
+/* OrderMenu_DrawCarriedIcon: the carried unit's order icon (tiles $6A5,
+ * view B's $6AD). Not carrying: nothing. */
 static void draw_carried_icon(HzGame *g, HzMech *m)
 {
     if (!carrying(m)) {
         return;
     }
     m->menu.carried_order_shown = m->carried_order;
-    put_tiles(g, (m->view == 0) ? 0x6A5 : 0x6AD,
-              order_icon_for(g, m->carried_order), HZ_ORDER_ICON_BYTES);
     bind_icon(g, m, m->carried_order, 0x0E, 0x10,
               (m->view == 0) ? 0x26A5 : 0x26AD);
 }
@@ -609,21 +591,16 @@ static void draw_side_panels(HzGame *g)
 
 /* -- the radar ------------------------------------------------------------ */
 
-/* The radar image is 64 x 64 pixels, 8 x 8 tiles kept in the mech's
- * buffer (v_radar_buf1, view 1's v_radar_buf2) in four pages of two tile
- * rows. Mode 0 (units near the mech) starts each refresh from RadarBlank
- * and plots the units in the 32 x 32 grid cells round it, 2 x 2 pixels a
- * cell; mode 1 (the map) is the map's radar image, with the posts and the
- * mechs as sprites. The tiles go into VRAM nobody else uses while the menu
- * is open: split view A, plane A's unseen columns 32-63; otherwise the
- * block at $EC00 and the window plane's spare cells. */
+/* The radar image is 64 x 64 pixels, 8 x 8 tiles, on the cartridge kept in
+ * the mech's buffer (v_radar_buf1, view 1's v_radar_buf2) in four pages of
+ * two tile rows; (session 92) here each page is a picture and the dots on
+ * it. Mode 0 (units near the mech) starts each refresh from RadarBlank and
+ * plots the units in the 32 x 32 grid cells round it, 2 x 2 pixels a cell;
+ * mode 1 (the map) is the map's radar image, with the posts and the mechs
+ * as sprites. The cartridge puts the tiles into VRAM nobody else uses while
+ * the menu is open: split view A, plane A's unseen columns 32-63;
+ * otherwise the block at $EC00 and the window plane's spare cells. */
 
-static u8 *radar_buffer(HzGame *g, const HzMech *m)
-{
-    return g->radar_buf[(m->view == 0) ? 0 : 1];
-}
-
-/* (Session 92) The buffer's pages as pictures. */
 static HzRadarPage *radar_pages(HzGame *g, const HzMech *m)
 {
     return g->radar_page[(m->view == 0) ? 0 : 1];
@@ -633,22 +610,44 @@ static HzRadarPage *radar_pages(HzGame *g, const HzMech *m)
  * image. */
 static void radar_load_page(HzGame *g, const HzMech *m, int page)
 {
-    const u8 *src = (m->menu.radar_mode != 0)
-                  ? g->assets->map[g->map & 7].radar
-                  : g->assets->sprite_tiles + (0x4C0 - 0x240) * 32;
-    memcpy(radar_buffer(g, m) + page * 0x200, src + page * 0x200, 0x200);
-    HzRadarPage *shown = &radar_pages(g, m)[page];
-    memset(shown, 0, sizeof *shown);
-    shown->picture = (m->menu.radar_mode != 0)
-                   ? &g->assets->map[g->map & 7].art_radar
-                   : &g->assets->art_radar_blank;
+    HzRadarPage *p = &radar_pages(g, m)[page];
+    memset(p, 0, sizeof *p);
+    p->map = m->menu.radar_mode != 0;
+    p->picture = p->map ? &g->assets->map[g->map & 7].art_radar
+                        : &g->assets->art_radar_blank;
+}
+
+/* (Session 95) Is byte `at` of the radars' two buffers on the cartridge
+ * (HZ_RADAR_IMAGE bytes each: 32 a tile, two pixels a byte) not 0? The CPU
+ * reads them past the grid's end (mech_ai.c's cell_occupied). The maps'
+ * images have no byte of 0, all eight. RadarBlank is clear but for a square
+ * of 16 x 16 pixels round its middle, its outline drawn; a dot fills whole
+ * bytes. By the cartridge's own two images, so a mod's pictures change
+ * nothing here. */
+bool radar_byte_drawn(const HzGame *g, int at)
+{
+    const HzRadarPage *p = &g->radar_page[at / HZ_RADAR_IMAGE]
+                                         [at % HZ_RADAR_IMAGE / 0x200];
+    if (p->picture == NULL) {
+        return false;                       /* not loaded: clear */
+    }
+    if (p->map) {
+        return true;
+    }
+    int tile = at % HZ_RADAR_IMAGE / 32;
+    int pair = tile % 8 * 4 + at % 4;       /* of pixels, across */
+    int line = tile / 8 * 8 + at % 32 / 4;
+    if (p->dots[line / VIDEO_DOT % VIDEO_DOT_ROWS][pair] != 0) {
+        return true;
+    }
+    return pair >= 12 && pair <= 19 && line >= 24 && line <= 39
+        && (pair == 12 || pair == 19 || line == 24 || line == 39);
 }
 
 /* Units in grid rows first..first+count-1 of the 32 x 32 round the mech's
  * cell, as 2 x 2 dots: colour 5 for side 1, 3 for side 2. */
 static void radar_plot_rows(HzGame *g, const HzMech *m, int first, int count)
 {
-    u8 *buf = radar_buffer(g, m);
     int cx = (u16)m->x >> 5;
     int cy = (u16)m->y >> 5;
     for (int r = first; r < first + count; r++) {
@@ -675,11 +674,6 @@ static void radar_plot_rows(HzGame *g, const HzMech *m, int first, int count)
                 }
                 side = id.side;
             }
-            u8 dot = side ? 0x33 : 0x55;
-            int off = ((r & 0x1C) << 6) + ((r & 3) << 3)
-                    + ((c & 0x1C) << 3) + (c & 3);
-            buf[off & 0x7FF] = dot;
-            buf[(off & 0x7FF) + 4] = dot;
             radar_pages(g, m)[r / VIDEO_DOT_ROWS]
                 .dots[r % VIDEO_DOT_ROWS][c] = (u8)(side + 1);  /* (s. 92) */
         }
@@ -768,8 +762,8 @@ static void radar_plot_part(HzGame *g, HzMech *m, int part)
     }
 }
 
-/* The tile buffer tile n (0-63) goes to. The radar's tiles take tile
- * numbers whose 32 bytes are cells of the planes nothing shows while the
+/* The tile buffer tile n (0-63) goes to, and so the radar's cells. They are
+ * tiles whose 32 bytes are cells of the planes nothing shows while the
  * menu is open (on the cartridge tiles and the planes' cells share VRAM):
  * split view A's in layer A's columns 32-63, two tiles to a row of cells
  * ($602 on); the others in layer B's rows 24-31 ($760-$77F) and the
@@ -805,17 +799,12 @@ static const u16 *radar_cells(const HzGame *g, const HzMech *m, int mode)
     return RADAR_CELLS[mode == 0][g->split_screen && m->view == 0];
 }
 
-static u16 radar_tile_at(const HzGame *g, const HzMech *m, int n)
-{
-    return radar_cells(g, m, 1)[n];
-}
-
 static LayerId radar_plane(const HzGame *g, const HzMech *m)
 {
     return (g->split_screen && m->view != 0) ? LAYER_B : LAYER_A;
 }
 
-/* (Session 90) Page `page` of the radar, as it was last put in its tiles:
+/* (Session 90) Page `page` of the radar, as it was last shown:
  * its two rows of cells drawn from the picture it was loaded from (assets/
  * art/radar/: the map's, whose posts and mechs are sprites, or, session
  * 92, the blank one) and the dots plotted on it since. Not by the mode:
@@ -832,8 +821,8 @@ static void radar_bind_page(HzGame *g, const HzMech *m, int page)
     b.dot = g->assets->art_radar_dot;
     memcpy(b.dots, shown->dots, sizeof b.dots);
     b.layer = radar_plane(g, m);
-    b.col = 2;
-    b.row = (s16)(0x0F + page * 2);
+    b.col = RADAR_COL;
+    b.row = (s16)(RADAR_ROW + page * 2);
     b.across = 8;
     b.rows = 2;
     b.words = radar_cells(g, m, m->menu.radar_mode) + page * 16;
@@ -841,18 +830,17 @@ static void radar_bind_page(HzGame *g, const HzMech *m, int page)
     video_picture_bind(g->video, &b);
 }
 
-/* Radar_UploadPage: page `page`'s 16 tiles into place. */
+/* Radar_UploadPage: page `page`'s 16 tiles into place: the page as it is
+ * now is the one shown. */
 static void radar_upload_page(HzGame *g, const HzMech *m, int page)
 {
     /* the split view A path always takes buffer 1; the others take view
      * 1's buffer 2 in split screen, else buffer 1 */
-    const u8 *buf = (g->split_screen && m->view != 0) ? g->radar_buf[1]
-                                                      : g->radar_buf[0];
-    for (int n = page * 16; n < page * 16 + 16; n++) {
-        put_tiles(g, radar_tile_at(g, m, n), buf + n * 32, 32);
-    }
     int buffer = g->split_screen && m->view != 0;
     g->radar_shown[buffer][page] = g->radar_page[buffer][page];
+    for (int n = page * 16; n < page * 16 + 16; n++) {
+        video_note_tiles(g->video, radar_cells(g, m, 1)[n], 1);
+    }
 }
 
 /* Radar_DrawFrame / Radar_DrawPage: the radar's cells (rows first..last)
@@ -863,7 +851,8 @@ static void radar_draw_rows(HzGame *g, const HzMech *m, int first, int count)
     LayerId plane = radar_plane(g, m);
     const u16 *cells = radar_cells(g, m, m->menu.radar_mode);
     for (int r = first; r < first + count; r++) {
-        put_cells(g, cell_at(plane, 2, 0x0F + r), cells + r * 8, 8);
+        put_cells(g, cell_at(plane, RADAR_COL, RADAR_ROW + r),
+                  cells + r * 8, 8);
     }
     for (int page = first / 2; page * 2 < first + count; page++) {
         radar_bind_page(g, m, page);
@@ -1098,7 +1087,7 @@ static void open_clear_top(HzGame *g, HzMech *m)
                                                                     : 0);
         g->scroll_y[plane] = -0x20;
     }
-    clear_rows(g, menu_layer(m), 0);
+    clear_rows(g, m, 0);
     radar_load_page(g, m, 0);
     radar_load_page(g, m, 1);
 }
@@ -1106,7 +1095,7 @@ static void open_clear_top(HzGame *g, HzMech *m)
 /* OrderMenu_Open1 / Open1B: the bottom half cleared, pages 2-3 loaded. */
 static void open_clear_bottom(HzGame *g, HzMech *m)
 {
-    clear_rows(g, menu_layer(m), 16);
+    clear_rows(g, m, 16);
     radar_load_page(g, m, 2);
     radar_load_page(g, m, 3);
 }
@@ -1248,14 +1237,14 @@ static void closed(HzMech *m)
 static void close_clear_top(HzGame *g, HzMech *m)
 {
     int plane = (m->view == 0) ? 0 : 1;
-    clear_rows(g, menu_layer(m), 0);
+    clear_rows(g, m, 0);
     g->scroll_x[plane] = (s16)((m->menu.scroll_x & 7) + 8);
     g->scroll_y[plane] = (s16)((m->menu.scroll_y & 7) + 8);
 }
 
 static void close_clear_bottom(HzGame *g, HzMech *m)
 {
-    clear_rows(g, menu_layer(m), 16);
+    clear_rows(g, m, 16);
 }
 
 /* OrderMenu_CloseStep: mech_menu_step counts $F down. Split screen, one

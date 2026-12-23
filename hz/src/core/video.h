@@ -6,16 +6,23 @@
 
 /* The draw layer (docs/hackable.md, step 1), PS2's video.h in shape: "a
  * semantic layer, not a VDP emulation". The game says what it wants drawn
- * -- tiles, the cells of three layers, each layer's scroll, the colours,
- * the frame's sprites in screen pixels, the screen on or off -- and
+ * -- the cells of three layers, each layer's scroll, the colours, the
+ * frame's sprites in screen pixels, the screen on or off -- and
  * video_compose works out the pixels. No VRAM addresses, no register
- * writes, no DMA, no sprite table: a cell is (layer, column, row), a tile
- * its number, a sprite where it is on the screen.
+ * writes, no DMA, no sprite table: a cell is (layer, column, row), a
+ * sprite where it is on the screen.
  *
- * What is kept from the hardware: the indexed pipeline -- 8 x 8 tiles of
- * 4-bit colours, colour 0 clear, four palette lines of 16 -- because the
+ * (Session 95) Everything drawn is a picture (Picture, below): a cell a
+ * part of a sheet, a place of a map block, or one of the cells a picture
+ * is bound over; a sprite a frame. There are no tiles: a cell or a sprite
+ * that names no picture draws nothing. A cell keeps the tile number the
+ * cartridge had there, by which a bound picture's cells are known (and the
+ * checks compare them), a sprite likewise.
+ *
+ * What is kept from the hardware: four palette lines of 16 colours, colour
+ * 0 clear, one of which each pixel of a picture stands for, because the
  * game's fades and colour cycles are arithmetic on palette entries, as
- * PS2's are; and tile numbers, which the art keeps until step 3 (pictures).
+ * PS2's are.
  *
  * The layers, back to front (with each cell's priority, as PS2's):
  *   LAYER_B  a scrolled layer: view B in a split game; the menus' picture
@@ -35,8 +42,6 @@
 #define SCREEN_H    224
 #define TILE_W      8
 #define TILE_H      8
-#define TILE_BYTES  32      /* a tile as the game's data packs it */
-#define VIDEO_TILES 2048    /* tile numbers 0-$7FF */
 #define PLANE_COLS  64
 #define PLANE_ROWS  32
 #define VIDEO_COLOURS 64    /* four palette lines of 16 */
@@ -64,7 +69,7 @@ typedef enum {
 } LayerId;
 
 typedef struct {
-    u16 tile;           /* 0-$7FF */
+    u16 tile;           /* 0-$7FF: the cartridge's tile there */
     u8  pal    : 2;     /* palette line */
     u8  prio   : 1;     /* in front of the sprites without it */
     u8  flip_h : 1;
@@ -73,15 +78,14 @@ typedef struct {
 
 typedef struct Picture Picture;
 
-/* A sprite: w x h tiles from `tile`, running down each column first.
- * (Session 89) And the frame it is drawn from (docs/hackable.md, step 3,
- * piece 4): `art`, a picture of the thing it shows -- a unit's heading,
- * a mech's frame -- or the piece of one at (art_col, art_row) tiles in it
- * (the debris), flipped as the sprite is. (Session 90) The compositor
- * draws the picture: what is drawn, its colours and the palette entry
- * each is (Picture's `entry`). The tiles stay beside it as the reference
- * until piece 7: the colour check proves the two alike. NULL: its tiles
- * alone. */
+/* A sprite: w x h tiles, on the cartridge from `tile` on, running down each
+ * column first. (Session 89) And the frame it is drawn from (docs/
+ * hackable.md, step 3, piece 4): `art`, a picture of the thing it shows --
+ * a unit's heading, a mech's frame -- or the piece of one at (art_col,
+ * art_row) tiles in it (the debris), flipped as the sprite is. (Session
+ * 90) The compositor draws the picture: what is drawn, its colours and the
+ * palette entry each is (Picture's `entry`). (Session 95) NULL: nothing is
+ * drawn, and VideoPictureFrame's `undrawn` counts it. */
 typedef struct {
     s16 x, y;           /* screen pixels, its top left */
     u16 tile;
@@ -90,8 +94,10 @@ typedef struct {
     u8  prio   : 1;
     u8  flip_h : 1;
     u8  flip_v : 1;
-    u8  colours;        /* (session 72) the colour table its pixels go
-                           through (video_sprite_colours); 0: none */
+    u8  colours;        /* (session 72) whose colours its tiles are drawn
+                           in: 1 the repair truck's, 2 its mechanic's, 0
+                           their own; (session 95) it only picks the frame
+                           (sprites.c's sprite_art) */
     const Picture *art; /* (session 89) its frame; NULL: none */
     u8  art_col, art_row;
 } Sprite;
@@ -101,9 +107,8 @@ typedef struct {
  * the art's own colour as loaded, a colour an effect writes (a colour
  * cycle: a glow), or the art's colour under the game's fades, worked out
  * as colour maths on the art's colour -- kept beside the palette and never
- * read from it. While the art is indexed, an entry's shade gives the
- * colour of every pixel drawn with it; once the art is pictures, the same
- * steps work on each picture pixel's own colour. On the ladder's levels
+ * read from it. The same steps work on each picture pixel's own colour. On
+ * the ladder's levels
  * each step is the game's palette arithmetic exactly, so the colour plane
  * equals the palette through the DAC (video_colour_check proves it on
  * every frame the checks compose). */
@@ -183,7 +188,7 @@ struct Picture {
                            `art` and `own`, through the fades); otherwise
                            -- a line cleared, another screen's palette
                            left in it, a palette a mod changed, a glow --
-                           the entry's, as its tile would */
+                           the entry's */
     u8  *team;          /* (session 89) its team mask: w * h colours
                            (1-15) whose colour at the pixel is the side's,
                            the entry's in the palette line it is drawn in
@@ -191,17 +196,15 @@ struct Picture {
                            team mask"), 0 where the picture's own shows;
                            NULL: none */
     u16  team_colours;  /* (session 89) the colours its thing's team masks
-                           name, all its frames' (bit n: colour n): a
-                           pixel drawn in one that its mask leaves out is
-                           a stray (the colour check) */
+                           name, all its frames' (bit n: colour n): no
+                           pixel its mask leaves out is taken for one
+                           (video_picture_entries) */
     u8  *entry;         /* (session 90) w * h: the colour (1-15, of the
                            palette line it is drawn in) each pixel is, 0
                            where nothing is drawn: video_picture_entries;
                            (session 91) PICTURE_PLAIN with it where no mask
                            names the pixel and it is painted in just that
                            colour of `palette` */
-    bool mod;           /* (session 90) one of its files is the mods
-                           folder's (src/game/assets.c) */
 };
 
 /* (Session 90) Works out p's `entry` from the rest of it, once its pixels,
@@ -211,8 +214,8 @@ struct Picture {
  * colour the palette doesn't have, the nearest: the pixel shows as it is
  * painted while that entry holds its colour (`palette`), and fades with
  * it. The masks' colours are only the masks' to name. Two entries of one
- * colour: the first (ENDE's 7 and 12, the photos' blacks: for a picture
- * over cells the tile says which). False when out of memory. */
+ * colour (ENDE's 7 and 12, the photos' blacks): the first. False when out
+ * of memory. */
 bool video_picture_entries(Picture *p);
 
 /* (Session 89) A pixel a sprite's picture gave (VideoPictureFrame's
@@ -264,12 +267,12 @@ typedef struct {
  * VideoPicture). Where cell (c, r) of the binding -- layer cell (col + c,
  * row + r), wrapping -- holds the cell word the picture was made from
  * (`word` + r * across + c, or words[r * across + c]; the priority bit
- * aside) and its tile has not changed since the binding, the compositor
- * draws the picture there: (session 90) what is drawn, its colours and
- * their entries (Picture's `entry`). The tiles stay the reference: the
- * colour check (video_colour_check) proves the picture is the tiles
- * through the palette. A pixel whose entry an effect has lit shows the
- * glow's colour, as a tile's would. */
+ * aside), the compositor draws the picture there: (session 90) what is
+ * drawn, its colours and their entries (Picture's `entry`). (Session 95)
+ * It is there until another is bound from the same cell, or it is let go
+ * of (video_picture_unbind, video_pictures_clear): the game says so where
+ * the cartridge writes over the picture's tiles. A pixel whose entry an
+ * effect has lit shows the glow's colour. */
 #define VIDEO_PICTURES_MAX  32
 #define VIDEO_PICTURE_NONE  0xFFFF  /* in `words`: a cell not the picture's */
 
@@ -294,7 +297,7 @@ typedef struct {
     u8         from_row;        /* (session 90) the picture's row of cells
                                    the binding's first is (the order menu's
                                    radar, bound two rows at a time) */
-    u8         shift;           /* 0-7: each tile's pixels pushed down so
+    u8         shift;           /* 0-7: each cell's pixels pushed down so
                                    many rows, the rows above clear (the
                                    title logo's slide) */
     bool       any_line;        /* (session 92) drawn in more than one palette
@@ -306,7 +309,6 @@ typedef struct {
                                    radar: for some frames after its mode
                                    changes a page is still the old mode's,
                                    in the new one's line) */
-    u32        stamp;           /* set by video_picture_bind */
     const Picture *dot;         /* (session 92) the dots' pictures, one
                                    after another; NULL: no dots */
     u8         dots[VIDEO_DOT_ROWS][VIDEO_DOT_COLS];   /* over the binding
@@ -314,23 +316,19 @@ typedef struct {
 } VideoPicture;
 
 /* (Session 87) What the pictures gave a composed frame
- * (video_compose_pictures): for each pixel the binding (+ 1; 0: its colour
- * is its entry's), the picture's colour and its glow mask's colour there;
- * the pixels pictures gave, and `stray`, the pixels where a picture and
- * its tile disagree: on whether anything is drawn, or (session 90) on its
- * colour (the colour check fails a frame with any; `stray_at` the first). */
+ * (video_compose_pictures): for each pixel the binding (+ 1; 0: the
+ * backdrop), the picture's colour and its glow mask's colour there; the
+ * pixels pictures gave; and (session 95) `undrawn`, the pixels on the
+ * screen of sprites that name no picture, which draw nothing. */
 typedef struct {
     u8   pic[SCREEN_W * SCREEN_H];
     Rgb8 rgb[SCREEN_W * SCREEN_H];
     u8   slot[SCREEN_W * SCREEN_H];
     u32  pixels;
-    u32  stray;
-    int  stray_at;
-    const char *stray_why;      /* (session 89) the first's kind */
-    u32  tiles;                 /* (session 92) the pixels drawn from a
-                                   tile, no picture's: none with the game's
-                                   own files */
-    u16  tile;                  /* the first's tile */
+    u32  undrawn;               /* in play, only the first frame of each
+                                   blast of a lost HQ (FX_SpawnExplosion
+                                   clears the record; docs/hackable.md) */
+    u16  undrawn_tile;          /* the first's tile number */
 } VideoPictureFrame;
 
 /* The screen's layout: which screen the layers make. */
@@ -343,15 +341,14 @@ typedef enum {
 /* (For the checks) What the layer was asked to change, told to a watcher
  * as it happens (video_watch): tools/video_vdp.c lays it out as the
  * cartridge's VRAM, so the checks against the original keep comparing
- * memory. The game never sets one. */
+ * memory (session 95: all but the tiles, which the port hasn't; the
+ * drawn screen is compared for them). The game never sets one. */
 typedef enum {
     VIDEO_DID_START_GAME,       /* flag: split */
     VIDEO_DID_START_MENUS,
     VIDEO_DID_DISPLAY,          /* flag: on */
-    VIDEO_DID_TILES,            /* first, count, packed */
-    VIDEO_DID_CLEAR_TILES,      /* first, count */
-    VIDEO_DID_COPY_TILE,        /* first (to), from */
     VIDEO_DID_CELL,             /* layer, col, row, word */
+    VIDEO_DID_TILES,            /* word, col: video_note_tiles' */
     VIDEO_DID_SCROLL,           /* layer, x, y */
     VIDEO_DID_COLOUR            /* index, colour */
 } VideoDid;
@@ -362,9 +359,6 @@ typedef struct {
     LayerId    layer;
     int        col, row;
     u16        word;
-    u16        first, from;
-    u32        count;
-    const u8  *packed;
     int        x, y;
     int        index;
     Cram       colour;
@@ -380,7 +374,6 @@ typedef struct {
 struct Video {
     VideoLayout layout;
     bool        display;                    /* the screen on */
-    u8   tiles[VIDEO_TILES][TILE_BYTES];    /* packed, as loaded */
     u16  cells[LAYER_COUNT][PLANE_ROWS][PLANE_COLS];   /* cell words */
     s16  scroll_x[LAYER_COUNT];             /* layers B and A */
     s16  scroll_y[LAYER_COUNT];
@@ -407,26 +400,19 @@ struct Video {
     u32     behind_count;
     u32     behind_cap;
 
-    /* (Session 72) The repair truck's colour tables: table n (1-15) turns
-     * a sprite's colour c into sprite_colours[n][c] (0: not drawn), while
-     * bit n of sprite_colours_on is set. */
-    u8   sprite_colours[16][16];
-    u16  sprite_colours_on;
-
     /* (Session 81) The split game's divider (video_divider): its cell (the
-     * first tile, its palette line), while `divider` is set. */
+     * first tile's number, its palette line), while `divider` is set. */
     bool divider;
     Cell divider_cell;
     const Picture *divider_art;
 
     /* (Session 87) The pictures bound over cells (VideoPicture), the
-     * oldest first; and when each tile was last written, by `stamp`, a
-     * count every tile write and binding moves on. */
+     * oldest first. */
     VideoPicture pictures[VIDEO_PICTURES_MAX];
     int          picture_count;
 
-    /* (Session 91) The map's blocks (video_blocks; NULL: its cells are
-     * drawn from their tiles), the steps its moving pieces have made, and
+    /* (Session 91) The map's blocks (video_blocks; NULL: its cells draw
+     * nothing), the steps its moving pieces have made, and
      * each cell's block and place: block * BLOCK_PLACES + place + 1, 0 for
      * a cell that is no map block's. For the drawing alone: in no hash. */
     const BlockSheet *blocks;
@@ -437,9 +423,6 @@ struct Video {
      * (video_set_part; NULL: none). For the drawing alone: in no hash. */
     const Picture *sheet_at[LAYER_COUNT][PLANE_ROWS][PLANE_COLS];
     u16            part_at[LAYER_COUNT][PLANE_ROWS][PLANE_COLS];
-
-    u32          tile_stamp[VIDEO_TILES];
-    u32          stamp;
 
     const VideoWatch *watch;
 };
@@ -457,11 +440,19 @@ void video_init(Video *v);
 
 /* (For the checks) The watcher told of every change from now on; NULL:
  * none. */
+/* (Session 95, for the checks) The cartridge puts `count` tiles from tile
+ * `first` on where this layer keeps cells (the order menu's radar, which
+ * shares its video memory with cells nothing shows): the watcher leaves
+ * that memory out until a cell is written there again. Nothing is drawn or
+ * kept. */
+void video_note_tiles(const Video *v, u16 first, int count);
+
 void video_watch(Video *v, const VideoWatch *w);
 
-/* A screen's layout, everything on it cleared: the tiles, the layers'
- * cells and scroll, the colours black, the sprites, the divider, the
- * screen off. The game's: the backdrop is colour 0 of line 2. */
+/* A screen's layout, everything on it cleared: the layers' cells and
+ * scroll, the pictures over them, the colours black, the sprites, the
+ * divider, the screen off. The game's: the backdrop is colour 0 of line
+ * 2. */
 void video_start_game(Video *v, bool split);
 
 /* The menus' layout (M_VDPInit), nothing cleared but the sprites and the
@@ -470,17 +461,6 @@ void video_start_menus(Video *v);
 
 /* The screen on (the layers drawn) or off (the backdrop alone). */
 void video_display(Video *v, bool on);
-
-/* `count` tiles from tile `first` on (the numbers wrap at VIDEO_TILES),
- * from the game's packed tile data: 32 bytes a tile, two pixels a byte
- * (the left one in the high nibble), a row of four bytes after another. */
-void video_load_tiles(Video *v, u16 first, const u8 *packed, u32 count);
-
-/* Tiles `first` to `first + count - 1` clear. */
-void video_clear_tiles(Video *v, u16 first, u32 count);
-
-/* Tile `from`'s pixels into tile `to`. */
-void video_copy_tile(Video *v, u16 to, u16 from);
 
 /* One cell; column and row wrap round the layer's 64 x 32. */
 void video_set_tile(Video *v, LayerId layer, int col, int row, Cell cell);
@@ -500,10 +480,9 @@ void video_set_block(Video *v, LayerId layer, int col, int row, u16 word,
 /* (Session 92) A cell drawn from a sheet (docs/hackable.md, step 3, piece
  * 6): a picture cut in 8 x 8 parts, numbered along its rows -- a font's
  * characters, a window's corners and edges, a gauge's cells -- and the
- * part it shows, drawn as the sheet has it (`word`'s flips are its tile's
- * alone). Any other write of the cell makes it no sheet's. A sheet that
- * gave way to a mod of its tiles (no `entry`), or a part it doesn't have:
- * drawn from the tile. */
+ * part it shows, drawn as the sheet has it (`word`'s flips are the
+ * cartridge's tile's alone). Any other write of the cell makes it no
+ * sheet's. A part the sheet doesn't have: nothing drawn. */
 void video_set_part(Video *v, LayerId layer, int col, int row, u16 word,
                     const Picture *sheet, int part);
 
@@ -579,9 +558,11 @@ bool video_draw_palette(void);
  * nothing. */
 /* (Session 87) With `pics` (video_compose_pictures'), a picture's pixel is
  * its own colour through its entry's shade, against the palette's the
- * same; and a frame fails where a picture and its tile disagree on drawing
- * (`stray`), where the glow mask names a colour other than the tile's,
- * and where an effect has lit the tile's entry and the mask says none. */
+ * same; and a frame fails where an effect has lit the pixel's entry and
+ * the glow mask says none. (Session 95) What a picture draws and which
+ * entry each pixel is were held to the tiles here until the tiles went:
+ * tools/hz_artcheck.c does that now, from the old sheets, and the checks
+ * against the original by the drawn screen. */
 typedef struct {
     bool on;
     u64  frames;
@@ -595,9 +576,9 @@ typedef struct {
     u64  sprite_pixels;     /* (session 89) of them, the sprites' */
     u64  block_pixels;      /* (session 91) and the maps' */
     u64  part_pixels;       /* (session 92) and the sheets' parts' */
-    u64  tile_pixels;       /* (session 92) the pixels drawn from tiles */
-    u64  tile_frame;        /* the first frame with any, and the tile */
-    u16  tile;
+    u64  undrawn_pixels;    /* (session 95) VideoPictureFrame's undrawn */
+    u64  undrawn_frame;     /* the first frame with any, and the tile */
+    u16  undrawn_tile;
     bool said;
 } VideoColourCheck;
 
@@ -630,23 +611,20 @@ void video_frame_done(Video *v);
 void video_sprites_behind(Video *v, const Sprite *s, u32 n);
 
 /* (Session 81) The split game's divider, in front of everything at
- * VIDEO_DIVIDER_X from the HUD strip down, drawn with `cell`'s tile on
- * (VIDEO_DIVIDER_TILES x VIDEO_DIVIDER_TILES of them) and palette line,
- * from its picture `art` (session 90; NULL: from its tiles);
- * or none. Only the split layout draws it. */
+ * VIDEO_DIVIDER_X from the HUD strip down, VIDEO_DIVIDER_TILES x
+ * VIDEO_DIVIDER_TILES tiles in `cell`'s palette line, from its picture
+ * `art` (session 90); or none. Only the split layout draws it. */
 void video_divider(Video *v, bool on, Cell cell, const Picture *art);
-
-/* (Session 72) Colour table n (1-15) for the sprites that name it; map
- * NULL: no table n again. */
-void video_sprite_colours(Video *v, int n, const u8 map[16]);
 
 /* (Session 87) Picture `b` bound over its cells from now on (VideoPicture):
  * in place of a binding at the same layer and cell, else added, the oldest
  * let go when VIDEO_PICTURES_MAX are bound. Refused (false) for one with no
  * picture, no cells or more cells than the picture holds. Let go of: all
- * by video_init and video_start_game (whose tiles go), and
- * video_pictures_clear. */
+ * by video_init, video_start_game and video_pictures_clear; (session 95)
+ * the one bound from cell (col, row) of `layer`, if any, by
+ * video_picture_unbind. */
 bool video_picture_bind(Video *v, const VideoPicture *b);
+void video_picture_unbind(Video *v, LayerId layer, int col, int row);
 void video_pictures_clear(Video *v);
 
 /* The frame: SCREEN_W x SCREEN_H palette indices 0..63 (line * 16 +

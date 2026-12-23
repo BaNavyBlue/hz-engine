@@ -360,7 +360,7 @@ static u64 fnv_sprite(u64 h, const Sprite *s)
 
 static void hash_display(const Video *v, u64 part[STATE_HASH_PARTS])
 {
-    u64 h = state_fnv(STATE_FNV_BASIS, v->tiles, sizeof v->tiles);
+    u64 h = STATE_FNV_BASIS;        /* (session 95) no tiles to hash */
     for (int l = 0; l < LAYER_COUNT; l++) {
         for (int r = 0; r < PLANE_ROWS; r++) {
             for (int c = 0; c < PLANE_COLS; c++) {
@@ -390,12 +390,6 @@ static void hash_display(const Video *v, u64 part[STATE_HASH_PARTS])
     h = fnv16(h, (u16)((v->held << 15) | (v->back_at & 0x7FFF)));
     for (u32 i = 0; i < v->behind_count; i++) {
         h = fnv_sprite(h, &v->behind[i]);
-    }
-    h = fnv16(h, v->sprite_colours_on);
-    for (int n = 1; n < 16; n++) {
-        if ((v->sprite_colours_on >> n) & 1) {
-            h = state_fnv(h, v->sprite_colours[n], 16);
-        }
     }
     h = fnv16(h, v->divider ? cell_word(v->divider_cell) : 0);  /* (s. 81) */
     part[9] = h;

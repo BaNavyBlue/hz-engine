@@ -435,7 +435,8 @@ static HzRef first_enemy(const Cpu *c, const Scan *s)
 
 /* AI_GridCellOccupied: the v_grid cell under (x + 16, y + 16) has an
  * occupant. The 68k's cell number is ((y + 16) & $FFE0) x 2 + (x + 16) / 32,
- * so for y + 16 past 2047 it reads on into v_radar_buf, as here. */
+ * so for y + 16 past 2047 it reads on into v_radar_buf, the order menus'
+ * radars, as here. */
 static bool cell_occupied(const HzGame *g, s16 x, s16 y)
 {
     s16 i = (s16)((((u16)(y + 0x10) & 0xFFE0) * 2)
@@ -448,7 +449,7 @@ static bool cell_occupied(const HzGame *g, s16 x, s16 y)
     }
     i = (s16)(i - HZ_GRID * HZ_GRID);
     if (i >= 0 && i < 2 * HZ_RADAR_IMAGE) {
-        return g->radar_buf[i / HZ_RADAR_IMAGE][i % HZ_RADAR_IMAGE] != 0;
+        return radar_byte_drawn(g, i);
     }
     return false;               /* UNKNOWN: off the map, not reached */
 }

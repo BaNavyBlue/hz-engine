@@ -64,7 +64,7 @@ static void shape_start(HzShape *s, s16 x, s16 y, u8 size)
 }
 
 /* A sprite into s's rows, as it is drawn: `attr` its tile, line and flips,
- * `size` its size word (a colour table with it: the repair truck's, the
+ * `size` its size word (whose colours with it: the repair truck's, the
  * mechanic's), `frame` the mech frame a mech's tile shows. (Session 93)
  * Its shape is its picture's, the one the draw layer draws it from
  * (sprite_art); one with no picture is solid. */

@@ -82,93 +82,6 @@ static bool load_palette(const char *path, u16 *words, int lines)
     return load_colours(path, words, lines * 16);
 }
 
-/* Pixel (x, y) of an image, checked against its size and the 16 colours
- * a tile can use. */
-static bool pixel(const PngImage *img, int x, int y, u8 *out)
-{
-    if (x < 0 || y < 0 || x >= img->width || y >= img->height) {
-        return false;
-    }
-    u8 v = img->px[(size_t)y * (size_t)img->width + (size_t)x];
-    if (v > 15) {
-        return false;
-    }
-    *out = v;
-    return true;
-}
-
-/* The 8 x 8 pixels at (x, y) as a tile: 32 bytes, rows top to bottom,
- * two pixels a byte, the left one in the high nibble. */
-static bool pack_tile(const PngImage *img, int x, int y, u8 *tile)
-{
-    for (int r = 0; r < 8; r++) {
-        for (int c = 0; c < 8; c += 2) {
-            u8 hi;
-            u8 lo;
-            if (!pixel(img, x + c, y + r, &hi)
-                || !pixel(img, x + c + 1, y + r, &lo)) {
-                return false;
-            }
-            *tile++ = (u8)((hi << 4) | lo);
-        }
-    }
-    return true;
-}
-
-/* A plain tile sheet: `count` tiles, row-major, as many across as the
- * image is wide. */
-static bool load_tile_sheet(const char *path, u8 *out, int count)
-{
-    PngImage img;
-    if (!png_load_indexed(&img, path)) {
-        return fail(path, "can't be read as an indexed PNG");
-    }
-    int across = img.width / 8;
-    bool ok = across > 0;
-    for (int t = 0; ok && t < count; t++) {
-        ok = pack_tile(&img, (t % across) * 8, (t / across) * 8,
-                       out + t * 32);
-        if (!ok) {
-            fail(path, "tile %d is outside the image or uses a colour "
-                       "past 15", t);
-        }
-    }
-    png_free(&img);
-    if (across == 0) {
-        return fail(path, "is narrower than a tile");
-    }
-    return ok;
-}
-
-/* A picture a nametable draws from consecutive tiles: exactly `across` x
- * `rows` tiles, in reading order; its PNG palette's first 16 colours are
- * its CRAM line. */
-static bool load_picture(const char *path, u8 *out, int across, int rows,
-                         u16 palette[16])
-{
-    PngImage img;
-    if (!png_load_indexed(&img, path)) {
-        return fail(path, "can't be read as an indexed PNG");
-    }
-    bool ok = img.width == across * 8 && img.height == rows * 8;
-    if (!ok) {
-        fail(path, "should be %d x %d pixels", across * 8, rows * 8);
-    } else if (img.pal_count < 16) {
-        ok = fail(path, "needs 16 colours in its palette");
-    }
-    for (int i = 0; ok && i < 16; i++) {
-        palette[i] = cram_from_rgb(img.pal[i]);
-    }
-    for (int t = 0; ok && t < across * rows; t++) {
-        ok = pack_tile(&img, (t % across) * 8, (t / across) * 8, out + t * 32);
-        if (!ok) {
-            fail(path, "tile %d uses a colour past 15", t);
-        }
-    }
-    png_free(&img);
-    return ok;
-}
-
 /* (Session 87) A picture of the art (docs/hackable.md, step 3, piece 3):
  * assets/art/<kind>/<thing>/<thing>.json, the PNG beside it
  * (<thing>.png) and the glow mask the JSON's "slots" names. Refused,
@@ -176,8 +89,8 @@ static bool load_picture(const char *path, u8 *out, int across, int rows,
  * (session 88) its "palette" is not 16 colours (CRAM words, as "$0EEE"),
  * and when the mask is another size or holds a colour past 15. The files are
  * read outside the network game's id (png.h): they change nothing a
- * network game compares but, with PIXELS, what is hit (session 93:
- * shapes_build). */
+ * network game compares but, with PIXELS, what is hit (shapes_build), and
+ * where a screen takes its palette from one (art_line). */
 static bool json_number(const JsonValue *v, long *out);
 
 static void art_free(Picture *p)
@@ -189,14 +102,11 @@ static void art_free(Picture *p)
     memset(p, 0, sizeof *p);
 }
 
-/* (Session 90) Whether FOLDER/NAME (its EXT: "" where NAME has it) is read
- * from the mods folder. */
-static bool from_mods(const char *folder, const char *name, const char *ext)
+/* (Session 90) Whether FOLDER/FILE is read from the mods folder. */
+static bool from_mods(const char *folder, const char *file)
 {
     char path[PATH_MAX_LEN];
     char mod[PATH_MAX_LEN];
-    char file[128];
-    snprintf(file, sizeof file, "%s%s", name, ext);
     join(path, folder, file);
     return hz_mods_resolve(path, mod, sizeof mod) != path;
 }
@@ -338,8 +248,6 @@ static bool load_art(const char *dir, const char *kind, const char *thing,
     if (ok && slots != NULL) {
         ok = art_mask(folder, slots, w, h, &p->slots);
     }
-    p->mod = from_mods(folder, thing, ".json") || from_mods(folder, name, "")
-          || (slots != NULL && from_mods(folder, slots, ""));
     json_free(desc);
     ok = ok && art_done(folder, p);
     if (!ok) {
@@ -392,10 +300,6 @@ static bool load_frames(const char *dir, const char *kind, const char *thing,
         if (ok && slots != NULL) {
             ok = art_mask(folder, slots, w, h, &p->slots);
         }
-        p->mod = from_mods(folder, thing, ".json")
-              || from_mods(folder, file, "")
-              || (team != NULL && from_mods(folder, team, ""))
-              || (slots != NULL && from_mods(folder, slots, ""));
     }
     json_free(desc);
     u16 sides = 0;                  /* the colours the masks name */
@@ -448,96 +352,6 @@ static bool field(const char *path, const char *where, const JsonValue *obj,
     }
     return fail(path, "%s: \"%s\" should be a number from %ld to %ld", where,
                 key, lo, hi);
-}
-
-/* A sprite sheet: the PNG named by the JSON beside it, and the JSON's
- * groups, each `count` pictures of w x h tiles, `across` a row from
- * (x, y). A picture's tiles run down each column in turn, as the VDP
- * reads a sprite's, unless the group's order is "rows". Every tile of the
- * sheet's range must come from exactly one group. */
-static bool load_sprite_sheet(const char *dir, const char *name, u8 *out,
-                              long first, long count)
-{
-    char path[PATH_MAX_LEN];
-    char json_name[64];
-    snprintf(json_name, sizeof json_name, "%s.json", name);
-    join(path, dir, json_name);
-    JsonValue *sheet = json_parse_file(path);
-    if (sheet == NULL) {
-        return fail(path, "can't be read as JSON");
-    }
-
-    long v = 0;
-    bool ok = field(path, "sheet", sheet, "first_tile", first, first, &v)
-           && field(path, "sheet", sheet, "tiles", count, count, &v);
-    const char *image = json_str(sheet, "image", NULL);
-    const JsonValue *groups = json_get(sheet, "groups");
-    if (ok && (image == NULL || groups == NULL
-               || groups->type != JSON_ARRAY)) {
-        ok = fail(path, "needs \"image\" and \"groups\"");
-    }
-
-    PngImage img;
-    memset(&img, 0, sizeof img);
-    char png_path[PATH_MAX_LEN];
-    if (ok) {
-        join(png_path, dir, image);
-        ok = png_load_indexed(&img, png_path);
-        if (!ok) {
-            fail(png_path, "can't be read as an indexed PNG");
-        }
-    }
-
-    u8 *seen = calloc((size_t)count, 1);
-    ok = ok && seen != NULL;
-    for (int g = 0; ok && g < json_length(groups); g++) {
-        const JsonValue *grp = json_at(groups, g);
-        char where[32];
-        snprintf(where, sizeof where, "groups[%d]", g);
-        long tile, w, h, n, across, x, y;
-        ok = field(path, where, grp, "tile", first, first + count - 1, &tile)
-          && field(path, where, grp, "w", 1, 64, &w)
-          && field(path, where, grp, "h", 1, 64, &h)
-          && field(path, where, grp, "count", 1, count, &n)
-          && field(path, where, grp, "across", 1, n, &across)
-          && field(path, where, grp, "x", 0, 1 << 16, &x)
-          && field(path, where, grp, "y", 0, 1 << 16, &y);
-        bool rows = strcmp(json_str(grp, "order", "columns"), "rows") == 0;
-        if (ok && tile + n * w * h > first + count) {
-            ok = fail(path, "%s runs past tile $%lX", where,
-                      first + count - 1);
-        }
-        for (long i = 0; ok && i < n; i++) {
-            long fx = x + (i % across) * w * 8;
-            long fy = y + (i / across) * h * 8;
-            for (long k = 0; ok && k < w * h; k++) {
-                long t = tile + i * w * h + k - first;
-                long tx = rows ? k % w : k / h;
-                long ty = rows ? k / w : k % h;
-                if (seen[t]) {
-                    ok = fail(path, "%s: tile $%lX is in two groups", where,
-                              t + first);
-                    break;
-                }
-                seen[t] = 1;
-                ok = pack_tile(&img, (int)(fx + tx * 8), (int)(fy + ty * 8),
-                               out + t * 32);
-                if (!ok) {
-                    fail(png_path, "%s, tile $%lX: outside the image or a "
-                                   "colour past 15", where, t + first);
-                }
-            }
-        }
-    }
-    for (long t = 0; ok && t < count; t++) {
-        if (!seen[t]) {
-            ok = fail(path, "no group has tile $%lX", t + first);
-        }
-    }
-    free(seen);
-    png_free(&img);
-    json_free(sheet);
-    return ok;
 }
 
 /* -- text --------------------------------------------------------------- */
@@ -999,45 +813,12 @@ static bool load_turrets(const char *path, HzAssets *a)
     return ok;
 }
 
-/* repair.json's "icon": 16 rows of 16 characters, a hex digit a pixel's
- * colour and '.' none, into the icon's 2 x 2 tiles as HUDIcons has an
- * order's (down each column). */
-static bool repair_icon(const char *path, const JsonValue *rows, u8 *out)
-{
-    if (json_length(rows) != 16) {
-        return fail(path, "order.icon: needs 16 rows");
-    }
-    memset(out, 0, HZ_ORDER_ICON_BYTES);
-    for (int y = 0; y < 16; y++) {
-        const JsonValue *r = json_at(rows, y);
-        if (r->type != JSON_STRING || strlen(r->string) != 16) {
-            return fail(path, "order.icon[%d]: needs 16 characters", y);
-        }
-        for (int x = 0; x < 16; x++) {
-            char c = r->string[x];
-            int v = (c == '.') ? 0
-                  : (c >= '0' && c <= '9') ? c - '0'
-                  : (c >= 'A' && c <= 'F') ? c - 'A' + 10
-                  : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : -1;
-            if (v < 0) {
-                return fail(path, "order.icon[%d]: '%c' is not a colour "
-                            "(0-9, A-F, or . for none)", y, c);
-            }
-            u8 *b = out + ((x >> 3) * 2 + (y >> 3)) * 32 + (y & 7) * 4
-                    + ((x & 7) >> 1);
-            *b |= (u8)((x & 1) ? v : v << 4);
-        }
-    }
-    return true;
-}
-
 /* (Session 72) data/repair.json, the port's own: the REPAIR patch's
  * "truck" and "mechanic" (each as a units.json record, its "type" 10 or
- * 11, no sprites: the SUPPLY's and the INFANTRY's draw them in
- * "truck_colours" and "mechanic_colours"), the truck's "order" (14: its
- * name, fee and icon) and how they work ("search", "park", "reach",
- * "danger" in px, "calm" in frames, "rate" in HP). Optional: absent, the
- * patch sells nothing. */
+ * 11, no sprites: their pictures are art/units/repair/ and mechanic/), the
+ * truck's "order" (14: its name and fee) and how they work ("search",
+ * "park", "reach", "danger" in px, "calm" in frames, "rate" in HP).
+ * Optional: absent, the patch sells nothing. */
 static bool load_repair(const char *path, HzAssets *a)
 {
     a->repair_loaded = false;
@@ -1053,25 +834,12 @@ static bool load_repair(const char *path, HzAssets *a)
     }
     HzRepair *rp = &a->repair;
     static const char *const UNIT[2] = { "truck", "mechanic" };
-    static const char *const COLOURS[2] = { "truck_colours",
-                                            "mechanic_colours" };
     bool ok = true;
     long v;
     for (int i = 0; ok && i < 2; i++) {
         const JsonValue *r = json_get(root, UNIT[i]);
         ok = field(path, UNIT[i], r, "type", 10 + i, 10 + i, &v)
           && unit_record(path, UNIT[i], r, &rp->stats[i]);
-        const JsonValue *c = json_get(root, COLOURS[i]);
-        if (ok && json_length(c) != 16) {
-            ok = fail(path, "\"%s\" needs 16 colours", COLOURS[i]);
-        }
-        for (int k = 0; ok && k < 16; k++) {
-            ok = json_number(json_at(c, k), &v) && v >= 0 && v <= 15;
-            if (!ok) {
-                fail(path, "%s[%d]: not a colour 0-15", COLOURS[i], k);
-            }
-            rp->colours[i][k] = (u8)v;
-        }
     }
     const JsonValue *order = json_get(root, "order");
     ok = ok && field(path, "order", order, "order", 14, 14, &v)
@@ -1082,7 +850,6 @@ static bool load_repair(const char *path, HzAssets *a)
                || !font_codes(name, rp->order.name, HZ_ORDER_NAME))) {
         ok = fail(path, "order: \"name\" needs %d characters", HZ_ORDER_NAME);
     }
-    ok = ok && repair_icon(path, json_get(order, "icon"), rp->order_icon);
     static const struct {
         const char *key;
         long        lo, hi;
@@ -1759,16 +1526,13 @@ static bool load_blocks_art(const char *folder, BlockSheet *s)
     if (desc == NULL) {
         return false;
     }
-    bool described = from_mods(folder, "blocks.json", "");
+    bool described = from_mods(folder, "blocks.json");
     const char *over = json_str(desc, "over", NULL);
     const char *slots = json_str(desc, "slots", NULL);
     bool ok = art_png(folder, "blocks.png", w, h, sheet)
            && (over == NULL || art_mask(folder, over, w, h, &s->over))
            && (slots == NULL || art_mask(folder, slots, w, h, &sheet->slots))
            && art_done(folder, sheet);
-    sheet->mod = described || from_mods(folder, "blocks.png", "")
-              || (over != NULL && from_mods(folder, over, ""))
-              || (slots != NULL && from_mods(folder, slots, ""));
 
     const JsonValue *anim = json_get(desc, "anim");
     if (ok && anim != NULL) {
@@ -1792,15 +1556,13 @@ static bool load_blocks_art(const char *folder, BlockSheet *s)
                 && load_pieces(path, json_get(anim, "pieces"),
                                (int)(ah / 8) * ANIM_ACROSS, s)
                 && load_moves(path, json_get(anim, "blocks"), s);
-        bool painted = ok && from_mods(folder, "blocks.png", "")
-                    && !described && !from_mods(folder, file, "");
+        bool painted = ok && from_mods(folder, "blocks.png")
+                    && !described && !from_mods(folder, file);
         for (int i = 0; painted && i < BLOCK_COUNT * BLOCK_PLACES; i++) {
             if (s->moves[i] != 0 && !place_at_rest(s, i)) {
                 s->moves[i] = 0;
             }
         }
-        sheet->mod = sheet->mod || (ok && from_mods(folder, file, ""))
-                  || (slots != NULL && from_mods(folder, slots, ""));
     }
     json_free(desc);
     if (!ok) {
@@ -1823,10 +1585,6 @@ static bool load_map(const char *dir, int n, HzMapAssets *m)
     if (!load_palette(path, m->palette, 1)) {
         return false;
     }
-    join(path, folder, "tiles.png");
-    if (!load_tile_sheet(path, m->tiles, HZ_BLOCKS)) {
-        return false;
-    }
     static u16 rows[HZ_BLOCKS * 17];
     join(path, folder, "blocks.txt");
     if (!load_hex_rows(path, rows, HZ_BLOCKS, 17)) {
@@ -1836,15 +1594,7 @@ static bool load_map(const char *dir, int n, HzMapAssets *m)
         memcpy(m->blocks[b], &rows[b * 17], 16 * sizeof(u16));
         m->terrain[b] = rows[b * 17 + 16];
     }
-    join(path, folder, "anim.txt");
-    if (!load_hex_rows(path, &m->anim[0][0], HZ_ANIM_RECORDS, 16)) {
-        return false;
-    }
-    join(path, folder, "radar.png");
-    if (!load_tile_sheet(path, m->radar, HZ_RADAR_IMAGE / 32)) {
-        return false;
-    }
-    /* (Session 88) its picture */
+    /* (Session 88) its radar */
     if (!load_art(dir, "radar", MAP_FOLDERS[n], 64, 64, &m->art_radar)) {
         return false;
     }
@@ -1998,37 +1748,26 @@ static bool load_menu(const char *path, HzMenuAssets *m)
     return ok;
 }
 
-/* The title's pictures, sheets and palettes, and the options' data. */
+/* (Session 95) The palette line a screen's picture is shown in, loaded as
+ * the picture comes up: the colours it was made with, its description's
+ * "palette" (until session 95 its tile sheet's own). In the network
+ * game's id, as the game's colours are part of its state (statehash.c). */
+static void art_line(const Picture *p, u16 line[16])
+{
+    u8 b[32];
+    for (int i = 0; i < 16; i++) {
+        Rgb8 c = p->palette[i];
+        line[i] = cram_from_rgb8(c.r, c.g, c.b);
+        b[i * 2] = (u8)(line[i] >> 8);
+        b[i * 2 + 1] = (u8)line[i];
+    }
+    hz_file_hash_data(b, sizeof b);
+}
+
+/* The title's pictures and palettes, and the options' data. */
 static bool load_title(const char *dir, HzMenuAssets *m)
 {
     char path[PATH_MAX_LEN];
-    char title[PATH_MAX_LEN];
-    join(title, dir, "title");
-    join(path, title, "tank_photo.png");
-    if (!load_picture(path, m->tank_photo, 40, 28, m->tank_photo_palette)) {
-        return false;
-    }
-    u16 logo_palette[16];
-    join(path, title, "title_logo.png");
-    if (!load_picture(path, m->title_logo, 29, 11, logo_palette)) {
-        return false;
-    }
-    /* Tile 318 is the logo's last (blank) one; the 320th is its palette,
-     * as the RLE entry ends with it (Title_LoadLogo reads it from there). */
-    for (int i = 0; i < 16; i++) {
-        m->title_logo[319 * 32 + i * 2] = (u8)(logo_palette[i] >> 8);
-        m->title_logo[319 * 32 + i * 2 + 1] = (u8)logo_palette[i];
-    }
-    memcpy(m->title_logo_palette, logo_palette, sizeof logo_palette);
-    if (!load_sprite_sheet(title, "sega_logo", m->title_gfx, 0x480, 48)
-        || !load_sprite_sheet(title, "copyright", m->title_gfx + 48 * 32,
-                              0x4B0, 80)) {
-        return false;
-    }
-    join(path, title, "menu_font.png");
-    if (!load_tile_sheet(path, m->menu_font, HZ_MENU_FONT_TILES)) {
-        return false;
-    }
     u16 two[32];
     join(path, dir, "palettes/menu.png");
     if (!load_palette(path, m->menu_palette, 4)) {
@@ -2046,15 +1785,6 @@ static bool load_title(const char *dir, HzMenuAssets *m)
     }
     join(path, dir, "palettes/copyright_cycle.png");
     if (!load_colours(path, m->copyright_cycle, HZ_COPYRIGHT_CYCLE)) {
-        return false;
-    }
-    join(path, title, "winner_font.png");
-    if (!load_tile_sheet(path, m->winner_font, HZ_WINNER_FONT_TILES)) {
-        return false;
-    }
-    join(path, title, "tank_photo2.png");
-    if (!load_picture(path, m->tank_photo2, 40, 28,
-                      m->winner_photo_palette)) {
         return false;
     }
     join(path, dir, "palettes/winner.png");
@@ -2077,6 +1807,9 @@ static bool load_title(const char *dir, HzMenuAssets *m)
                      &m->art_winner_font)) {        /* (session 92) */
         return false;
     }
+    art_line(&m->art_title_photo, m->tank_photo_palette);
+    art_line(&m->art_title_logo, m->title_logo_palette);
+    art_line(&m->art_winner_photo, m->winner_photo_palette);
     join(path, dir, "data/menu.json");
     return load_menu(path, m);
 }
@@ -2272,35 +2005,14 @@ static bool load_staff(const char *path, HzEndingAssets *e)
     return ok;
 }
 
-/* The endings' pictures, fonts, palettes and text (ending/). */
+/* The endings' pictures, font, palettes and text (ending/). */
 static bool load_ending(const char *dir, HzEndingAssets *e)
 {
     char path[PATH_MAX_LEN];
     char folder[PATH_MAX_LEN];
-    u16 unused[16];
     join(folder, dir, "ending");
     join(path, dir, "palettes/ending_text.png");
     if (!load_palette(path, e->text_palette, 1)) {
-        return false;
-    }
-    join(path, folder, "story_font.png");
-    if (!load_tile_sheet(path, e->story_font, HZ_STORY_FONT_TILES)) {
-        return false;
-    }
-    join(path, folder, "ende.png");
-    if (!load_picture(path, e->ende, 16, 4, unused)) {
-        return false;
-    }
-    static const char *const PICTURES[2] = { "still_life.png", "grave.png" };
-    for (int n = 0; n < 2; n++) {
-        join(path, folder, PICTURES[n]);
-        if (!load_picture(path, e->pictures[n], 40, 28,
-                          e->picture_palettes[n])) {
-            return false;
-        }
-    }
-    join(path, folder, "forest.png");
-    if (!load_picture(path, e->forest, 40, 28, e->forest_palette)) {
         return false;
     }
     if (!load_art(dir, "screens", "still_life", 320, 224,
@@ -2311,6 +2023,9 @@ static bool load_ending(const char *dir, HzEndingAssets *e)
         || !load_art(dir, "fonts", "story", 128, 40, &e->art_font)) {
         return false;
     }
+    art_line(&e->art_pictures[0], e->picture_palettes[0]);
+    art_line(&e->art_pictures[1], e->picture_palettes[1]);
+    art_line(&e->art_forest, e->forest_palette);
     static const char *const STORIES[2] = { "story_p1.txt", "story_p2.txt" };
     for (int n = 0; n < 2; n++) {
         join(path, folder, STORIES[n]);
@@ -2336,39 +2051,6 @@ static bool load_ending(const char *dir, HzEndingAssets *e)
         }                                                                \
     } while (0)
 
-/* (Session 75) A packed 4 bpp tile's pixel
- * rows as bits: bit 7 the left pixel, set where the colour isn't 0. */
-static void tile_bits(const u8 *tile, u8 out[8])
-{
-    for (int r = 0; r < 8; r++) {
-        u8 bits = 0;
-        for (int x = 0; x < 8; x++) {
-            u8 b = tile[r * 4 + x / 2];
-            u8 c = (x & 1) ? (u8)(b & 0x0F) : (u8)(b >> 4);
-            if (c != 0) {
-                bits |= (u8)(0x80 >> x);
-            }
-        }
-        out[r] = bits;
-    }
-}
-
-static void tile_rows_build(HzAssets *a)
-{
-    for (int t = 0; t < HZ_MASK_TILES; t++) {
-        int vram = HZ_MASK_FIRST + t;
-        const u8 *tile = vram < 0x500
-                         ? a->sprite_tiles + (size_t)(vram - 0x240) * 32
-                         : a->hud_tiles + (size_t)(vram - 0x500) * 32;
-        tile_bits(tile, a->tile_rows[t]);
-    }
-    for (int f = 0; f < HZ_MECH_FRAMES; f++) {
-        for (int t = 0; t < 16; t++) {
-            tile_bits(&a->mech_frames[f][t * 32], a->mech_rows[f][t]);
-        }
-    }
-}
-
 /* (Session 89) Tiles first .. first + w * h - 1 of the sprites, frame
  * `frame`: a w x h sprite's tiles, down each column in turn. */
 static void sprite_art_name(HzAssets *a, int first, int w, int h, int frame)
@@ -2389,8 +2071,7 @@ static void sprite_art_name(HzAssets *a, int first, int w, int h, int frame)
  * A thing's frames in turn, `n` keys from frame `frame`: `keys`, or with
  * none a number from 0 in `pattern`. Its tiles: frame k's from tile
  * `first` + k * w * h, or none (`first` 0: the mech's, named by its frame;
- * the repair truck's and its mechanic's, whose tiles are the SUPPLY's and
- * the INFANTRY's: sprite_art). */
+ * the repair truck's and its mechanic's, named by the unit: sprite_art). */
 typedef struct {
     const char *kind, *thing;
     int  w, h;                  /* tiles */
@@ -2533,176 +2214,83 @@ static bool load_window_art(const char *dir, HzAssets *a)
                        SIDES, 2, a->art_radar_dot);
 }
 
-/* (Session 90) The pictures give way to a mod of the file they were made
- * from: where `file` is read from the mods folder, each of p[0..n-1] that
- * no mod changed goes, and what it showed is drawn from the tiles, as
- * before there were pictures. A picture with a mod of its own stays. */
-static void art_yields(const char *dir, const char *file, Picture *p, int n)
+/* (Session 95) The files the pictures were made from, which the game read
+ * until then: a mod of one shows nothing now, and it is said so, with
+ * where its picture is. */
+static void old_sheets_say(const char *dir)
 {
-    if (!from_mods(dir, file, "")) {
-        return;
-    }
-    for (int k = 0; k < n; k++) {
-        if (!p[k].mod) {
-            art_free(&p[k]);
-        }
-    }
-}
-
-static bool art_yields_all(const char *dir, HzAssets *a)
-{
-    static const struct {           /* the frames made from each file */
-        const char *file;
-        int first, end;
-    } FRAMES[] = {
-        { "tiles/mech", HZ_ART_MECH, HZ_ART_EXPLOSION },
-        { "tiles/sprites", 0, HZ_ART_MECH },            /* tiles $240 on */
-        { "tiles/sprites", HZ_ART_REPAIR, HZ_ART_BULLET },
-        { "tiles/sprites", HZ_ART_MENUUNIT, HZ_ART_ICON },
-        { "tiles/hud", HZ_ART_EXPLOSION, HZ_ART_REPAIR },   /* $500 on */
-        { "tiles/hud", HZ_ART_BULLET, HZ_ART_MENUUNIT },
-        { "tiles/hud", HZ_ART_DIVIDER, HZ_ART_DIVIDER + 1 },
-        { "tiles/order_icons", HZ_ART_ICON, HZ_ART_DIVIDER - 1 },
+    static const struct {
+        const char *file, *now;     /* under assets/ */
+    } OLD[] = {
+        { "tiles/mech.png", "art/sprites/mech/" },
+        { "tiles/sprites.png", "art/units/, art/radar/blank/ and "
+                               "art/menu/unit_picture/" },
+        { "tiles/hud.png", "art/sprites/, art/windows/ and "
+                           "art/screens/hud_frame/" },
+        { "tiles/order_icons.png", "art/menu/order_icon/" },
+        { "tiles/font.png", "art/fonts/game/" },
+        { "title/tank_photo.png", "art/screens/title_photo/" },
+        { "title/title_logo.png", "art/screens/title_logo/" },
+        { "title/sega_logo.png", "art/screens/sega_logo/" },
+        { "title/copyright.png", "art/screens/copyright/ and "
+                                 "copyright_japan/" },
+        { "title/menu_font.png", "art/fonts/menu/" },
+        { "title/winner_font.png", "art/fonts/winner/" },
+        { "title/tank_photo2.png", "art/screens/winner_photo/" },
+        { "ending/still_life.png", "art/screens/still_life/" },
+        { "ending/grave.png", "art/screens/grave/" },
+        { "ending/forest.png", "art/screens/forest/" },
+        { "ending/ende.png", "art/screens/ende/" },
+        { "ending/story_font.png", "art/fonts/story/" },
     };
-    char file[64];
-    for (size_t i = 0; i < sizeof FRAMES / sizeof FRAMES[0]; i++) {
-        static const char *const SHEET[2] = { "png", "json" };
-        for (int k = 0; k < 2; k++) {
-            snprintf(file, sizeof file, "%s.%s", FRAMES[i].file, SHEET[k]);
-            art_yields(dir, file, &a->art_frames[FRAMES[i].first],
-                       FRAMES[i].end - FRAMES[i].first);
-        }
+    for (size_t i = 0; i < sizeof OLD / sizeof OLD[0]; i++) {
+        hz_mods_unread(dir, OLD[i].file, OLD[i].now);
     }
-    /* the truck's and the mechanic's colours */
-    art_yields(dir, "data/repair.json", &a->art_frames[HZ_ART_REPAIR],
-               HZ_ART_BULLET - HZ_ART_REPAIR);
-    art_yields(dir, "data/repair.json",             /* (s. 92) its icon */
-               &a->art_frames[HZ_ART_DIVIDER - 1], 1);
     for (int n = 0; n < HZ_MAPS; n++) {
+        char file[64];
+        char now[64];
+        snprintf(file, sizeof file, "maps/%s/tiles.png", MAP_FOLDERS[n]);
+        snprintf(now, sizeof now, "maps/%s/blocks.png", MAP_FOLDERS[n]);
+        hz_mods_unread(dir, file, now);
+        snprintf(file, sizeof file, "maps/%s/anim.txt", MAP_FOLDERS[n]);
+        snprintf(now, sizeof now, "maps/%s/blocks.json", MAP_FOLDERS[n]);
+        hz_mods_unread(dir, file, now);
         snprintf(file, sizeof file, "maps/%s/radar.png", MAP_FOLDERS[n]);
-        art_yields(dir, file, &a->map[n].art_radar, 1);
-        /* (Session 91) the blocks', made from three */
-        static const char *const FROM[3] = { "tiles.png", "blocks.txt",
-                                             "anim.txt" };
-        BlockSheet *s = &a->map[n].art_blocks;
-        for (int k = 0; k < 3; k++) {
-            snprintf(file, sizeof file, "maps/%s/%s", MAP_FOLDERS[n],
-                     FROM[k]);
-            if (from_mods(dir, file, "") && !s->blocks.mod) {
-                blocks_art_free(s);
-            }
-        }
-    }
-    HzMenuAssets *m = &a->menu;
-    HzEndingAssets *e = &a->ending;
-    const struct {                  /* the screens' */
-        const char *file;
-        Picture *p;
-        int n;
-    } SCREENS[] = {
-        { "tiles/hud.png", &a->art_hud_frame, 1 },
-        { "tiles/hud.json", &a->art_hud_frame, 1 },
-        { "screens/hud_frame.txt", &a->art_hud_frame, 1 },
-        { "title/tank_photo.png", &m->art_title_photo, 1 },
-        { "title/title_logo.png", &m->art_title_logo, 1 },
-        { "title/sega_logo.png", &m->art_sega_logo, 1 },
-        { "title/sega_logo.json", &m->art_sega_logo, 1 },
-        { "title/copyright.png", m->art_copyright, 2 },
-        { "title/copyright.json", m->art_copyright, 2 },
-        { "title/tank_photo2.png", &m->art_winner_photo, 1 },
-        { "ending/still_life.png", &e->art_pictures[0], 1 },
-        { "ending/grave.png", &e->art_pictures[1], 1 },
-        { "ending/forest.png", &e->art_forest, 1 },
-        { "ending/ende.png", &e->art_ende, 1 },
-        /* (Session 92) the fonts' and the windows' */
-        { "tiles/font.png", &a->art_font, 1 },
-        { "tiles/hud.png", &a->art_frame, 1 },
-        { "tiles/hud.json", &a->art_frame, 1 },
-        { "tiles/hud.png", &a->art_gauge, 1 },
-        { "tiles/hud.json", &a->art_gauge, 1 },
-        { "tiles/hud.png", &a->art_side_panel, 1 },
-        { "tiles/hud.json", &a->art_side_panel, 1 },
-        { "tiles/hud.png", &a->art_loading, 1 },
-        { "tiles/hud.json", &a->art_loading, 1 },
-        { "tiles/sprites.png", &a->art_radar_blank, 1 },
-        { "tiles/sprites.json", &a->art_radar_blank, 1 },
-        { "title/menu_font.png", &m->art_font, 1 },
-        { "title/winner_font.png", &m->art_winner_font, 1 },
-        { "ending/story_font.png", &e->art_font, 1 },
-    };
-    for (size_t i = 0; i < sizeof SCREENS / sizeof SCREENS[0]; i++) {
-        art_yields(dir, SCREENS[i].file, SCREENS[i].p, SCREENS[i].n);
-    }
-    return true;
-}
-
-/* (Session 93) Frame `frame`'s shape as its tiles have it (tile_rows,
- * mech_rows): the repair truck's the SUPPLY's, the mechanic's the
- * INFANTRY's. */
-static void tiles_shape(const HzAssets *a, int frame, u32 rows[HZ_ART_ROWS])
-{
-    memset(rows, 0, HZ_ART_ROWS * sizeof rows[0]);
-    if (frame >= HZ_ART_MECH && frame < HZ_ART_EXPLOSION) {
-        for (int t = 0; t < 16; t++) {
-            for (int r = 0; r < 8; r++) {
-                rows[(t % 4) * 8 + r] |=
-                    (u32)a->mech_rows[frame - HZ_ART_MECH][t][r]
-                    << (24 - (t / 4) * 8);
-            }
-        }
-        return;
-    }
-    int from = frame;
-    if (frame >= HZ_ART_REPAIR && frame < HZ_ART_MECHANIC) {
-        from = frame - HZ_ART_REPAIR + HZ_ART_SUPPLY;
-    } else if (frame >= HZ_ART_MECHANIC && frame < HZ_ART_BULLET) {
-        from = frame - HZ_ART_MECHANIC + HZ_ART_INFANTRY;
-    }
-    for (int t = 0; t < HZ_MASK_TILES; t++) {
-        const HzSpriteArt *n = &a->sprite_art[t];
-        if (n->frame != from + 1) {
-            continue;
-        }
-        for (int r = 0; r < 8; r++) {
-            rows[n->row * 8 + r] |= (u32)a->tile_rows[t][r]
-                                    << (24 - n->col * 8);
-        }
+        snprintf(now, sizeof now, "art/radar/%s/", MAP_FOLDERS[n]);
+        hz_mods_unread(dir, file, now);
     }
 }
 
-bool hz_art_shape(HzAssets *a, int frame)
+void hz_art_shape(HzAssets *a, int frame)
 {
-    u32 tiles[HZ_ART_ROWS];
     u32 *rows = a->art_rows[frame];
     const Picture *p = &a->art_frames[frame];
-    tiles_shape(a, frame, tiles);
-    if (p->entry == NULL) {
-        memcpy(rows, tiles, sizeof tiles);
-        return true;
-    }
-    memset(rows, 0, sizeof tiles);
-    for (int y = 0; y < p->h && y < HZ_ART_ROWS; y++) {
+    memset(rows, 0, HZ_ART_ROWS * sizeof rows[0]);
+    for (int y = 0; p->entry != NULL && y < p->h && y < HZ_ART_ROWS; y++) {
         for (int x = 0; x < p->w && x < 32; x++) {
             if (p->entry[y * p->w + x] != 0) {
                 rows[y] |= 0x80000000u >> x;
             }
         }
     }
-    return memcmp(rows, tiles, sizeof tiles) == 0;
+}
+
+bool hz_art_hit(int frame)
+{
+    return frame < HZ_ART_SHADOW            /* units, mech, blasts */
+        || (frame >= HZ_ART_REPAIR && frame < HZ_ART_BURST);    /* shots */
 }
 
 /* (Session 93) Every frame's shape. The pictures are outside the network
- * game's id, but with PIXELS a game turns on their shapes: one drawn where
- * its tiles aren't (a mod's), of a frame that is hit or hits, goes into
- * the id. So units painted in other colours still play together, and one
- * with another outline plays with who has it too. */
+ * game's id, but with PIXELS a game turns on their shapes: (session 95)
+ * those of every frame that is hit or hits go into the id. So units
+ * painted in other colours still play together, and one with another
+ * outline plays with who has it too. */
 static void shapes_build(HzAssets *a)
 {
     for (int f = 0; f < HZ_ART_FRAMES; f++) {
-        bool same = hz_art_shape(a, f);
-        bool hit = f < HZ_ART_SHADOW            /* units, mech, blasts */
-                || (f >= HZ_ART_REPAIR && f < HZ_ART_BURST);    /* shots */
-        if (same || !hit) {
+        hz_art_shape(a, f);
+        if (!hz_art_hit(f)) {
             continue;
         }
         u8 b[2 + HZ_ART_ROWS * 4];
@@ -2754,8 +2342,6 @@ bool hz_assets_load(HzAssets *a, const char *dir)
     art_free_all(a);            /* (session 87) `a` zeroed, or loaded */
     memset(a, 0, sizeof *a);
     char path[PATH_MAX_LEN];
-    char tiles[PATH_MAX_LEN];
-    join(tiles, dir, "tiles");
 
     for (int n = 0; n < HZ_MAPS; n++) {
         STEP(load_map(dir, n, &a->map[n]));
@@ -2764,18 +2350,7 @@ bool hz_assets_load(HzAssets *a, const char *dir)
     STEP(load_palette(path, a->game_palettes, 3));
     join(path, dir, "palettes/cycles.png");
     STEP(load_palette(path, &a->colour_cycles[0][0], 2));
-    STEP(load_sprite_sheet(tiles, "mech", &a->mech_frames[0][0], 0,
-                           HZ_MECH_FRAMES * 16));
-    STEP(load_sprite_sheet(tiles, "sprites", a->sprite_tiles, 0x240,
-                           HZ_SPRITE_TILE_BYTES / 32));
-    STEP(load_sprite_sheet(tiles, "hud", a->hud_tiles, 0x500,
-                           HZ_HUD_TILE_BYTES / 32));
-    tile_rows_build(a);             /* (session 75) */
     STEP(load_sprite_art(dir, a));  /* (session 89) */
-    STEP(load_sprite_sheet(tiles, "order_icons",&a->order_icons[0][0], 0,
-                           HZ_ORDERS * HZ_ORDER_ICON_BYTES / 32));
-    join(path, tiles, "font.png");
-    STEP(load_tile_sheet(path, a->font_tiles, HZ_FONT_TILES));
     join(path, dir, "screens/hud_frame.txt");
     STEP(load_hex_rows(path, &a->hud_frame[0][0], HZ_HUD_ROWS,
                        HZ_HUD_COLS));
@@ -2799,7 +2374,7 @@ bool hz_assets_load(HzAssets *a, const char *dir)
     STEP(load_demos(path, a));
     STEP(load_title(dir, &a->menu));
     STEP(load_ending(dir, &a->ending));
-    STEP(art_yields_all(dir, a));   /* (session 90) */
+    old_sheets_say(dir);            /* (session 95) */
     shapes_build(a);                /* (session 93) HZ_FIX_PIXELS */
     /* sound/: the songs and effects as text (docs/sound.md), built into
      * SoundData, the 32 KB the Z80 driver's bank window shows, or a window

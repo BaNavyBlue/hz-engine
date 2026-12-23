@@ -17,23 +17,22 @@ A song's mod is its text (read over the game's tracker) or its tracker
 a palette's mod still recolours a screen whose picture was made with the
 palette it replaced, as the tiles would. (Session 89) A sprite's picture
 too: the jet's shadow, a unit's headings. (Session 90) A sprite's shape is
-its picture's: the shadow painted a square shows as the same square drawn
-in its tile sheet; a mod of the sheet shows, but for a picture with a mod of
-its own; the order menu's unit pictures. (Session 91) A map's blocks
+its picture's; the order menu's unit pictures. (Session 91) A map's blocks
 (maps/<map>/blocks.png and what goes with it): painted over they show as
 painted, in a colour no palette has, and so do the order menu's radar and
-the sea; a recoloured block sheet shows as the same recolouring of the tile
-sheet; what moves stands still where it is painted over or blocks.json says
+the sea; what moves stands still where it is painted over or blocks.json says
 nothing moves. (Session 92) The fonts and the windows (art/fonts/,
 art/windows/): each painted over shows where the game draws it -- the order
 menu, its frame, panels and radars, the gauges, the loading screen, the
-options, an ending and the Esc screen -- and a font recoloured shows as the
-same recolouring of its tile sheet, on the Esc screen too. WINNER's font
-takes a whole game to reach: make artcheck paints that one. (Session 93)
+options, an ending and the Esc screen -- and a font recoloured shows too.
+WINNER's font takes a whole game to reach: make artcheck paints that one.
+(Session 93)
 With hz_gameid, the network game's id of a copy of assets/ with one picture
 changed: a unit in other colours keeps it, a unit or a mech with another
 outline, which PIXELS hits, does not, and the jet's shadow, which nothing
-hits, does.
+hits, does. (Session 95) The tile sheets the pictures were made from, and a
+map's tiles.png, anim.txt and radar.png, are the game's no more: a mod of
+one changes nothing, whatever is in it, and is said to.
 """
 import hashlib
 import io
@@ -281,7 +280,7 @@ def shadow_colour():
 
 def sheet_good(r):
     """(Session 90) The shadow's 16 tiles a solid square of colour 3 in the
-    HUD's tile sheet: its picture, made from the game's own, gives way."""
+    HUD's tile sheet, which (session 95) the game doesn't read."""
     group = [g for g in json.loads(own('tiles/hud.json'))['groups']
              if g['tile'] == '$570'][0]
     sheet = Image.open(io.BytesIO(own('tiles/hud.png', binary=True)))
@@ -293,7 +292,7 @@ def sheet_good(r):
 
 
 def sprite_shape(r):
-    """(Session 90) The same square as the shadow's picture."""
+    """(Session 90) A square of that colour as the shadow's picture."""
     put(r, SHADOW_ART, rgba_png(32, 32, shadow_colour()))
 
 
@@ -333,8 +332,8 @@ def blocks_broken(r):
 
 
 def tiles_good(r):
-    """(Session 91) Colour 5 for colour 7 in the map's tiles: its blocks'
-    pictures, made from the game's own, give way."""
+    """(Session 91) Colour 5 for colour 7 in the map's tiles, which (session
+    95) the game doesn't read."""
     sheet = Image.open(io.BytesIO(own(MAP0 + 'tiles.png', binary=True)))
     pal = sheet.getpalette()
     sheet = sheet.point([5 if i == 7 else i for i in range(256)])
@@ -342,8 +341,8 @@ def tiles_good(r):
     put(r, MAP0 + 'tiles.png', png_bytes(sheet))
 
 
-def blocks_as_tiles(r):
-    """(Session 91) The same in the blocks' pictures."""
+def blocks_recoloured(r):
+    """(Session 91) The same change in the blocks' pictures."""
     dac = [0, 52, 87, 116, 144, 172, 206, 255]
     made = [int(c[1:], 16) for c in
             json.loads(own(MAP0 + 'blocks.json'))['palette']]
@@ -449,7 +448,7 @@ def font_sheet(r):
     put(r, 'tiles/font.png', png_bytes(img))
 
 
-def font_as_sheet(r):
+def font_recoloured(r):
     """The same recolouring of its picture."""
     pal = Image.open(io.BytesIO(own('tiles/font.png',
                                     binary=True))).getpalette()
@@ -468,6 +467,27 @@ def menu_font_sheet(r):
     img = Image.open(io.BytesIO(own('title/menu_font.png', binary=True)))
     img.putdata([5 if i == 15 else i for i in img.tobytes()])
     put(r, 'title/menu_font.png', png_bytes(img))
+
+
+# (Session 95) What the game read until its pictures took their place
+# (src/game/assets.c, old_sheets_say).
+OLD_FILES = ['tiles/%s.png' % n for n in ('mech', 'sprites', 'hud',
+                                          'order_icons', 'font')] + [
+    'title/%s.png' % n for n in ('tank_photo', 'title_logo', 'sega_logo',
+                                 'copyright', 'menu_font', 'winner_font',
+                                 'tank_photo2')] + [
+    'ending/%s.png' % n for n in ('still_life', 'grave', 'forest', 'ende',
+                                  'story_font')] + [
+    'maps/%s/%s' % (m, n) for m in ('0_abgrund', '1_vulkan', '2_loch',
+                                    '3_strand', '4_stadt', '5_eisfrei',
+                                    '6_waldung', '7_oase')
+    for n in ('tiles.png', 'anim.txt', 'radar.png')]
+
+
+def old_files(r):
+    """(Session 95) Each of them, with nothing in it the game could read."""
+    for rel in OLD_FILES:
+        put(r, rel, 'not a picture\n')
 
 
 def nothing(r):
@@ -498,16 +518,18 @@ CASES = [
     ('sprite', 'game', sprite_good, [SHADOW_ART], [], 'png'),
     ('sprite_broken', 'game', sprite_broken, [], [SHADOW_ART], ''),
     ('unit', 'game', unit_good, AMR_ART, [], 'png'),
-    ('sheet', 'game', sheet_good, ['tiles/hud.png'], [], 'png'),
-    ('sprite_shape', 'game', sprite_shape, [SHADOW_ART], [], '@sheet'),
-    ('sheet_and_sprite', 'game', sheet_and_sprite,
-     ['tiles/hud.png', SHADOW_ART], [], '@sprite'),
+    ('sheet', 'game', sheet_good, [], [], ''),
+    ('sprite_shape', 'game', sprite_shape, [SHADOW_ART], [], 'png'),
+    ('sheet_and_sprite', 'game', sheet_and_sprite, [SHADOW_ART], [],
+     '@sprite'),
+    ('old_files', 'game', old_files, [], [], ''),
+    ('old_files_title', 'title', old_files, [], [], ''),
     ('menu', 'menu', menu_good, MENU_ART, [], 'png'),
     ('blocks', 'game', blocks_good, [MAP0 + 'blocks.png'], [], 'magenta'),
     ('blocks_broken', 'game', blocks_broken, [], [MAP0 + 'blocks.png'], ''),
-    ('tiles', 'game', tiles_good, [MAP0 + 'tiles.png'], [], 'png'),
-    ('blocks_as_tiles', 'game', blocks_as_tiles,
-     [MAP0 + 'blocks.png', MAP0 + 'anim.png'], [], '@tiles'),
+    ('tiles', 'game', tiles_good, [], [], ''),
+    ('blocks_recoloured', 'game', blocks_recoloured,
+     [MAP0 + 'blocks.png', MAP0 + 'anim.png'], [], 'png'),
     ('radar', 'menu', radar_good, [RADAR_ART], [], 'magenta'),
     ('sea', 'sea', sea_good, [SEA + 'anim.png'], [], 'magenta'),
     ('sea_still', 'sea', sea_still, [SEA + 'blocks.json'], [], 'png'),
@@ -518,15 +540,13 @@ CASES = [
     ('font', 'menu', painted(FONT_ART), [FONT_ART], [], 'magenta'),
     ('font_esc', 'esc', painted(FONT_ART), [FONT_ART], [], 'magenta'),
     ('font_broken', 'menu', font_broken, [], [FONT_ART], ''),
-    ('font_sheet', 'menu', font_sheet, ['tiles/font.png'], [], 'png'),
-    ('font_as_sheet', 'menu', font_as_sheet, [FONT_ART], [], '@font_sheet'),
-    ('font_sheet_esc', 'esc', font_sheet, ['tiles/font.png'], [], 'png'),
-    ('font_as_sheet_esc', 'esc', font_as_sheet, [FONT_ART], [],
-     '@font_sheet_esc'),
+    ('font_sheet', 'menu', font_sheet, [], [], ''),
+    ('font_recoloured', 'menu', font_recoloured, [FONT_ART], [], 'png'),
+    ('font_sheet_esc', 'esc', font_sheet, [], [], ''),
+    ('font_recoloured_esc', 'esc', font_recoloured, [FONT_ART], [], 'png'),
     ('menu_font', 'options', painted(MENU_FONT_ART), [MENU_FONT_ART], [],
      'magenta'),
-    ('menu_font_sheet', 'options', menu_font_sheet, ['title/menu_font.png'],
-     [], 'png'),
+    ('menu_font_sheet', 'options', menu_font_sheet, [], [], ''),
     ('story_font', 'ending', painted(STORY_FONT_ART), [STORY_FONT_ART], [],
      'magenta'),
 ] + [
@@ -546,6 +566,13 @@ CASES = [
      ''),
     ('unread', 'title', unread, [], [], ''),
 ]
+
+# (Session 95) The cases with files that change nothing now, and are named.
+UNREAD = {'sheet': ['tiles/hud.png'], 'sheet_and_sprite': ['tiles/hud.png'],
+          'tiles': [MAP0 + 'tiles.png'], 'font_sheet': ['tiles/font.png'],
+          'font_sheet_esc': ['tiles/font.png'],
+          'menu_font_sheet': ['title/menu_font.png'],
+          'old_files': OLD_FILES, 'old_files_title': OLD_FILES}
 
 
 def recoloured(img):
@@ -644,6 +671,14 @@ def main():
             for rel in aside:
                 if 'mods: mods/%s set aside' % rel not in err:
                     why.append('%s not set aside' % rel)
+            unread_now = UNREAD.get(name, [])   # (session 95)
+            for rel in unread_now:
+                if 'mods: mods/%s changes nothing' % rel not in err:
+                    why.append('%s not said to change nothing' % rel)
+            if err.count(' changes nothing: ') != len(unread_now):
+                why.append('%d said to change nothing, not %d'
+                           % (err.count(' changes nothing: '),
+                              len(unread_now)))
             if err.count(' set aside: ') != len(aside):
                 why.append('%d set aside, not %d'
                            % (err.count(' set aside: '), len(aside)))

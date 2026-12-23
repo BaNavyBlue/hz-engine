@@ -605,16 +605,14 @@ def extract_map(rom, n, root):
     blocks = [[w16(blocks_b, b * 32 + i * 2) for i in range(16)]
               for b in range(512)]
     terrain = [w16(blocks_b, 0x4000 + b * 2) for b in range(512)]
-    # (Session 91) blocks.png is drawn by the game now, so the header's last
-    # sentence is out of date; the file is in the network game's id by its
-    # text, so it stays until the id next changes.
+    # The network game's id covers this file's text, its header too.
     write_text(os.path.join(folder, 'blocks.txt'), [
         'Map %d, %s: the 512 blocks (v_map_blocks, $FF0000), one a line:'
         % (n, name.upper()),
         '16 nametable words, 4 x 4 tiles row by row, then the block\'s',
         'terrain word (v_block_terrain, $FF4000). All in hex. What the',
-        'bits mean is in assets/README.md. blocks.png is a picture of these',
-        'for Tiled, drawn from them; editing it changes nothing.',
+        'bits mean is in assets/README.md. They say what a block is (water,',
+        'ground no unit crosses, an outpost); what it looks like is blocks.png.',
     ], ['%s  %s  # %03X' % (' '.join(hexw(w) for w in blocks[b]),
                              hexw(terrain[b]), b) for b in range(512)])
 
@@ -1152,7 +1150,8 @@ UNIT_ART = [
 
 # (Session 90) The REPAIR patch's truck and mechanic (docs/repair.md; the
 # port's own): colour c of the SUPPLY's (the INFANTRY's) tiles is drawn as
-# the table's c, data/repair.json's "truck_colours", "mechanic_colours".
+# the table's c. (Session 95) data/repair.json had these too while the game
+# drew them from tiles.
 TRUCK_COLOURS = (0, 1, 2, 3, 3, 15, 6, 7, 8, 9, 10, 11, 12, 12, 6, 14)
 MECHANIC_COLOURS = (0, 1, 2, 3, 4, 5, 6, 2, 12, 9, 10, 11, 12, 13, 14, 15)
 
@@ -1230,16 +1229,14 @@ def extract_sprite_art(root, mech, sprite_tiles, hud_tiles, line1, line2,
                                            3, 3), TRUCK_COLOURS))
                   for d in range(5)], line2,
                  "The REPAIR patch's truck (docs/repair.md): the SUPPLY's "
-                 'headings 0-4 (SpriteTiles $2F4-$320), each colour as '
-                 'data/repair.json\'s "truck_colours" turn it, in '
+                 'headings 0-4 (SpriteTiles $2F4-$320), recoloured, in '
                  "GamePalettes line 2, P1's; P2's in line 3, by the team "
                  'masks', team)
     write_frames(root, 'units', 'mechanic',
                  [(k, recoloured(img, MECHANIC_COLOURS)) for k, img in men],
                  line2,
                  "The REPAIR patch's mechanic (docs/repair.md): the "
-                 "INFANTRY's frames (SpriteTiles $400-$4BF), each colour as "
-                 'data/repair.json\'s "mechanic_colours" turn it, in '
+                 "INFANTRY's frames (SpriteTiles $400-$4BF), recoloured, in "
                  "GamePalettes line 2, P1's; P2's in line 3, by the team "
                  'masks', team)
 
@@ -1308,8 +1305,7 @@ ORDER_ICONS = [('bdf_1sd', 1), ('af_001a', 2), ('at_101', 3), ('df_f02a', 5),
                ('at_101h', 9), ('ba_001c', 10), ('unused_11', 11),
                ('pw_ss10', 15)]
 
-# (Session 92) The REPAIR patch's order RP-MC02 (the port's own), as
-# data/repair.json's "icon" has it.
+# (Session 92) The REPAIR patch's order RP-MC02 (the port's own).
 REPAIR_ICON = ('8888888888888888', '8..............8', '8.........88...8',
                '8........88....8', '8........88..8.8', '8........88888.8',
                '8.......88888..8', '8......888.....8', '8.....888......8',
@@ -1345,8 +1341,7 @@ def extract_menu_art(root, sprite_tiles, icons, line1, line2, line3):
                  'HUDIcons in GamePalettes line 1: the order menu\'s icons, '
                  'by the order\'s name (OrderInfo); order 11 has no name and '
                  'no unit takes it. The other orders\' are blank. rp_mc02 is '
-                 'the REPAIR patch\'s (docs/repair.md), data/repair.json\'s '
-                 '"icon"')
+                 'the REPAIR patch\'s (docs/repair.md)')
 
 
 def menu_text(b):

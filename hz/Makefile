@@ -131,7 +131,8 @@ AUDIO := $(wildcard src/audio/*.c)
 NET := $(wildcard src/net/*.c)
 HDRS := $(wildcard src/core/*.h) $(wildcard src/game/*.h) \
         $(wildcard src/audio/*.h) $(wildcard src/net/*.h) \
-        $(wildcard src/extract/*.h) tools/hz_vdp.h tools/video_vdp.h
+        $(wildcard src/extract/*.h) tools/hz_vdp.h tools/video_vdp.h \
+        tools/old_tiles.h
 PLATFORM_HDRS := src/platform/platform.h
 GPU_SRC := src/platform/crt_gpu.c
 GPU_HDRS := src/platform/crt_gpu.h
@@ -144,7 +145,7 @@ EXTRACT := $(wildcard src/extract/*.c)
 # memory: the VDP model and the watcher that lays the draw layer's changes out
 # in it (tools/video_vdp.h). Every tool that runs the game links them; the
 # game does not.
-CART := tools/hz_vdp.c tools/video_vdp.c
+CART := tools/hz_vdp.c tools/video_vdp.c tools/old_tiles.c
 FIRST_START := src/platform/first_start_sdl3.c $(EXTRACT)
 
 # Unpacking an archive keeps its files' dates, which can be older than
@@ -777,7 +778,8 @@ hud: hz_hud $(ROM)
 
 # The map animation (tools/hz_anim: Map_AnimTilesUpdate and
 # Map_AnimTilesUpload on made-up records and states, the cases the maps
-# never reach) against tools/hzanim_check.py's model.
+# never reach; the tiles' half is tools/old_tiles.c's, session 95) against
+# tools/hzanim_check.py's model.
 anim: hz_anim $(ROM)
 	rm -rf anim
 	mkdir -p anim

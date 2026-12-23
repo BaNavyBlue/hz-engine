@@ -44,10 +44,16 @@ changes a unit's outline, the same one; other colours alone don't matter. A
 frame with a team mask (`..._team.png` beside it) shows the side's colour
 wherever the mask names one, whatever is painted there: copy the mask too,
 and rub it out where the new frame isn't red or blue. The five headings
-are five files. The older way, a copy of a tile sheet (`tiles/hud.png`),
-works too: the stock pictures made from that sheet give way to it, and a
-picture with a mod of its own is still drawn. `assets/README.md` ("art/")
-lists them all.
+are five files. `assets/README.md` ("art/") lists them all.
+
+(Session 95) The older way, a copy of a tile sheet, is gone: the game draws
+its pictures alone. A mod of one of these changes nothing, and the game says
+so (`mods: ... changes nothing`, with where the picture is now):
+`tiles/*.png`, `title/*.png`, `ending/*.png`, and a map's `tiles.png`,
+`anim.txt` and `radar.png`. The same goes for `truck_colours`, `mechanic_colours` and the
+order's `icon` in a mod of `data/repair.json`, which are passed over in
+silence: paint `art/units/repair/`, `art/units/mechanic/` and
+`art/menu/order_icon/order_icon_rp_mc02.png`.
 
 (Session 92) So is the lettering, a sheet a font, and the windows' frames:
 
@@ -92,7 +98,7 @@ The game refuses what its loaders refuse:
 
 - a PNG it can't read;
 - JSON that doesn't parse;
-- each loader's own checks: a tile sheet that isn't whole tiles, a palette
+- each loader's own checks: a picture of another size, a palette
   short of colours, a map without its layers, a units file without its 14
   records, and so on;
 - the song text's refusals: a word it doesn't know, a note out of range,
@@ -156,14 +162,15 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `sprite` | (session 89) the jet's shadow (`art/sprites/jet_shadow/jet_shadow.png`) all magenta | in use; a CPU game's frame differs |
 | `sprite_broken` | that picture 8 x 8 pixels | set aside; the same |
 | `unit` | (session 89) the AMR-51D's five headings (`art/units/amr_51d/`) all magenta, their team masks as they were | in use; a CPU game's frame differs (the CPU's guards) |
-| `sheet` | (session 90) the shadow's 16 tiles in `tiles/hud.png` a solid square of one colour | in use; the frame differs: the stock picture gives way |
-| `sprite_shape` | the shadow's picture that same square | in use; the `sheet` case's frame, so the shape is the picture's |
-| `sheet_and_sprite` | that sheet, and the `sprite` case's picture | both in use; the `sprite` case's frame: a picture's own mod wins |
+| `sheet` | (session 90) the shadow's 16 tiles in `tiles/hud.png` a solid square of one colour | (session 95) 0 in use, said to change nothing; the same |
+| `sprite_shape` | the shadow's picture a square of that colour | in use; the frame differs |
+| `sheet_and_sprite` | that sheet, and the `sprite` case's picture | the picture in use, the sheet said to change nothing; the `sprite` case's frame |
+| `old_files`, `old_files_title` | (session 95) all 41 files the game no longer reads, with nothing in them it could | 0 in use, each said to change nothing; a CPU game and the title the same |
 | `menu` | (session 90) the order menu's own unit pictures (`art/menu/unit_picture/`) magenta squares, the menu open at the TAX-52 | in use; the frame differs |
 | `blocks` | (session 91) every block of ABGRUND (`maps/0_abgrund/blocks.png`) magenta, a colour no palette has | in use; a CPU game's frame shows that magenta |
 | `blocks_broken` | that sheet 8 x 8 pixels | set aside; the same |
-| `tiles` | one of the map's colours for another in its `tiles.png` | in use; the frame differs: the blocks' pictures give way |
-| `blocks_as_tiles` | the same change painted in `blocks.png` and `anim.png` | both in use; the `tiles` case's frame |
+| `tiles` | one of the map's colours for another in its `tiles.png` | (session 95) said to change nothing; the same |
+| `blocks_recoloured` | the same change painted in `blocks.png` and `anim.png` | both in use; the frame differs |
 | `radar` | ABGRUND's radar (`art/radar/`) magenta, the order menu open | in use; the frame shows the magenta |
 | `sea` | what moves on STRAND (`maps/3_strand/anim.png`) magenta | in use; the frame shows it |
 | `sea_still` | STRAND's `blocks.json` with no `anim` | in use; the frame differs |
@@ -172,9 +179,9 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `sea_painted_still` | that, and `blocks.json` with no `anim` | both in use; the `sea_painted` case's frame: painted over, the sea stood still |
 | `font`, `font_esc` | (session 92) the game's font (`art/fonts/game/`) magenta, the order menu open; and the Esc screen | in use; the frame shows it |
 | `font_broken` | that sheet 8 x 8 pixels | set aside; the same |
-| `font_sheet`, `font_sheet_esc` | one colour for another in its tile sheet, `tiles/font.png` | in use; the frame differs: the picture gives way |
-| `font_as_sheet`, `font_as_sheet_esc` | the same change painted in the picture | in use; the `font_sheet` cases' frames |
-| `menu_font`, `menu_font_sheet` | the options' font magenta; its tile sheet's white made red | in use; the frame shows it; the frame differs |
+| `font_sheet`, `font_sheet_esc` | one colour for another in its tile sheet, `tiles/font.png` | (session 95) said to change nothing; the same |
+| `font_recoloured`, `font_recoloured_esc` | the same change painted in the picture | in use; the frame differs |
+| `menu_font`, `menu_font_sheet` | the options' font magenta; its tile sheet's white made red | in use, the frame shows it; said to change nothing, the same |
 | `story_font` | the endings' font magenta, an ending shown | in use; the frame shows it |
 | `frame`, `gauge`, `side_panel`, `loading`, `radar_blank`, `radar_dot` | each of the windows' pictures magenta, where it shows | in use; the frame shows it |
 | `id_recoloured`, `id_shadow` | (session 93) an AMR-51D heading's pixels all magenta; the jet's shadow a square | the network game's id stays (`hz_gameid` on a copy of `assets/`) |
@@ -185,6 +192,7 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `map_broken` | ABGRUND's `layout.tmx` without its layers | set aside; the same |
 | `unread` | files the game doesn't read | 0 in use, the same |
 
-68 of 68 agree (63 of 63 before session 93, 41 of 41 before session 92, 30 of 30 before session 91,
+70 of 70 agree (68 of 68 before session 95, 63 of 63 before session 93,
+41 of 41 before session 92, 30 of 30 before session 91,
 25 of 25 before session 90, 22 of 22 before session 89, 20 of 20 before
 session 88), the no-mods runs of each screen included. `make roundtrip`, `make sound` and `make menu` hold.

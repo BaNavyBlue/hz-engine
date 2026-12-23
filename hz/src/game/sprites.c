@@ -666,7 +666,7 @@ void sprites_build(HzGame *g)
 
 /* A sprite in the cartridge's RAM format as the draw layer's: its words'
  * 9 bits of position less the 128 of the border, its size, its cell word
- * and (session 72) its colour table. */
+ * and (session 72) whose colours it is drawn in. */
 Sprite sprite_from_ram(const HzSprite *s)
 {
     Sprite o;
@@ -691,9 +691,9 @@ Sprite sprite_from_ram(const HzSprite *s)
  * for the mechs' tiles ($200 P1's, $210 P2's) the frame each shows
  * (`frames`) and the piece of it the tile is (the debris: a tile each).
  * (Session 90) Every other sprite's by its tile too: a shot and its burst,
- * the marks and alerts over a view, the radar's marks. A sprite through a
- * colour table is the repair truck (table 1, the SUPPLY's tiles) or its
- * mechanic (2, the INFANTRY's), with frames of their own. */
+ * the marks and alerts over a view, the radar's marks. A sprite in the
+ * repair truck's colours (1, the SUPPLY's tiles) or its mechanic's (2, the
+ * INFANTRY's) has a frame of theirs. */
 void sprite_art(const HzAssets *a, Sprite *s, const u16 frames[2])
 {
     s->art = NULL;
@@ -743,16 +743,17 @@ bool sprites_show_one(HzGame *g, const HzSprite *s, const u16 frames[2])
  * sprites in Sprites_Build's order, then every list entry; the HUD strip
  * holds them back when v_hud_sprite_cut is set (every game: VDP_Init
  * sets it), until the strip lets them go (hud_release, game.c). (Session
- * 61) UNITS' units behind them. And each mech's frame (16 tiles,
- * MechFrames + frame x $200) to its tiles ($200, $210) when mech_frame
- * isn't what was sent last. (Session 81) On the cartridge: sprites 0-9
+ * 61) UNITS' units behind them. The cartridge sends each mech's frame (16
+ * tiles, MechFrames + frame x $200) to its tiles ($200, $210) here when
+ * mech_frame isn't what was sent last (mech_frame_loaded, kept for the
+ * checks). (Session 81) On the cartridge: sprites 0-9
  * from v_sprite_fixed (0-5 the divider, the layer's now), then the
  * multiplexer's 70-entry window of the list, linked. */
 void sprites_upload(HzGame *g)
 {
     Video *v = g->video;
-    /* (Session 89) each sprite drawn from its frame: the mechs' as their
-     * tiles are about to hold them (below) */
+    /* (Session 89) each sprite drawn from its frame: the mechs' the one
+     * each shows */
     const u16 frames[2] = { (u16)(g->mech[0].frame & 0xFF),
                             (u16)(g->mech[1].frame & 0xFF) };
     video_sprites_begin(v);
@@ -772,18 +773,6 @@ void sprites_upload(HzGame *g)
     video_sprites_behind(v, g->sprite_more.sprite, g->sprite_more.count);
 
     for (int p = 0; p < 2; p++) {
-        HzMech *m = &g->mech[p];
-        if (m->frame == m->frame_loaded) {
-            continue;
-        }
-        m->frame_loaded = m->frame;
-        /* No mech frame past $3F is ever set (robot $00-$2F, MechJetFrames
-         * + 5 at most $39, the transform tables $3A-$3F); the 68k would
-         * send whatever follows MechFrames in the ROM, the port frame &
-         * $3F. */
-        u16 f = (u16)(m->frame & 0xFF);
-        video_load_tiles(v, p == 0 ? 0x200 : 0x210,
-                         g->assets->mech_frames[f & (HZ_MECH_FRAMES - 1)],
-                         HZ_MECH_FRAME_BYTES / TILE_BYTES);
+        g->mech[p].frame_loaded = g->mech[p].frame;
     }
 }

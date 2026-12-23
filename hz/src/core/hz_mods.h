@@ -37,6 +37,10 @@ void hz_mods_step(void);
  * files were refused. */
 bool hz_mods_set_aside(void);
 
+/* (Session 95) DIR/FILE is an asset the game read once and no longer does:
+ * a mod of it is named on stderr, with `now`, what is read in its place. */
+void hz_mods_unread(const char *dir, const char *file, const char *now);
+
 /* The folder (NULL: off), and the mods in use: read and not set aside. */
 const char *hz_mods_dir(void);
 int         hz_mods_count(void);

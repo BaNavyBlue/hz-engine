@@ -11,47 +11,52 @@
  * none since half B (src/core/video.h). This is the bridge, for the
  * checks alone: a watcher on the draw layer that lays each change out in
  * a Vdp as the 68k's writes did (half A's video.c, moved here) -- the
- * tiles at tile x 32, the layers' cells and the scroll where VDP_Init's
- * or M_VDPInit's registers put them, the colours in CRAM -- so a check
- * still sees the original's VRAM, CRAM, VSRAM and registers 0-18.
+ * layers' cells and the scroll where VDP_Init's or M_VDPInit's registers
+ * put them, the colours in CRAM -- so a check still sees the original's
+ * cells, scroll, CRAM, VSRAM and registers 0-18.
  *
- * Not the sprites: the cartridge's sprite table (its links, the window the
+ * Not the tiles (session 95): the game draws pictures and has none (docs/
+ * hackable.md, step 3, piece 7). What they show is compared as it is seen,
+ * the drawn screen (video_vdp_screen_crc). The VRAM a check compares is the
+ * cells' and the scroll's (video_vdp_cells: where the registers put them),
+ * and of those not what tiles were written into last: the order menu keeps
+ * its radar's in cells nothing shows (video_note_tiles). The rest is taken
+ * as 0, by the same rule on the original's side (tools/hzlayer.py).
+ *
+ * Nor the sprites: the cartridge's sprite table (its links, the window the
  * multiplexer chose, the DMA) has no place in the layer, which keeps the
  * frame's sprites in screen pixels. A check compares them as they are
- * drawn (video_sprites_crc) and leaves the table's bytes out of VRAM
- * (video_vdp_vram_crc): the bytes a sprite table has held since they were
- * last written elsewhere, by the same rule on the original's side
- * (tools/hzlayer.py). */
+ * drawn (video_sprites_crc). */
 
 /* The cartridge's VRAM, as VDP_Init's registers and Game_LoadMap's uploads
  * lay it out (the menus': M_VDPInit's planes at $E000 and $F000, the
  * scroll at $DC00, the sprites at $D800). */
-#define VRAM_MAP_TILES     0x0000u  /* 512 tiles, the map's $22400 entry */
-#define VRAM_MECH1_FRAME   0x4000u  /* 16 tiles: P1's mech frame */
-#define VRAM_MECH2_FRAME   0x4200u
-#define VRAM_SPRITE_TILES  0x4800u  /* SpriteTiles: tiles $240-$4FF */
-#define VRAM_HUD_TILES     0xA000u  /* HUDTiles: tiles $500-$5FF */
 #define VRAM_PLANE_A       0xC000u  /* view A */
 #define VRAM_SPRITES       0xD000u  /* the sprite table */
 #define VRAM_HSCROLL       0xD400u  /* full-screen: A at +0, B at +2 */
-#define VRAM_FONT          0xD620u  /* FontTiles: tiles $6B1-$6FF */
 #define VRAM_PLANE_B       0xE000u  /* view B */
 #define VRAM_WINDOW        0xF000u  /* the HUD strip (and the split's mask) */
 #define VRAM_MENU_SPRITES  0xD800u
-#define VRAM_TABLE_BYTES   0x280u   /* 80 sprites of 8 bytes */
+#define VRAM_MENU_HSCROLL  0xDC00u
+#define VRAM_CELLS         0x1000u  /* bytes: a plane's 64 x 32 cells */
 
 typedef struct {
     Vdp        *vdp;
     VideoLayout layout;
     VideoWatch  watch;
-    u8          held[VDP_VRAM_SIZE];    /* 1: a sprite table's byte */
+    u8          tile[VDP_VRAM_SIZE];    /* 1: a tile's byte, written over
+                                           a cell's */
 } VideoVdp;
 
 /* From now on every change to `video` is written to `vdp` too, as it is
  * (a check may have filled it with noise first). */
 void video_vdp_watch(VideoVdp *w, Video *video, Vdp *vdp);
 
-/* CRC-32 of the VRAM a check compares: the sprite tables' bytes as 0. */
+/* Whether VRAM byte `addr` is a cell's or the scroll's, as register 5 has
+ * it: the game's screen, a menu's, or neither (before the first). */
+bool video_vdp_cells(const Vdp *vdp, u32 addr);
+
+/* CRC-32 of the VRAM a check compares: every other byte as 0. */
 u32 video_vdp_vram_crc(const VideoVdp *w);
 
 /* The same VRAM, into `out` (a dump for naming a difference). */

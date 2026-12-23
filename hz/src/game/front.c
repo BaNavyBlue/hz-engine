@@ -9,11 +9,6 @@
 
 /* -- the screen ----------------------------------------------------------- */
 
-void front_tiles(HzGame *g, u16 first, const u8 *src, u32 bytes)
-{
-    video_load_tiles(g->video, first, src, bytes / 32);
-}
-
 void front_put(HzGame *g, LayerId layer, int col, int row, u16 word)
 {
     int at = (row * PLANE_COLS + col) & (PLANE_COLS * PLANE_ROWS - 1);
@@ -129,10 +124,12 @@ void front_clear_sprites(HzGame *g)
 /* M_ClearPlanes ($5684E): layer B and the window filled with the
  * background tile ($30, palette 0), with the display off for it -- after
  * waiting for the frame if it was on. (Session 80) After the frame, a
- * step's HZ_RUN_FRAME. */
+ * step's HZ_RUN_FRAME. (Session 95) The pictures over their cells are let
+ * go of: the next screen's tiles go where theirs were. */
 void front_clear_planes_after(HzGame *g)
 {
     front_display_off(g);
+    video_pictures_clear(g->video);
     front_fill(g, LAYER_B, 0, PLANE_ROWS, 0x0030);
     front_fill(g, LAYER_W, 0, PLANE_ROWS, 0x0030);
     front_display_on(g);
@@ -140,9 +137,11 @@ void front_clear_planes_after(HzGame *g)
 
 /* M_BlankPlanes ($530C0): layer B and the window filled with $26BE --
  * palette 1, tile $6BE, which is blank (Title_DrawLogo clears it, and the
- * logo's last tile, copied there by the slide, is blank too). */
+ * logo's last tile, copied there by the slide, is blank too) -- and
+ * (session 95) the pictures over their cells let go of. */
 void front_blank_planes(HzGame *g)
 {
+    video_pictures_clear(g->video);
     front_fill(g, LAYER_B, 0, PLANE_ROWS, 0x26BE);
     front_fill(g, LAYER_W, 0, PLANE_ROWS, 0x26BE);
 }

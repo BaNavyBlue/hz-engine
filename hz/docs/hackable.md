@@ -1288,40 +1288,83 @@ openings, the frame drawn from the pictures was the one the cartridge's
 memory makes, to the pixel (a scratch tool, not kept). Nothing under `src/`
 changed.
 
-*Left of piece 7, in this order.* PS2's build 214 is the model
-(`phantasy-star-2/ps2/docs/asset_format.md`, "The loader out").
+**Piece 7, third part (session 95): the tiles are out of the game.** PS2's
+build 214 was the model (`phantasy-star-2/ps2/docs/asset_format.md`, "The
+loader out"). The game loads no tile sheet and keeps no tile: everything on
+its screen is a picture.
+- *The draw layer.* `Video` has no tiles, and none of the loads, clears and
+  copies. A cell keeps the cartridge's word, by which a bound picture finds
+  its cells; a cell or a sprite that names no picture draws nothing, and
+  the colour check counts such pixels ("N undrawn"). What used to end by a
+  tile being written again is let go of by name: the split view A's radar
+  as `clear_rows` reaches it, the title logo before its slide, an icon of
+  an order that has none.
+- *The assets.* `tiles/`, the PNGs of `title/` and `ending/`, and each
+  map's `tiles.png`, `anim.txt` and `radar.png` are read no more. The six
+  palettes some of them gave come from the pictures' own JSON (`art_line`).
+  A mod of one of those files changes nothing, and the game says so, with
+  where the picture is (`old_sheets_say`; docs/mods.md). `data/
+  repair.json` lost the colour tables and the icon the tiles needed, and
+  `blocks.txt`'s header says what the file is for now.
+- *What the game still read of the tiles.* One thing: the original's CPU
+  mechs read past the end of the unit grid, into the order menu's radar
+  buffers, and take a byte that isn't 0 for a unit. `radar_byte_drawn`
+  (order_menu.c) says which bytes are, from the pages and their dots.
+- *The network game's id* is another, and `NET_GAME_CODE` 17: `shapes_build`
+  hashes the outline of every frame that can be hit. A replay from before
+  plays the same (its hashes leave the display out); `hz_replay` says it is
+  another build's, as it does for any.
+- *The first frame of a lost HQ's blasts* draws nothing (The owner,
+  session 94: "I doubt the missing frame is perceivable by most people"):
+  the cartridge shows whatever tile 0 is there. The only frames that differ
+  from the build before.
+- *The checks* have the tiles instead: `tools/old_tiles.c`, which no part
+  of the game links. The old loaders, the cartridge's tile animation (`make
+  anim` holds it to the original's code, and `artcheck` the pictures to
+  it), and a compositor that draws a frame from tiles alone, to hold the
+  game's to. Against the original's code, video memory is compared where it
+  holds cells and scroll, by the same rule on both sides (`video_vdp_
+  cells`, `hzlayer.py`'s `Cells`); the order menu's radar tiles, which lie
+  among the cells, are left out by who wrote them. What the tiles show is
+  compared as the drawn screen (the second part).
 
-1. **The tiles out of the game.**
-   - `Video` loses `tiles`, `tile_stamp` and the tile loads, clears and
-     copies. A cell or a sprite that names no picture draws nothing,
-     counted as `tiles` is now. An entry is its picture's alone, and the
-     strays go.
-   - The loads to take out: anim.c, front.c (`front_tiles`), load.c,
-     order_menu.c (`put_tiles`, `clear_rows`), sprites.c (the mech's
-     frames), title.c (two clears); statehash.c hashes the tiles.
-   - A binding let go of because its tile was written again needs that
-     said: the radar's rows in `clear_rows` (split, view A's radar goes
-     blank a frame early, as the cartridge's does), the title logo cleared
-     in `draw_logo` before its slide.
-   - The loaders of `tiles/`, `title/`, `ending/`, each map's `tiles.png`,
-     `anim.txt` and `radar.png` go, with `art_yields`, `tile_rows` and
-     `mech_rows`. Kept: the palettes those files gave (the two tank
-     photos, the logo, the still life, the grave, the forest), from
-     another file; `blocks.txt`, its words and its terrain.
-   - A mod of an old sheet stops showing. docs/mods.md has to say so, and
-     the loader should warn when it finds one.
-2. **The network game's id** changes: `shapes_build` hashes every frame
-   that can be hit. `NET_GAME_CODE` 17, so the server's AI is built and
-   installed again. See what an older replay then does.
-3. **The checks:** VRAM comparisons leave the tiles' areas out on both
-   sides, cells and scroll stay. `ordermenu` has to put the cartridge's
-   tiles into the original's starting VRAM. `anim`, `loop`, `artcheck`,
-   `roundtrip`, `hud`, `netcheck` and `hz_shot` read tiles today.
-4. **The extractors** (C and Python) write only the new files,
-   `make roundtrip` packs the pictures back, the old files are deleted.
-5. **The first frame of a lost HQ's blasts**: with rule 1 it draws nothing.
-   Settled (The owner, session 94: "I doubt the missing frame is
-   perceivable by most people").
+*The proof*, against 87016c0 built in a scratch folder, the same machine:
+- *As the build before*: twelve scripted games (125,000 frames: the
+  attract loop, the options, every kind of play, the Esc screen on a
+  keyboard and a pad, both endings, a lost HQ, CPU against CPU), a hash of
+  each frame as shown; and netcheck's seeds 1 to 8 of 60,000 frames, the
+  old tiles left out of its hash. Seeds 1, 3, 4, 5 and 8 hash the same.
+  Seeds 2, 6 and 7 lose an HQ: against the old build with the blasts'
+  first frames left out, and the screen hashed by its colours, they are the
+  same too. By palette entry they aren't: a WINNER letter's pixels that the
+  tiles had in colour 2 the picture has in colour 1, and both are black
+  (`video_picture_entries` takes the first of two alike). The colour check
+  is clean on all of it, nothing undrawn but those blasts (a lost HQ throws
+  up a new one every frame, so one of the many on the screen is missing at
+  any time).
+- *As the cartridge*, video memory and drawn screen: the 16 demos and two
+  stopped by Start (63,349 frames), the title and options (60 runs, 29,133
+  frames), the game's end (24 runs, 90,024 frames, 5 runs into the
+  endings), the order menu (3,200 cases). In the order menu's made-up cases
+  a menu poked past its opening is given what the opening does (its radar's
+  pages loaded, its plane cleared): 14 of the first 1,600 differed until
+  then, all states no game reaches.
+- *The other checks:* the map's animation (12,000 passes), the loop, the
+  HUD, the units' move and AI (3,200 cases), the CPU mech's AI (87,296
+  cases), the mechs, the shots, every map's shots, units and pans; the
+  round trip (157 regions, 704,859 bytes), both extractors the same files,
+  `artcheck` 3,856 shapes and every drawing, `mods_check` 70 of 70,
+  `replay_check`, `netplay_check`. No warnings on Linux. Not run: the
+  sound, the CRT and the shaders, which nothing here touches; and the
+  window was built and started with no display, its picture not looked at.
+- *Older replays:* three games recorded by 87016c0 (NIGHTMARE, ORIGINAL
+  with pauses, two players; 39,308 frames) play here with every hash alike.
+
+*Left of piece 7:* **the extractors** (C and Python) write only the new
+files, `make roundtrip` packs the pictures back into the ROM's bytes, and
+the old files are deleted from `assets/`, with `old_tiles.c`'s loaders
+reading the ROM instead. Until then a player's first start makes them for
+nothing.
 
 ## Answered by the owner (2026-11-26, session 81)
 

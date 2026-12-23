@@ -31,11 +31,17 @@
  * (Session 93) And with PIXELS on, what each sprite is hit by (hitmask.c):
  * exactly where its picture is drawn, stock and painted over.
  *
+ * (Session 95) The game has no tiles now, so they come from tools/
+ * old_tiles.c, which reads the sheets the pictures were made from: each
+ * stock drawing is drawn a second time from them alone (old_compose), every
+ * pixel to be drawn in both or in neither and in one colour. The Esc
+ * screen, held to its tiles before they went, is only painted over.
+ *
  *   hz_artcheck [ASSETS]      no ROM; exit 1: a picture differs, a frame
  *                             nothing drew, a tile with no picture, or a
  *                             shape that isn't its picture's
  */
-#include "../src/game/game.h"
+#include "old_tiles.h"
 #include "../src/game/sysmenu.h"
 #include "../src/game/tables.h"
 
@@ -44,6 +50,10 @@
 #include <string.h>
 
 static HzAssets          g_assets;
+static OldTiles          g_old;
+static OldAnim           g_anim;
+static u8                g_vram[VDP_VRAM_SIZE];     /* tile n at n * 32 */
+static u8                g_tidx[SCREEN_W * SCREEN_H];   /* from the tiles */
 static Video             g_video;
 static HzGame            g_game;
 static VideoPictureFrame g_pics;
@@ -56,6 +66,35 @@ static int               g_shown, g_painted, g_shapes, g_bad;
 static const Rgb8 PAINT = { 0x35, 0xC9, 0x6B };         /* off the DAC */
 #define PAINT_MOST (320 * 64)       /* pixels: the biggest, the HUD strip
                                        and the fonts */
+
+/* `count` tiles from tile `first` on, for old_compose. */
+static void load(int first, const u8 *tiles, int count)
+{
+    memcpy(g_vram + first * OLD_TILE, tiles, (size_t)count * OLD_TILE);
+}
+
+/* The screen as it stands from its tiles alone, against the one just
+ * composed (g_idx, g_pics), from line `top` on: the pixels that differ. A
+ * pixel is drawn in both or in neither, and is the same palette entry; or
+ * another of the same colour, as a picture takes the first of two alike
+ * (video_picture_entries), if no effect lights either. */
+static int unlike_tiles(int top)
+{
+    const Video *v = &g_video;
+    old_compose(v, g_vram, g_tidx);
+    video_frame_colour(v, g_idx, &g_pics, NULL, NULL, g_rgb);
+    int wrong = 0;
+    for (int i = top * SCREEN_W; i < SCREEN_W * SCREEN_H; i++) {
+        int t = g_tidx[i];
+        int e = g_idx[i];
+        const Rgb8 want = cram_to_rgb8(v->colours[t]);
+        bool lit = (v->shades[t].glow && v->shades[t].lit)
+                || (v->shades[e].glow && v->shades[e].lit);
+        wrong += ((t & 15) != 0) != ((e & 15) != 0) || (t != e && lit)
+              || memcmp(&g_rgb[i], &want, sizeof want) != 0;
+    }
+    return wrong;
+}
 
 /* `p` painted over into `rgba`: drawn where the stock one isn't, holes in
  * what it draws, its masks gone. The stock one, for paint_off. */
@@ -93,10 +132,8 @@ static void set_up(void)
     Video *v = &g_video;
     video_start_game(v, false);
     video_display(v, true);
-    video_load_tiles(v, 0x240, g_assets.sprite_tiles,
-                     sizeof g_assets.sprite_tiles / 32);
-    video_load_tiles(v, 0x500, g_assets.hud_tiles,
-                     sizeof g_assets.hud_tiles / 32);
+    load(0x240, g_old.sprites, OLD_SPRITES / OLD_TILE);
+    load(0x500, g_old.hud, OLD_HUD / OLD_TILE);
     video_load_colours(v, 0, g_assets.map[0].palette, 16);
     video_load_colours(v, 16, g_assets.game_palettes, 48);
     video_glow(v, 2, g_assets.colour_cycles[0][0]);
@@ -105,7 +142,6 @@ static void set_up(void)
     g_game.video = v;
     g_game.repair = true;
     g_game.fixes = HZ_FIX_REPAIR;
-    repair_set_colours(&g_game);
 }
 
 /* Picture `p` painted over and drawn as it stands at (left, top), flipped
@@ -165,20 +201,23 @@ static bool check_as(u32 want, const char *name, const char *what, int a,
     c.on = true;
     video_compose_pictures(&g_video, g_idx, &g_pics);
     bool ok = video_colour_check(&g_video, g_idx, &g_pics, &c);
-    u32 tiles = 0;
+    int unlike = unlike_tiles(0);
+    u32 drawn = 0;
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
-        tiles += (g_idx[i] & 15) != 0;
+        drawn += (g_idx[i] & 15) != 0;
     }
     g_shown++;
-    if (ok && tiles == g_pics.pixels && g_pics.tiles == 0 && tiles == want) {
+    if (ok && unlike == 0 && drawn == g_pics.pixels && g_pics.undrawn == 0
+        && drawn == want) {
         return true;
     }
     if (g_bad++ < 20) {
         printf("%s (%s, line %d, flips %d): %s; %u pixels drawn, %u "
-               "of them the picture's %u\n", name, what, a, b,
-               ok ? "not all its picture's"
-                  : (c.why != NULL) ? c.why : "a colour differs",
-               (unsigned)tiles, (unsigned)g_pics.pixels, (unsigned)want);
+               "of them the picture's %u; %d not as its tiles\n", name, what,
+               a, b, ok ? "its picture"
+                        : (c.why != NULL) ? c.why : "a colour differs",
+               (unsigned)drawn, (unsigned)g_pics.pixels, (unsigned)want,
+               unlike);
     }
     return false;
 }
@@ -243,20 +282,29 @@ static void shape_as(int frame, const HzSprite *s, const u16 mechs[2],
     }
 }
 
+static bool shape_is_tiles(int frame)
+{
+    u32 rows[HZ_ART_ROWS];
+    old_shape(&g_old, &g_assets, frame, rows);
+    return memcmp(rows, g_assets.art_rows[frame], sizeof rows) == 0;
+}
+
 static void check_shape(int frame, const HzSprite *s, const u16 mechs[2])
 {
     static u8 rgba[PAINT_MOST * 4];
     Picture *p = &g_assets.art_frames[frame];
     shape_as(frame, s, mechs, "stock");
     const Picture stock = paint_on(p, rgba);
-    if (hz_art_shape(&g_assets, frame) && drawn_of(&stock) != 0) {
+    hz_art_shape(&g_assets, frame);
+    if (shape_is_tiles(frame) && drawn_of(&stock) != 0) {
         printf("frame %d: painted over, its shape is still its tiles'\n",
                frame);
         g_bad++;
     }
     shape_as(frame, s, mechs, "painted over");
     paint_off(p, &stock);
-    if (!hz_art_shape(&g_assets, frame)) {
+    hz_art_shape(&g_assets, frame);
+    if (!shape_is_tiles(frame)) {
         printf("frame %d: its shape isn't its tiles'\n", frame);
         g_bad++;
     }
@@ -320,8 +368,8 @@ static void sprites(void)
     }
     for (int f = 0; f < HZ_MECH_FRAMES; f++) {      /* each side's */
         const u16 mechs[2] = { (u16)f, (u16)f };
-        video_load_tiles(&g_video, 0x200, g_assets.mech_frames[f], 16);
-        video_load_tiles(&g_video, 0x210, g_assets.mech_frames[f], 16);
+        load(0x200, g_old.mech[f], 16);
+        load(0x210, g_old.mech[f], 16);
         sprite(HZ_ART_MECH + f, 0x200, 4, 4, 2, 0, mechs);
         sprite(HZ_ART_MECH + f, 0x210, 4, 4, 3, 0, mechs);
     }
@@ -364,8 +412,8 @@ static void menu(void)
         int n = g_assets.icon_art[o];
         bool blank = true;
         /* with REPAIR, on here, order 14 is its own (session 92) */
-        const u8 *icon = order_icon_for(&g_game, (u8)o);
-        for (int i = 0; i < HZ_ORDER_ICON_BYTES; i++) {
+        const u8 *icon = old_order_icon(&g_old, o, true);
+        for (int i = 0; i < OLD_ICON; i++) {
             blank = blank && icon[i] == 0;
         }
         if (blank != (n == 0)) {
@@ -374,7 +422,7 @@ static void menu(void)
             g_bad++;
         }
         if (n != 0) {
-            video_load_tiles(&g_video, 0x6A1, icon, 4);
+            load(0x6A1, icon, 4);
             cells(HZ_ART_ICON + n - 1, 0x6A1, 2, 1);
         }
     }
@@ -390,7 +438,7 @@ static void clear_screen(void)
 {
     video_sprites_begin(&g_video);
     video_pictures_clear(&g_video);
-    video_clear_tiles(&g_video, CLEAR_TILE, 1);
+    memset(g_vram + CLEAR_TILE * OLD_TILE, 0, OLD_TILE);
     for (int l = 0; l < LAYER_COUNT; l++) {
         video_scroll(&g_video, (LayerId)l, 0, 0);
         video_fill(&g_video, (LayerId)l, cell_from_word(CLEAR_TILE));
@@ -442,19 +490,19 @@ static void fonts(void)
     HzMenuAssets *m = &g_assets.menu;
     HzEndingAssets *e = &g_assets.ending;
     Video *v = &g_video;
-    video_load_tiles(v, 0x6B1, g_assets.font_tiles, HZ_FONT_TILES);
+    load(0x6B1, g_old.font, HZ_FONT_TILES);
     sheet("the game's font", &g_assets.art_font,
           in_turn(0x6B1, HZ_FONT_TILES, 80), 1, LAYER_A, 6);
 
     video_start_menus(v);
     video_display(v, true);
-    video_load_tiles(v, 0, m->menu_font, HZ_MENU_FONT_TILES);
+    load(0, g_old.menu_font, OLD_BIG_FONT / OLD_TILE);
     video_load_colours(v, 0, m->menu_palette, 64);
     for (int line = 0; line < 2; line++) {
         sheet("the menu font", &m->art_font, in_turn(0, 256, 256), line,
               LAYER_W, 2);
     }
-    video_load_tiles(v, 0x580, m->winner_font, HZ_WINNER_FONT_TILES);
+    load(0x580, g_old.winner_font, OLD_BIG_FONT / OLD_TILE);
     video_load_colours(v, 0, m->winner_palette, 48);
     u16 words[256];
     for (int k = 0; k < 256; k++) {     /* 2 x 2 tiles, down each column */
@@ -467,7 +515,7 @@ static void fonts(void)
         sheet("the winner font", &m->art_winner_font, words, line, LAYER_B,
               2);
     }
-    video_load_tiles(v, 0, e->story_font, HZ_STORY_FONT_TILES);
+    load(0, g_old.story_font, OLD_STORY_FONT / OLD_TILE);
     video_load_colours(v, 0, e->text_palette, 16);
     video_load_colours(v, 16, m->winner_palette, 16);
     for (int line = 0; line < 2; line++) {
@@ -482,7 +530,7 @@ static void radar(void)
 {
     static u8 tiles[HZ_RADAR_IMAGE];
     static u8 paint[2][VIDEO_DOT * VIDEO_DOT * 4];
-    memcpy(tiles, g_assets.sprite_tiles + (0x4C0 - 0x240) * 32, sizeof tiles);
+    memcpy(tiles, g_old.sprites + OLD_RADAR_BLANK, sizeof tiles);
     VideoPicture b;
     memset(&b, 0, sizeof b);
     b.picture = &g_assets.art_radar_blank;
@@ -492,7 +540,6 @@ static void radar(void)
     b.rows = 2;
     b.dot = g_assets.art_radar_dot;
     clear_screen();
-    video_load_tiles(&g_video, 0x300, tiles, 64);
     static u8 dots[32][32];
     u32 want = 0;
     for (int r = 0; r < 32; r++) {
@@ -509,7 +556,7 @@ static void radar(void)
             }
         }
     }
-    video_load_tiles(&g_video, 0x300, tiles, 64);
+    load(0x300, tiles, 64);
     for (int k = 0; k < 64; k++) {
         cover((u16)(0x4C0 + k));
         video_set_word(&g_video, LAYER_A, 5 + k % 8, 8 + k / 8,
@@ -566,8 +613,7 @@ static void radar_other_line(void)
     static u8 paint[HZ_RADAR_IMAGE * 2 * 4];      /* 64 x 64 pixels */
     Picture *blank = &g_assets.art_radar_blank;
     clear_screen();
-    video_load_tiles(&g_video, 0x300,
-                     g_assets.sprite_tiles + (0x4C0 - 0x240) * 32, 64);
+    load(0x300, g_old.sprites + OLD_RADAR_BLANK, 64);
     for (int k = 0; k < 64; k++) {
         video_set_word(&g_video, LAYER_A, 5 + k % 8, 8 + k / 8,
                        (u16)(0x0300 + k));
@@ -635,17 +681,12 @@ static void windows(void)
 
 /* The Esc screen's page `page` (-1: a notice) over a frame of nothing:
  * the pixels it drew. */
-static int menu_page(const SysMenu *stock, int page, bool tiles, u8 *idx,
-                     Rgb8 *rgb)
+static int menu_page(const SysMenu *stock, int page, u8 *idx, Rgb8 *rgb)
 {
     SysMenu m = *stock;
     const SysMenuFrame to = { idx, rgb };
     memset(idx, 0, SCREEN_W * SCREEN_H);
     memset(rgb, 0, SCREEN_W * SCREEN_H * sizeof *rgb);
-    if (tiles) {
-        m.font_art = NULL;
-        m.strip_art = NULL;
-    }
     if (page < 0) {
         sysmenu_draw_notice(&m, &to, "0123456789 WAITING.", "FOR: [RIVAL]");
     } else {
@@ -663,25 +704,13 @@ static int menu_page(const SysMenu *stock, int page, bool tiles, u8 *idx,
 static void esc_screen(void)
 {
     static SysMenu m;
-    static u8 idx[SCREEN_W * SCREEN_H];
-    static Rgb8 rgb[SCREEN_W * SCREEN_H];
     static u8 paint[2][PAINT_MOST * 4];
     sysmenu_init(&m, &g_assets);
     for (int page = -1; page <= SYSMENU_PAGE_NETWORK; page++) {
-        int from_tiles = menu_page(&m, page, true, idx, rgb);
-        int drawn = menu_page(&m, page, false, g_idx, g_rgb);
-        g_shown++;
-        if (drawn == 0 || drawn != from_tiles
-            || memcmp(idx, g_idx, sizeof idx) != 0
-            || memcmp(rgb, g_rgb, sizeof rgb) != 0) {
-            printf("the Esc screen's page %d: %d pixels, not as its tiles' "
-                   "%d\n", page, drawn, from_tiles);
-            g_bad++;
-        }
         /* painted over, all it draws is the paint on black */
         const Picture font = paint_on(&g_assets.art_font, paint[0]);
         const Picture strip = paint_on(&g_assets.art_hud_frame, paint[1]);
-        menu_page(&m, page, false, g_idx, g_rgb);
+        menu_page(&m, page, g_idx, g_rgb);
         int painted = 0;
         int wrong = 0;
         for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
@@ -737,10 +766,7 @@ static void map_set_up(int n)
     video_load_colours(v, 0, m->palette, 16);
     video_load_colours(v, 16, g_assets.game_palettes, 48);
     memcpy(g->blocks, m->blocks, sizeof g->blocks);
-    memcpy(g->anim_tiles, m->anim, sizeof g->anim_tiles);
-    memcpy(g->map_tiles, m->tiles, sizeof g->map_tiles);
-    video_load_tiles(v, 0, g->map_tiles, HZ_BLOCKS);
-    map_init_anim_tiles(g);
+    old_anim_init(&g_anim, &g_old, n, g_vram);
     video_blocks(v, &m->art_blocks);
     int blank = 0;
     while (!block_own(m, blank)) {
@@ -784,7 +810,8 @@ static bool view_moves(const BlockSheet *s, int k)
     return false;
 }
 
-/* The view held to its tiles: every pixel they draw its block's. */
+/* The view held to its tiles: every pixel they draw its block's, in their
+ * colour. */
 static void view_check(int n, int k, int step)
 {
     VideoColourCheck c;
@@ -796,20 +823,23 @@ static void view_check(int n, int k, int step)
     for (int i = VIEW_TOP * SCREEN_W; i < SCREEN_W * SCREEN_H; i++) {
         other += (g_idx[i] & 15) != 0 && g_pics.pic[i] != VIDEO_PIC_BLOCK;
     }
+    int unlike = unlike_tiles(VIEW_TOP);
     g_views++;
-    if ((!ok || other != 0) && g_bad++ < 20) {
-        printf("map %d, blocks %d on, step %d: %s\n", n,
+    if ((!ok || other != 0 || unlike != 0) && g_bad++ < 20) {
+        printf("map %d, blocks %d on, step %d: %s; %d pixels no block's "
+               "picture gave, %d not as the tiles\n", n,
                k * VIEW_ROWS * VIEW_COLS, step,
-               ok ? "pixels no block's picture gave"
-                  : (c.why != NULL) ? c.why : "a colour differs");
+               ok ? "drawn"
+                  : (c.why != NULL) ? c.why : "a colour differs", other,
+               unlike);
     }
 }
 
 /* A step of what moves, as a frame of the game makes it. */
 static void map_step(void)
 {
-    map_anim_tiles_update(&g_game);
-    map_anim_tiles_upload(&g_game);
+    map_animate(&g_game);
+    old_anim_run(&g_anim, g_video.block_step, g_vram);
 }
 
 /* Is pixel (x, y) of a painted picture drawn; and over the units? */
@@ -888,16 +918,20 @@ static void map_painted(int n)
     bool ok = paint(&s->blocks, sheet, PAINT_SHEET)
            && (stock_anim.rgba == NULL || paint(&s->anim, anim, PAINT_ANIM));
 
-    static u8 solid[16 * 32];
-    memset(solid, 0x55, sizeof solid);
+    static u8 solid_rgba[32 * 32 * 4], solid_slots[32 * 32];
+    static Picture solid = { .w = 32, .h = 32, .rgba = solid_rgba,
+                             .slots = solid_slots };
+    memset(solid_rgba, 255, sizeof solid_rgba);
+    memset(solid_slots, 5, sizeof solid_slots);
+    ok = video_picture_entries(&solid) && ok;
     map_set_up(n);
-    video_load_tiles(&g_video, UNDER_TILE, solid, 16);
     video_sprites_begin(&g_video);
     for (int i = 0; i < VIEW_COLS * VIEW_ROWS; i++) {
         const Sprite u = {
             .x = (s16)(i % VIEW_COLS * 32),
             .y = (s16)(VIEW_TOP + i / VIEW_COLS * 32),
-            .tile = UNDER_TILE, .w = 4, .h = 4, .pal = UNDER_LINE
+            .tile = UNDER_TILE, .w = 4, .h = 4, .pal = UNDER_LINE,
+            .art = &solid
         };
         ok = ok && video_sprite_push(&g_video, &u);
     }
@@ -956,6 +990,13 @@ static void maps(void)
     video_sprites_begin(&g_video);
 }
 
+/* A sprite or HUD tile as its sheet has it. */
+static const u8 *tile_of(int t)
+{
+    return (t < 0x500) ? g_old.sprites + (t - 0x240) * OLD_TILE
+                       : g_old.hud + (t - 0x500) * OLD_TILE;
+}
+
 /* The sprite and HUD tiles that draw something and no picture covers, as
  * runs: none (session 92). */
 static void left(void)
@@ -964,7 +1005,9 @@ static void left(void)
     for (int t = 0; t <= HZ_MASK_TILES; t++) {
         bool open = false;
         for (int r = 0; t < HZ_MASK_TILES && r < 8; r++) {
-            open = open || (!g_covered[t] && g_assets.tile_rows[t][r] != 0);
+            const u8 *row = tile_of(HZ_MASK_FIRST + t) + r * 4;
+            open = open || (!g_covered[t]
+                            && (row[0] | row[1] | row[2] | row[3]) != 0);
         }
         if (open && from < 0) {
             from = t;
@@ -979,7 +1022,8 @@ static void left(void)
 
 int main(int argc, char **argv)
 {
-    if (!hz_assets_load(&g_assets, (argc > 1) ? argv[1] : "assets")) {
+    const char *dir = (argc > 1) ? argv[1] : "assets";
+    if (!hz_assets_load(&g_assets, dir) || !old_tiles_load(&g_old, dir)) {
         return 1;
     }
     set_up();

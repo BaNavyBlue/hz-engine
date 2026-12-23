@@ -2,7 +2,8 @@
  * logo over the tank photo with the copyright line, until Start or the
  * end of the title song.
  *
- * The tiles while the title runs: 0-$45F the photo (layer B,
+ * The cartridge's tiles while the title runs, by which the cells of each
+ * picture are known (front_bind): 0-$45F the photo (layer B,
  * palette 1), $480-$4AF the SEGA logo and $4B0-$4FF the copyright
  * lines (window, palettes 0 and 3), $580-$6BF the logo (window, palette
  * 0; the 320th tile is its palette, never drawn). The window layer and
@@ -11,15 +12,6 @@
 #include "front.h"
 
 #include <string.h>
-
-/* Title_LoadGfx ($5309A): the photo's tiles from tile 0, the SEGA
- * logo's and the copyright lines' from tile $480 (VRAM $9000). */
-static void load_gfx(HzGame *g)
-{
-    const HzMenuAssets *m = &g->assets->menu;
-    front_tiles(g, 0x000, m->tank_photo, sizeof m->tank_photo);
-    front_tiles(g, 0x480, m->title_gfx, sizeof m->title_gfx);
-}
 
 /* Title_CycleSegaColours ($53324): every 4th call, line 0's colours 2-12
  * from SegaLogoCycle, the window one colour further back each time (from
@@ -71,11 +63,11 @@ static void load_logo(HzGame *g)
     front_set_target(g);
 }
 
-/* Title_DrawLogo ($5310A): the logo's tiles cleared, its nametable (11 x
- * 29 at window (6, 4), in front), the display on. */
+/* Title_DrawLogo ($5310A): the logo's nametable (11 x 29 at window (6, 4),
+ * in front), its tiles clear, the display on: (session 95) cells with no
+ * picture yet (slide_logo's). */
 static void draw_logo(HzGame *g)
 {
-    video_clear_tiles(g->video, 0x580, 0x140);
     front_picture(g, LAYER_W, 6, 4, 0x8580, 29, 11);
     front_display_on(g);
 }
@@ -116,17 +108,10 @@ static void fade_in_photo(HzGame *g)
  * the steps back to back with the display on and no wait (each takes
  * most of a frame, so the slide lasts about 6 frames, uploads landing
  * mid-frame); the port shows each step for a frame. (Session 80) A step,
- * `down` bytes (4 a row); the frames are title_run_step's (T_SLIDE). */
+ * `down` bytes (4 a row); the frames are title_run_step's (T_SLIDE).
+ * (Session 87) The logo's picture, pushed down as its tiles are. */
 static void slide_logo(HzGame *g, int down)
 {
-    static u8 work[HZ_LOGO_TILES * 32 + 32];
-    const u8 *logo = g->assets->menu.title_logo;
-    for (int t = 0; t < HZ_LOGO_TILES; t++) {
-        memset(work + t * 32, 0, 32);
-        memcpy(work + t * 32 + down, logo + t * 32, 32);
-    }
-    front_tiles(g, 0x580, work, HZ_LOGO_TILES * 32);
-    /* (Session 87) The logo's picture, pushed down as its tiles are. */
     front_bind(g, &g->assets->menu.art_title_logo, LAYER_W, 6, 4, 0x8580,
                29, 11, down / 4);
 }
@@ -194,7 +179,8 @@ static void wait_start(HzGame *g)
 /* Title_Run ($53048): tile $460 on cleared, $3C0 tiles (VRAM $8C00 to
  * $FFFF and, as the address wraps, $0000-$03FF: tiles 0-$1F; on the way
  * it clears the sprite table, the scroll and both layers, whose VRAM
- * those tile numbers are in the menus' layout), the graphics, the SEGA
+ * those tile numbers are in the menus' layout; none of it kept here), the
+ * graphics (Title_LoadGfx, $5309A: pictures, in the assets), the SEGA
  * logo, the title song (once), the title (Title_Show: the logo, the
  * photo, its fade in, 41 frames, the slide); 0 after Start, -1 if the
  * song ran out. */
@@ -338,8 +324,6 @@ HzRun title_run_step(HzGame *g)
         case T_START: {
             front_display_off(g);
             front_reset_scroll(g);
-            video_clear_tiles(g->video, 0x460, 0x3C0);
-            load_gfx(g);
             front_blank_planes(g);
             sega_logo(g);
             r->title_result = 0;

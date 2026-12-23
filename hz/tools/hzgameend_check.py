@@ -114,7 +114,7 @@ class Cpu(hzfront_check.Cpu):
                     k >= len(exp) or exp[k] != self.frames[k]):
                 self.mismatch = k
                 v = self.vdp
-                self.dump = bytes(v.held.vram(v.vram)) + hzscreen.rgb(
+                self.dump = bytes(v.cells.vram(v.vram)) + hzscreen.rgb(
                     v, hzlayer.sprites(v.vram, v.regs[5], hzlayer.link5(
                         v.vram, v.regs[5]) == 0))
                 raise Stop()
@@ -122,14 +122,14 @@ class Cpu(hzfront_check.Cpu):
     def step(self):
         if self.pc == self.copy_start and self.snapshot is None:
             self.snapshot = (bytes(self.vdp.vram),
-                             bytes(self.vdp.held.mask))
+                             bytes(self.vdp.cells.tile))
         elif self.pc == self.copy_end and self.snapshot is not None:
             v = self.vdp.vram
-            m = self.vdp.held.mask
-            vram, held = self.snapshot
+            m = self.vdp.cells.tile
+            vram, tile = self.snapshot
             for a in list(range(0, 0xB000)) + list(range(0xD000, 0x10000)):
                 v[a] = vram[a]
-                m[a] = held[a]
+                m[a] = tile[a]
             self.snapshot = None
         super().step()
 

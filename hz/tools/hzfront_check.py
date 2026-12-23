@@ -154,7 +154,7 @@ class Cpu(m68krun.M68k):
         cut = hzlayer.link5(v.vram, v.regs[5]) == 0     # (no HBlank here)
         drawn = hzlayer.sprites(v.vram, v.regs[5], cut)
         self.frames.append('%08X %s %08X %s %08X %08X' % (
-            v.held.crc(v.vram),
+            v.cells.crc(v.vram),
             ''.join('%03X' % (c & 0x0EEE) for c in v.cram),
             zlib.crc32(vs) & 0xFFFFFFFF,
             ''.join('%02X' % r for r in v.regs),
@@ -162,7 +162,7 @@ class Cpu(m68krun.M68k):
             hzscreen.crc(v.vram, v.regs, v.vsram, v.cram, drawn)))
         k = len(self.frames) - 1
         if self.script.get('dump') == k:
-            self.dump = bytes(v.held.vram(v.vram)) + hzscreen.rgb(v, drawn)
+            self.dump = bytes(v.cells.vram(v.vram)) + hzscreen.rgb(v, drawn)
         self.pads = self.script['pads'][k] if k < len(
             self.script['pads']) else 0
         if len(self.frames) >= len(self.script['pads']):

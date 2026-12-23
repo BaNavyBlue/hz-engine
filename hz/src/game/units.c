@@ -297,34 +297,14 @@ u16 shop_types(const HzGame *g)
     return mask;
 }
 
-/* (Session 72) An order's OrderInfo record and its icon, as the order
- * menu shows them: with REPAIR, order $E is the repair truck's. */
+/* (Session 72) An order's OrderInfo record, as the order menu shows it:
+ * with REPAIR, order $E is the repair truck's. */
 const HzOrderInfo *order_info_for(const HzGame *g, u8 order)
 {
     if ((order & 0x0F) == ORDER_REPAIR && repair_on(g)) {
         return &g->assets->repair.order;
     }
     return &g->assets->orders[order & 0x0F];
-}
-
-const u8 *order_icon_for(const HzGame *g, u8 order)
-{
-    if ((order & 0x0F) == ORDER_REPAIR && repair_on(g)) {
-        return g->assets->repair.order_icon;
-    }
-    return g->assets->order_icons[order & 0x0F];
-}
-
-/* (Session 72) The draw layer's sprite colour tables 1 and 2, the
- * truck's and the mechanic's sprites' (their sprite sizes' high bits name
- * them), on while the game has REPAIR and off otherwise. */
-void repair_set_colours(HzGame *g)
-{
-    bool on = repair_on(g);
-    for (int i = 0; i < 2; i++) {
-        video_sprite_colours(g->video, i + 1,
-                             on ? g->assets->repair.colours[i] : NULL);
-    }
 }
 
 /* (Session 72) A mechanic turned into INFANTRY where he stands (his

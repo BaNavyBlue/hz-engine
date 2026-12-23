@@ -21,7 +21,6 @@
 #define TILE_CORNER 0x5E0
 #define TILE_EDGE   0x5E8
 #define TILE_SIDE   0x5EA
-#define HUD_FIRST   0x500
 
 /* FontTiles: tile n is ASCII $11 + n for '!' to '_', with the game's own
  * pictures where it needs no ASCII; the digits after '0' are yellow, so
@@ -151,8 +150,6 @@ void sysmenu_init(SysMenu *m, const HzAssets *assets)
     m->net_quick_ai = true;                 /* (session 58) */
     sysmenu_add_server(m, "THIS MACHINE", "127.0.0.1", 19890,
                        SYSMENU_SERVER_BUILTIN);
-    m->font = assets->font_tiles;
-    m->hud = assets->hud_tiles;
     m->font_art = &assets->art_font;        /* (session 92) */
     m->strip_art = &assets->art_hud_frame;
     m->strip = &assets->hud_frame[0][0];
@@ -1597,10 +1594,8 @@ void sysmenu_button_text(const SysMenu *m, int action, int slot, char *out,
 /* ---- drawing ---- */
 
 /* (Session 92) An 8 x 8 picture to draw: part `part` of `sheet` (the
- * picture's 8 x 8 cells, counted along its rows) where it has one, else
- * its tile (32 bytes, 4 bits a pixel, high nibble first). */
+ * picture's 8 x 8 cells, counted along its rows). */
 typedef struct {
-    const u8      *tile;
     const Picture *sheet;
     int            part;
 } Glyph;
@@ -1625,8 +1620,7 @@ static u8 glyph_px(const Glyph *t, int x, int y, Rgb8 *painted, bool *own)
     const Picture *p = t->sheet;
     *own = false;
     if (p == NULL || p->entry == NULL) {
-        u8 byte = t->tile[y * 4 + x / 2];
-        return (x & 1) ? (byte & 0x0F) : (byte >> 4);
+        return 0;                       /* a check's, with no assets */
     }
     int across = p->w / 8;
     size_t at = (size_t)(t->part / across * 8 + y) * (size_t)p->w
@@ -1659,25 +1653,23 @@ static void draw_glyph(const SysMenu *m, const SysMenuFrame *to,
     }
 }
 
-/* The strip's cell that shows HUD tile `tile` as it is, or its tile. */
+/* The strip's cell that shows HUD tile `tile` as it is. */
 static void draw_hud_tile(const SysMenu *m, const SysMenuFrame *to, int tile,
                           int col, int row, int flip)
 {
-    Glyph t = { m->hud + (tile - HUD_FIRST) * 32, NULL, 0 };
     for (int n = 0; n < HZ_HUD_ROWS * HZ_HUD_COLS; n++) {
         if ((m->strip[n] & 0x1FFF) == tile) {   /* the tile, no flips */
-            t.sheet = m->strip_art;
-            t.part = n;
-            break;
+            const Glyph t = { m->strip_art, n };
+            draw_glyph(m, to, &t, col, row, flip, 0);
+            return;
         }
     }
-    draw_glyph(m, to, &t, col, row, flip, 0);
 }
 
 static void draw_letter(const SysMenu *m, const SysMenuFrame *to, int tile,
                         int col, int row, int from)
 {
-    const Glyph t = { m->font + tile * 32, m->font_art, tile };
+    const Glyph t = { m->font_art, tile };
     draw_glyph(m, to, &t, col, row, 0, from);
 }
 

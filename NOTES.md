@@ -555,6 +555,51 @@ With the game's own files it plays and draws as before, but for that delay:
 * **The release:** `v0.1.8`. As v0.1.7's, its notes say to unpack an
   update into a new folder: an older version's files lack these pictures.
 
+### The sync of 2026-12-23 (v0.1.9)
+
+From the private tree's commit "The package takes assets/ again ...", two
+commits on from v0.1.8's; the work is the first's, "Step 3's piece 7, third
+part: the tiles are out of the game ...":
+
+* **The old tile sheets are out of the game:** everything it draws is a
+  picture (`assets/art/`, each map's `blocks.png` and `anim.png`). A mod of
+  an old sheet (`tiles/`, `title/`, `ending/`'s PNGs, a map's `tiles.png`,
+  `anim.txt`, `radar.png`) changes nothing now, and the game says so with
+  where its picture is (`hz/docs/mods.md`). `hz_assets` still makes the old
+  sheets, for the checks alone.
+* The first frame of each blast of a lost HQ is left out (the cartridge
+  shows whatever tile 0 is there); every other frame is as before.
+* **`NET_GAME_CODE` 17, and another network id:** it plays only with its
+  own kind, and meets the server's AI once the server has the AI built from
+  the same private commit.
+
+* **The sync:** 292 files, the author's name put as "the owner" 228 times,
+  and nothing left for its checks to refuse; 56 files changed or new under
+  `hz/`.
+* **The files:** `hz_assets IMAGE` made 767, as many as before; 11 of them
+  differ from v0.1.8's, all text (each map's `blocks.txt`, three pictures'
+  JSON), and of the port's own five `data/repair.json` and `README.md`.
+  `tools/assets.sha256` written again from them (772): the private commit's
+  assets are 772 of 772 as it. The network id is `202F31D68CCEC6D2`, the
+  private commit's. Four headless runs (the title, ABGRUND, LOCH, VULKAN
+  against the nightmare AI; 1,500 to 2,400 frames, the colour check on, no
+  difference and no pixel undrawn) end on the private build's picture, byte
+  for byte.
+* **Over an older version's folder:** with the files v0.1.8 made it loads
+  and plays, but its network id is another (`0DD546E2A7D7FE06`), so it would
+  meet nobody. With `assets/data/units.json` deleted, `hz` made the files
+  anew over them from the image on its command line, and the id is right.
+  The release's notes say so now; they said only that it can't load them.
+* **The build:** `hz`, `hz_headless`, `hz_assets` and `hz_gameid` build with
+  no warnings (MSYS2 UCRT64, Q v1.5.4); this tree's `hz_headless`,
+  `hz_assets`, `hz_gameid` and `sdl-syntax` with gcc on Ubuntu: none either.
+* **The leak check:** the changed files and the list: `hz/tools/
+  video_vdp.c`'s register values, kept as before, and the port's own
+  `README.md` and `data/repair.json`, the same as the private tree's, as
+  they should be.
+* **Identity:** as before; none of the owner's words in the changed files.
+* **The release:** `v0.1.9`.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -577,7 +622,8 @@ With the game's own files it plays and draws as before, but for that delay:
    `v0.1.6` on 2026-12-22 (still 16: the rest of the sprites, drawn with
    their pictures' own shapes), `v0.1.7` the same day (still 16: the maps as
    pictures), `v0.1.8` after it (still 16: the lettering and the windows as
-   pictures).
+   pictures), `v0.1.9` on 2026-12-23 (`NET_GAME_CODE` 17: the old tile sheets
+   out of the game).
 
 ## Open
 

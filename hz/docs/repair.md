@@ -88,32 +88,25 @@ The file's other values, all a mod's to change (`docs/mods.md`):
 | `danger` | 120 | px: an enemy this near is an alarm |
 | `calm` | 240 | frames with no enemy near the truck before it works again |
 | `rate` | 2 | HP a man mends each time he thinks (12 frames) |
-| `order` | | order 14's name, fee and icon (16 x 16, a hex digit a pixel's colour of CRAM line 1, `.` none; drawn from its picture since session 92, `art/menu/order_icon/order_icon_rp_mc02.png`, which gives way to a mod of this file) |
-| `truck_colours`, `mechanic_colours` | | 16 numbers each: colour c of the SUPPLY's (the INFANTRY's) tiles is drawn as entry c of the same palette line |
+| `order` | | order 14's name and fee; its icon is a picture, `art/menu/order_icon/order_icon_rp_mc02.png` |
 
 Distances are between the units' middles, the larger of the two axes, as
 the SUPPLY's search; `park` is between their boxes.
 
-**The colours.** Nothing is drawn anew. The truck is the SUPPLY's sprites
+**The colours.** Nothing is drawn anew. The truck is the SUPPLY's frames
 and a mechanic the INFANTRY's, each through a table that turns one colour
 of the side's palette line into another: the truck's greys to the olives
 both lines share (13 to 12, 14 to 6, 15 to 14) and its tank's colours to
 white and red (5 to 15, 4 to 3); the mechanic's body (7 and 8, the side's
 colours) to green and dark olive (2 and 12), his head and legs (10 and
-11) left the side's. A sprite's colour table is the number in bits 12-15
-of its size/link word, which the chip ignores and the game's own sprites
-leave clear (`Sprite.colours` and `video_sprite_colours`,
-`src/core/video.h`); a unit's
-come from its record's sprite size ($1A, $25). The order menu's picture
-is plane cells, which have no such bits, so the menu writes the SUPPLY's
-picture, recoloured, into 9 of the 32 blank sprite tiles ($3CC on) when
-it shows a repair truck.
-
-(Session 90) The truck and the mechanic have pictures of their own,
-`assets/art/units/repair/` and `mechanic/`, made in the tables' colours,
-and are drawn from them; repaint those to change how they look. With a mod
-of `data/repair.json` (its `truck_colours`, `mechanic_colours`) they are
-drawn from the tiles through the tables, as before.
+11) left the side's. They are pictures of their own (session 90),
+`assets/art/units/repair/` and `mechanic/`, which the extractors make with
+those tables; repaint them to change how they look. A unit's sprite says
+which it is in bits 12-15 of its size/link word, which the chip ignores and
+the game's own sprites leave clear (`Sprite.colours`, `src/core/video.h`;
+`sprite_art`, sprites.c), from its record's sprite size ($1A, $25). (Until
+session 95 the tables and the icon were in `data/repair.json` too, for the
+tiles the game kept beside the pictures.)
 
 ## How it works
 
@@ -185,7 +178,7 @@ in the units built (the results').
 - **The shop** (`shop_types`): with REPAIR bit 10, but not in the attract
   demo. The order menu and the nightmare AI's way through it both take
   it.
-- **The records** (`unit_stats_for`, `order_info_for`, `order_icon_for`):
+- **The records** (`unit_stats_for`, `order_info_for`):
   types 10 and 11 and order $E take repair.json's while `repair_on`: the
   patch on, or on at any time in this game (`HzGame.repair`, as TURRETS').
   Switching it off mid-game stops the shop selling trucks; those bought

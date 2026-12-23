@@ -39,11 +39,15 @@ changes what a frame does. The server pairs only players with the same id.
 bytes, so files the game makes itself from a cartridge on its first start
 (docs/first_start.md), whose PNGs deflate differently, play with this
 tree's `assets/`; `NET_GAME_CODE` went to 12 with that. `./hz_gameid DIR`
-prints a folder's id.
+prints a folder's id. (Session 95) 17: no frame changed, but the game reads
+no tile sheets now and its draw layer keeps no tiles, so both the assets'
+hash and a split-screen game's hash of the display are made of less
+(docs/hackable.md, step 3, "Piece 7, third part").
 
 **A split.** Every 60 frames each side hashes the state (src/game/
-statehash.c: the globals, mechs, units, posts, shots, the grid, VRAM, CRAM,
-VSRAM and the VDP's registers; `hz_netcheck`'s parts, moved there) and
+statehash.c: the globals, mechs, units, posts, shots, the grid, and the
+display: the draw layer's cells, colours, scroll and sprites;
+`hz_netcheck`'s parts, moved there) and
 sends it with its pads. (Session 59) In an own-view game the display is
 left out (`state_hash_game`): the two machines draw different things. The first that differs stops the game on both
 sides with OUT OF SYNC: the side that sees it sets the top bit of the hash

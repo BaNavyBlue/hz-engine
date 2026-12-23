@@ -812,10 +812,13 @@ typedef struct {
 
 /* (Session 92) A page of an order menu's radar (two of its rows of cells)
  * as a picture: the map's or the blank one's (NULL: neither yet) and the
- * dots plotted on it, 0 none, else a side + 1. For the drawing alone: in
- * no hash. */
+ * dots plotted on it, 0 none, else a side + 1. In no hash. (Session 95) On
+ * the cartridge a page is $200 bytes of tiles in v_radar_buf1 or 2, which
+ * a computer's mech can read by mistake (order_menu.c's radar_byte_drawn):
+ * `map`, the map's. */
 typedef struct {
     const Picture *picture;
+    bool map;
     u8 dots[VIDEO_DOT_ROWS][VIDEO_DOT_COLS];
 } HzRadarPage;
 
@@ -833,21 +836,6 @@ typedef struct {
     u8  col, row;
     u16 cells[HZ_GAUGE_CELLS];
 } HzGaugeBar;
-
-/* A tile Map_AnimTilesUpdate queued for Map_AnimTilesUpload
- * (v_anim_tile_queue, an entry of $A bytes per record): a VRAM copy of
- * tile `from`'s picture into the record's slot, or the record's own
- * picture (v_anim_tile_gfx) written back there. The 68k keeps, for the
- * copy, the DMA's source registers and the VDP command's first word; for
- * the write, the picture's RAM address and the VDP write command. */
-typedef struct {
-    bool pending;           /* +0: queued this time */
-    bool copy;              /* +1: a VRAM copy (else the own picture) */
-    u16  from;              /* the tile copied */
-    u16  to;                /* the slot's VRAM address */
-} HzAnimTileJob;
-
-#define HZ_ANIM_GFX_RAM 0xFF4800u   /* v_anim_tile_gfx */
 
 /* A map-block change MapFx_Update makes when its countdown runs out
  * (v_mapfx, 32 records of 12 bytes): the block goes into the layout word
@@ -1264,15 +1252,6 @@ struct HzGame {
     /* -- map data ($FF0000-$FF5FFF) ------------------------------------ */
     u16 blocks[HZ_BLOCKS][16];     /* v_map_blocks: 4 x 4 nametable words */
     u16 block_terrain[HZ_BLOCKS];  /* v_block_terrain: low byte = type */
-    u16 anim_tiles[HZ_ANIM_RECORDS][16];    /* v_anim_tiles records */
-    u8  anim_tile_gfx[HZ_ANIM_RECORDS][32]; /* v_anim_tile_gfx */
-    u16 anim_tile_shown[HZ_ANIM_RECORDS];   /* v_anim_tile_shown: the tile
-                                               now in word 0's slot */
-    u8  anim_tile_step[HZ_ANIM_RECORDS];    /* v_anim_tile_step: 0-15, b7
-                                               off (word 0 is tile 0) */
-    /* v_unpack_buf holds the map's tiles, then its layout. Kept apart
-     * here; nothing reads the tiles after the layout unpack. */
-    u8  map_tiles[HZ_BLOCKS * 32];
     u16 layout[HZ_LAYOUT_SIZE][HZ_LAYOUT_SIZE];  /* low 9 bits block;
                                                     bits 10-13 outpost */
 
@@ -1343,13 +1322,11 @@ struct HzGame {
     HzScrollQueue col_queue[2];     /* v_col_queue_a/b */
     u16           blink_timer;      /* v_blink_timer: 0..$3F */
     HzSprite      radar_sprites[2][HZ_RADAR_SPRITES]; /* v_radar_sprites1/2 */
-    u8            radar_buf[2][HZ_RADAR_IMAGE];       /* v_radar_buf1/2: the
-                                     order menus' radar tiles */
-    HzRadarPage   radar_page[2][4]; /* (session 92) their four pages as
-                                       pictures */
-    HzRadarPage   radar_shown[2][4];    /* and as last put in the tiles */
+    HzRadarPage   radar_page[2][4]; /* v_radar_buf1/2: the order menus'
+                                       radars, four pages each, (session
+                                       92) as pictures */
+    HzRadarPage   radar_shown[2][4];    /* and as last shown */
     HzGaugeBar    gauge_queue[HZ_GAUGE_BARS];         /* v_gauge_queue */
-    HzAnimTileJob anim_tile_queue[HZ_ANIM_RECORDS];   /* v_anim_tile_queue */
     u16           colour_cycle[2];  /* v_colour_cycle: ColourCycles' steps */
 };
 
@@ -1534,18 +1511,14 @@ const HzUnitStats *unit_stats_for(const HzGame *g, u8 type);
 bool turrets_on(const HzGame *g);
 u16  shop_types(const HzGame *g);
 /* (Session 72) REPAIR (docs/repair.md): whether types 10 and 11 are the
- * repair truck and its mechanic in this game; an order's name and fee
- * and its icon as the order menu shows them (order $E the truck's
- * then); the sprites' colour tables on or off as the patch is (each
- * game's start, and when the patch comes on in play); a unit's record
+ * repair truck and its mechanic in this game; an order's name and fee as
+ * the order menu shows them (order $E the truck's then); a unit's record
  * freed (destroyed, or gone with the mech that carried it): a mechanic
  * off his truck's crew, a truck's men out turned into INFANTRY; a
  * mechanic turned into INFANTRY where he stands; Unit_Spawn giving the
  * new unit (NULL: none). */
 bool repair_on(const HzGame *g);
 const HzOrderInfo *order_info_for(const HzGame *g, u8 order);
-const u8 *order_icon_for(const HzGame *g, u8 order);
-void repair_set_colours(HzGame *g);
 void repair_unit_freed(HzGame *g, const HzUnit *u);
 void mechanic_to_infantry(HzGame *g, HzUnit *u);
 HzUnit *unit_spawn_unit(HzGame *g, u8 flags, u8 type, u8 order, u8 dir,
@@ -1728,11 +1701,9 @@ HzRun game_over_step(HzGame *g);
 HzRun game_over_run_step(HzGame *g);
 void load_screen_start(HzGame *g);          /* LoadScreen_Start */
 void load_screen_frame(HzGame *g);          /* VBlank_Loading */
-void map_init_anim_tiles(HzGame *g);        /* Map_InitAnimTiles */
 
-/* anim.c */
-void map_anim_tiles_update(HzGame *g);      /* Map_AnimTilesUpdate */
-void map_anim_tiles_upload(HzGame *g);      /* Map_AnimTilesUpload */
+/* anim.c: what moves on the map and its colour cycles, a step */
+void map_animate(HzGame *g);                /* Map_AnimTilesUpload */
 
 /* map.c */
 void map_scan_outposts(HzGame *g);          /* Map_ScanOutposts */
@@ -1751,5 +1722,6 @@ void mech_ai_think(HzGame *g, int p);       /* AI_MechThink */
 /* order_menu.c: the order menu, C over the mech's view. */
 void order_menu_input(HzGame *g, HzMech *m);    /* OrderMenu_Input */
 void order_menu_update(HzGame *g);              /* OrderMenu_UpdateBoth */
+bool radar_byte_drawn(const HzGame *g, int at); /* (session 95) */
 
 #endif /* HZ_GAME_H */

@@ -177,7 +177,7 @@ class Vdp:
         self.addr = 0
         self.fill = False
         self.read16 = read16
-        self.held = hzlayer.Held()
+        self.cells = hzlayer.Cells()
         # (Session 81) The game's whole sprite list, read as
         # VDP_UploadSprites' DMA took its window from it; None once
         # anything else writes the window's sprites (hzlayer.sprites).
@@ -186,7 +186,7 @@ class Vdp:
         self.listing = False
 
     def wrote(self, a):
-        self.held.wrote(a)
+        self.cells.wrote(a)
         if not self.listing and 0xD050 <= a < 0xD280:
             self.listed = None
 
@@ -222,7 +222,7 @@ class Vdp:
             if r < 24:
                 self.regs[r] = w & 0xFF
                 if r == 5:
-                    self.held.table(w & 0xFF)
+                    self.cells.table(w & 0xFF)
             return
         self.pending = w
 
@@ -283,6 +283,7 @@ class Cpu(m68krun.M68k):
         super().__init__(rom)
         self.sym = sym
         self.vdp = Vdp(lambda a: (self.read(a, 2)))
+        self.radar = hzlayer.radar_routine(sym)
         self.vdp.list_at = sym['v_sprite_list'] & 0xFFFFFF
         self.vdp.count_at = sym['v_sprite_count'] & 0xFFFFFF
         self.pads = pads
@@ -343,6 +344,7 @@ class Cpu(m68krun.M68k):
         if 0xC00000 <= a < 0xC00020:
             words = ([(value >> 16) & 0xFFFF, value & 0xFFFF] if size == 4
                      else [value & 0xFFFF])
+            self.vdp.cells.tiles = self.radar[0] <= self.pc < self.radar[1]
             for w in words:
                 if a & 0x1C == 0:
                     self.vdp.data(w)
@@ -432,7 +434,7 @@ class Cpu(m68krun.M68k):
         k = len(self.frames)
         drawn = hzlayer.sprites(v.vram, v.regs[5], cut, v.listed)
         f = 'F %d %08X %s %08X %s %08X %08X' % (
-            k, v.held.crc(v.vram),
+            k, v.cells.crc(v.vram),
             ''.join('%03X' % (c & 0x0EEE) for c in v.cram),
             crc(vs), ''.join('%02X' % r for r in v.regs[:19]),
             hzlayer.sprites_crc(v.vram, v.regs[5], cut, v.listed),
@@ -446,7 +448,7 @@ class Cpu(m68krun.M68k):
                 k >= len(self.expect) or self.expect[k][0] != f
                 or (self.started and self.expect[k][1] != r)):
             self.mismatch = k
-            self.dump = (self.state_images() + bytes(v.held.vram(v.vram))
+            self.dump = (self.state_images() + bytes(v.cells.vram(v.vram))
                          + hzscreen.rgb(v, drawn))
             raise Stop()
         if len(self.frames) >= self.limit:

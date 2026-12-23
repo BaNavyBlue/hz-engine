@@ -48,7 +48,10 @@ A replay starts from a cold boot (as a network game does: `game_init`,
 `snd_init`, the start), where the game recorded started from wherever
 the title left the machine. What a game keeps from before its start is in
 the start above; the display isn't (a title's tiles left in VRAM), which
-is why the hashes leave it out.
+is why the hashes leave it out. So a replay from a build that only shows a
+game another way plays the same here: `hz_replay` says it was played on
+another build, and every hash is alike (session 95: three games of 87016c0,
+from before the tiles went and `NET_GAME_CODE` was 17).
 
 ## hz_replay
 

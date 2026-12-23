@@ -57,13 +57,12 @@ void front_apply_scroll(HzGame *g);         /* M_ApplyScroll: plane B */
 void front_blank_planes(HzGame *g);         /* M_BlankPlanes */
 
 /* What the menus draw (src/core/video.h, the menus' layout: layer B the
- * picture behind, the window layer over the whole screen in front):
- * tiles' pictures from tile `first` on; a cell (a column past the row's
+ * picture behind, the window layer over the whole screen in front): a cell
+ * (a column past the row's
  * end runs on into the next row, as the 68k's writes run on through
  * VRAM); a picture of consecutive tiles, `rows` rows of `across` cells
  * from `first` (with its palette and priority bits); `rows` rows of a
  * layer filled with one cell. */
-void front_tiles(HzGame *g, u16 first, const u8 *src, u32 bytes);
 void front_put(HzGame *g, LayerId layer, int col, int row, u16 word);
 /* (Session 92) ... showing part `part` of `sheet` (a font's: docs/
  * hackable.md, step 3, piece 6). */
@@ -76,9 +75,9 @@ void front_fill(HzGame *g, LayerId layer, int row, int rows, u16 word);
 /* (Session 87) Picture `p` bound over cells front_picture drew (across x
  * rows from (col, row), the first `first`), or over the cells `words`
  * names (across x rows of them, VIDEO_PICTURE_NONE for a cell not the
- * picture's; kept, not copied); each tile's pixels pushed down `shift`
- * rows (video.h's VideoPicture). Its tiles are loaded first: a tile
- * written after its binding is drawn as the tile. */
+ * picture's; kept, not copied); each cell's pixels pushed down `shift`
+ * rows (video.h's VideoPicture). (Session 95) The cells alone draw
+ * nothing. */
 void front_bind(HzGame *g, const Picture *p, LayerId layer, int col, int row,
                 u16 first, int across, int rows, int shift);
 void front_bind_cells(HzGame *g, const Picture *p, LayerId layer, int col,

@@ -116,7 +116,6 @@ static void setup_before(HzGame *g)
     front_display_off(g);
     front_reset_scroll(g);
     front_clear_sprites(g);
-    front_tiles(g, 0x000, m->menu_font, sizeof m->menu_font);
     front_palette_load(g, 0, m->menu_palette, 64);
     front_upload_palette(g);
 }
@@ -581,9 +580,9 @@ static void draw_map_names(HzGame *g)
 }
 
 /* MapSelect_Preview ($55F20): the map's radar picture in a palette-1 box
- * at (25, 2): the map's palette into CRAM line 3, its radar into
- * tiles $100-$13F, drawn 8 x 8 at (26, 3); (session 88) its picture
- * bound over them. */
+ * at (25, 2): the map's palette into CRAM line 3, its radar (on the
+ * cartridge in tiles $100-$13F) 8 x 8 cells at (26, 3), (session 88) its
+ * picture bound over them. */
 static void map_preview(HzGame *g)
 {
     HzFront *f = &g->front;
@@ -593,7 +592,6 @@ static void map_preview(HzGame *g)
     front_box(g, 25, 2, 8, 8);
     front_palette_load(g, 48, map->palette, 16);
     front_upload_lines(g, 0x8);
-    front_tiles(g, 0x100, map->radar, HZ_RADAR_IMAGE);
     front_picture(g, LAYER_W, 26, 3, 0xE100, 8, 8);
     front_bind(g, &map->art_radar, LAYER_W, 26, 3, 0xE100, 8, 8, 0);
 }

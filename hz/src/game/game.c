@@ -252,9 +252,8 @@ u32 game_random(HzGame *g)
  * word $100). */
 void game_title_prepare(HzGame *g)
 {
-    video_sprites_behind(g->video, NULL, 0);    /* (session 61) a crowd's */
-    video_sprite_colours(g->video, 1, NULL);    /* gone; (session 72) and */
-    video_sprite_colours(g->video, 2, NULL);    /* a repair truck's colours */
+    video_sprites_behind(g->video, NULL, 0);    /* (session 61) a crowd's
+                                                   gone */
     snd_fade_music(g, 0);
     snd_stop_sfx(g);
     g->game_over = 0;
@@ -514,7 +513,6 @@ void game_start_begin(HzGame *g)
     g->free_ammo = 0;
     g->turrets = (g->fixes & HZ_FIX_TURRETS) != 0;      /* (session 60) */
     g->repair = (g->fixes & HZ_FIX_REPAIR) != 0;        /* (session 72) */
-    repair_set_colours(g);
     if ((g->fixes & HZ_FIX_PATHS) && g->game_type >= 0) {
         paths_prepare(g);       /* (session 71) PATHS: no field made in play */
     }
@@ -862,9 +860,8 @@ static HzRun frame_logic(HzGame *g)
     if (g->fixes & HZ_FIX_TURRETS) {
         g->turrets = true;      /* (session 60) on once: on this game */
     }
-    if ((g->fixes & HZ_FIX_REPAIR) && !g->repair) {
+    if (g->fixes & HZ_FIX_REPAIR) {
         g->repair = true;       /* (session 72) likewise */
-        repair_set_colours(g);
     }
     HzLoopExit exit = game_second_tick(g);
     if (exit != HZ_LOOP_ON) {
@@ -936,7 +933,6 @@ void game_begin_pass(HzGame *g, bool read_pads)
 void game_frame_draw(HzGame *g)
 {
     hud_update_gauges(g);
-    map_anim_tiles_update(g);
     sprites_build(g);
     map_scroll_update(g);
 }
@@ -978,7 +974,7 @@ static void frame_uploads(HzGame *g)
     sprites_upload(g);
     map_flush_scroll(g);
     order_menu_update(g);                               /* OrderMenu_UpdateBoth */
-    map_anim_tiles_upload(g);
+    map_animate(g);                                     /* Map_AnimTilesUpload */
     map_fx_update(g);
     hud_flush_bars(g);
     video_display(g->video, true);

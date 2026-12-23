@@ -19,8 +19,8 @@
  *
  * Each frame folds into a running 64-bit hash (FNV-1a): the state as
  * hz_demo's images lay it out (its globals, mechs, units, posts and shots),
- * v_grid, what the draw layer holds (src/core/video.h: its tiles and
- * cells, colours, scroll and layout, sprites), the frame video_compose
+ * v_grid, what the draw layer holds (src/core/video.h: its cells,
+ * colours, scroll and layout, sprites), the frame video_compose
  * draws, and the sound commands posted. OUT (text):
  *   S second hash where     every 60 frames (where: title, load, game,
  *                           over), the hash so far
@@ -29,14 +29,15 @@
  *   E frames hash games demos     at the end
  * Two builds agree when their OUTs are the same. --verbose FROM TO also
  * writes each frame's own hashes in FROM..TO (V frame globals mechs units
- * posts shots grid tiles colours scroll sprites screen sound; up to
- * session 79 the VDP's vram cram vsram regs in their places), to find the
+ * posts shots grid cells colours scroll sprites screen sound; up to
+ * session 79 the VDP's vram cram vsram regs in their places, and until
+ * session 95 the layer's tiles with its cells), to find the
  * field where two builds part. --seen (session 79) folds only the state,
  * the screen and the sound, not how the screen is held: two builds that
  * draw the same frames another way compare. --frame N FILE (session 80)
  * writes frame N as drawn: its 320 x 224 colour indices, then the 64
  * colours (big-endian words). --asked (session 81, docs/hackable.md
- * step 1's rest) folds the state, the layer's tiles, cells, colours,
+ * step 1's rest) folds the state, the layer's cells, colours,
  * scroll and layout, the sprites the game asked for and the sound, not
  * the screen nor the layer's sprites: so a build that draws every sprite
  * compares with one that drew the cartridge's 80 (the screen differs

@@ -4,22 +4,10 @@
 
 #include <string.h>
 
-/* The tiles each part of the game's art goes to. */
-#define TILE_MECH1   0x200          /* P1's mech frame: 16 tiles */
-#define TILE_MECH2   0x210          /* P2's */
-#define TILE_SPRITES 0x240          /* SpriteTiles: $240-$4FF */
-#define TILE_HUD     0x500          /* HUDTiles: $500-$5FF */
-#define TILE_FONT    0x6B1          /* FontTiles: $6B1-$6FF */
-
-static void load_tiles(HzGame *g, u16 first, const u8 *src, u32 bytes)
-{
-    video_load_tiles(g->video, first, src, bytes / 32);
-}
-
 /* LoadScreen_UploadSprites ($8F04): the two loading-screen entries, the
  * frame's sprites (on the cartridge 6 and 7 of the table, after the
- * divider's six); (session 89) each drawn from load_mech_frame's frame,
- * the frame the mechs' tiles hold. */
+ * divider's six); (session 89) each drawn from load_mech_frame's
+ * frame. */
 static void load_upload_sprites(HzGame *g)
 {
     u16 f = (u16)(g->load_mech_frame & 0x7F);
@@ -32,17 +20,13 @@ static void load_upload_sprites(HzGame *g)
 }
 
 /* LoadScreen_UploadMech ($8F2A): MechFrames frame load_mech_frame (& $7F;
- * no frame past $3F is ever asked for, so the assets' & $3F), 16 tiles,
- * into P1's mech tiles and P2's, with the screen off. (Session 89) The
- * cartridge changes the mechs' look by their tiles alone; here each sprite
- * names its frame, so the two are handed over again with the new one. */
+ * no frame past $3F is ever asked for), 16 tiles, into P1's mech tiles and
+ * P2's, with the screen off. (Session 89) The cartridge changes the mechs'
+ * look by their tiles alone; here each sprite names its frame, so the two
+ * are handed over again with the new one. */
 static void load_upload_mech(HzGame *g)
 {
-    u16 f = (u16)(g->load_mech_frame & 0x7F);
-    const u8 *src = g->assets->mech_frames[f & (HZ_MECH_FRAMES - 1)];
     video_display(g->video, false);
-    load_tiles(g, TILE_MECH1, src, HZ_MECH_FRAME_BYTES);
-    load_tiles(g, TILE_MECH2, src, HZ_MECH_FRAME_BYTES);
     load_upload_sprites(g);
 }
 
@@ -135,8 +119,9 @@ void load_screen_frame(HzGame *g)
 }
 
 /* Game_LoadMap's phases (game_load_map_step), each from one of its
- * VDP_WaitVBlanks on: its first frame; the tiles; the screen and the data;
- * the map's tiles; the wait for the loading screen; the last frame. */
+ * VDP_WaitVBlanks on: its first frame; where the cartridge loads the tiles;
+ * the screen and the data; where it loads the map's tiles; the wait for the
+ * loading screen; the last frame. */
 enum {
     LOAD_START,
     LOAD_TILES,
@@ -212,12 +197,9 @@ HzRun game_load_map_step(HzGame *g)
             return HZ_RUN_FRAME;
         }
         case LOAD_TILES: {
+            /* .sprite_tiles, .font, .hud_tiles: (session 95) pictures, in
+             * the assets already */
             g->frame_work_on = false;
-            /* .sprite_tiles, .font, .hud_tiles */
-            load_tiles(g, TILE_SPRITES, a->sprite_tiles,
-                       sizeof a->sprite_tiles);
-            load_tiles(g, TILE_FONT, a->font_tiles, sizeof a->font_tiles);
-            load_tiles(g, TILE_HUD, a->hud_tiles, sizeof a->hud_tiles);
             g->load_phase = LOAD_SCREEN;
             return HZ_RUN_FRAME;
         }
@@ -237,30 +219,23 @@ HzRun game_load_map_step(HzGame *g)
                 return load_done(g);
             }
             /* Blocks ($3F000 entry): $FF0000, 512 blocks of 4 x 4
-             * nametable words, a terrain word per block at $FF4000, 32
-             * animated-tile records at $FF4400. */
+             * nametable words, a terrain word per block at $FF4000 (and
+             * 32 animated-tile records at $FF4400: anim.c). */
             memcpy(g->blocks, m->blocks, sizeof g->blocks);
             memcpy(g->block_terrain, m->terrain, sizeof g->block_terrain);
-            memcpy(g->anim_tiles, m->anim, sizeof g->anim_tiles);
             if (g->load_abort) {
                 return load_done(g);
             }
-            /* Tiles ($22400 entry): $FF5000, then all of it to VRAM
-             * $0000. */
-            memcpy(g->map_tiles, m->tiles, sizeof g->map_tiles);
             g->load_phase = LOAD_MAP_TILES;
             return HZ_RUN_FRAME;
         }
         case LOAD_MAP_TILES: {
             g->frame_work_on = false;
-            load_tiles(g, 0, g->map_tiles, sizeof g->map_tiles);
+            /* Tiles ($22400 entry): (session 91) the map's blocks as
+             * pictures, which its cells are drawn from (docs/hackable.md,
+             * step 3, piece 5). */
             game_frame_work_on(g);                      /* .map_tiles */
-            map_init_anim_tiles(g);
-            /* (Session 91) The map's blocks as pictures, which its cells
-             * are drawn from (docs/hackable.md, step 3, piece 5); let go
-             * where a mod of the tiles stands in for them. */
-            video_blocks(g->video, (m->art_blocks.blocks.entry != NULL)
-                                       ? &m->art_blocks : NULL);
+            video_blocks(g->video, &m->art_blocks);
             if (g->load_abort) {
                 return load_done(g);
             }
@@ -279,23 +254,5 @@ HzRun game_load_map_step(HzGame *g)
             video_load_colours(g->video, 0, NULL, 16);  /* .clear_line0 */
             return load_done(g);
         }
-    }
-}
-
-/* Map_InitAnimTiles ($56D4): each record's first word (low 9 bits) names
- * a map tile; its 32 bytes, still in v_unpack_buf, are kept in
- * v_anim_tile_gfx, so Map_AnimTilesUpdate can put the picture back after
- * copying others over it. Then v_anim_tile_shown = that tile, and
- * v_anim_tile_step 0, or $80 (the record is off) when the tile is 0. */
-void map_init_anim_tiles(HzGame *g)
-{
-    for (int r = 0; r < HZ_ANIM_RECORDS; r++) {             /* .gfx_record */
-        u16 tile = g->anim_tiles[r][0] & 0x1FF;
-        memcpy(g->anim_tile_gfx[r], g->map_tiles + tile * 32u, 32);
-    }
-    for (int r = 0; r < HZ_ANIM_RECORDS; r++) {             /* .index_record */
-        u16 tile = g->anim_tiles[r][0] & 0x1FF;
-        g->anim_tile_shown[r] = tile;
-        g->anim_tile_step[r] = (tile == 0) ? 0x80 : 0;
     }
 }

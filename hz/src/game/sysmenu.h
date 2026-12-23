@@ -359,9 +359,8 @@ typedef struct {
     bool          net_changed;  /* the server, name or map: to save */
 
     u16       colours[OVERLAY_COLOURS];   /* for OVERLAY_BASE + 0..15 */
-    const u8 *font;             /* FontTiles */
-    const u8 *hud;              /* HUDTiles: VRAM tiles $500-$5FF */
-    /* (Session 92) their pictures (docs/hackable.md, step 3, piece 6) */
+    /* (Session 92) the letters' and the frame's pictures (docs/hackable.md,
+     * step 3, piece 6) */
     const Picture *font_art;    /* the font's sheet */
     const Picture *strip_art;   /* the HUD strip's */
     const u16     *strip;       /* and the words of its HZ_HUD_ROWS x

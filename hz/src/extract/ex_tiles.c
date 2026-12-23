@@ -265,8 +265,7 @@ static bool ex_sprite_art(HzEx *x, const u8 *mech, const u8 *sprite,
     men.thing = "mechanic";
     men.colours = MECHANIC_COLOURS;
     men.source = "The REPAIR patch's mechanic (docs/repair.md): the "
-                 "INFANTRY's frames (SpriteTiles $400-$4BF), each colour as "
-                 "data/repair.json's \"mechanic_colours\" turn it, in "
+                 "INFANTRY's frames (SpriteTiles $400-$4BF), recoloured, in "
                  "GamePalettes line 2, P1's; P2's in line 3, by the team "
                  "masks";
     ok = ok && ex_write_frames(x, &men);
@@ -279,8 +278,7 @@ static bool ex_sprite_art(HzEx *x, const u8 *mech, const u8 *sprite,
         .w = 3, .h = 3, .keys = HEADINGS, .firsts = truck_at, .n = 5,
         .pal = line2, .team = team, .colours = TRUCK_COLOURS,
         .source = "The REPAIR patch's truck (docs/repair.md): the SUPPLY's "
-                  "headings 0-4 (SpriteTiles $2F4-$320), each colour as "
-                  "data/repair.json's \"truck_colours\" turn it, in "
+                  "headings 0-4 (SpriteTiles $2F4-$320), recoloured, in "
                   "GamePalettes line 2, P1's; P2's in line 3, by the team "
                   "masks"
     };
@@ -368,8 +366,7 @@ static bool ex_menu_art(HzEx *x, const u8 *sprite, const u8 *icons,
         .source = "HUDIcons in GamePalettes line 1: the order menu's icons, "
                   "by the order's name (OrderInfo); order 11 has no name and "
                   "no unit takes it. The other orders' are blank. rp_mc02 "
-                  "is the REPAIR patch's (docs/repair.md), "
-                  "data/repair.json's \"icon\""
+                  "is the REPAIR patch's (docs/repair.md)"
     };
     return ex_write_frames(x, &units) && ex_write_frames(x, &orders);
 }

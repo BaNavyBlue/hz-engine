@@ -131,7 +131,6 @@ static void show_picture(HzGame *g)
 {
     const HzEndingAssets *e = &g->assets->ending;
     int n = (sides(g) == 2) ? 1 : 0;
-    front_tiles(g, PICTURE_TILE, e->pictures[n], sizeof e->pictures[n]);
     front_target_load(g, 48, e->picture_palettes[n], 16);
     front_palette_load(g, 48, NULL, 16);
     draw_picture(g, &e->art_pictures[n]);
@@ -146,14 +145,13 @@ static void set_text_palette(HzGame *g)
     front_set_target(g);
 }
 
-/* Ending_ShowForest ($535E6): the forest painting (its tiles in already) on
- * the window; every colour black; the targets: line 3 the forest's, line
- * 2 the text palette (ENDE's colours), colour 15 of line 0 yellow (the
- * names) and of line 1 red (the headings); faded in. The rest of lines 0
- * and 1 keep their targets from before -- line 0 the text palette, line 1
- * WinnerPalette's -- so a name's shadow (colour 1) is $022 and a
- * heading's black. (Session 80) Up to the fade, ending_run_step's
- * (E_FOREST). */
+/* Ending_ShowForest ($535E6): the forest painting on the window; every
+ * colour black; the targets: line 3 the forest's, line 2 the text palette
+ * (ENDE's colours), colour 15 of line 0 yellow (the names) and of line 1
+ * red (the headings); faded in. The rest of lines 0 and 1 keep their
+ * targets from before -- line 0 the text palette, line 1 WinnerPalette's
+ * -- so a name's shadow (colour 1) is $022 and a heading's black.
+ * (Session 80) Up to the fade, ending_run_step's (E_FOREST). */
 static void show_forest(HzGame *g)
 {
     const HzEndingAssets *e = &g->assets->ending;
@@ -262,8 +260,6 @@ HzRun ending_run_step(HzGame *g)
             return HZ_RUN_FRAME;
         case E_PLANES:
             front_clear_planes_after(g);
-            front_tiles(g, STORY_FONT_TILE, e->story_font,
-                        sizeof e->story_font);
             front_text_font(g, 0);
             front_text_palette(g, 0);
             front_display_on(g);
@@ -338,7 +334,6 @@ HzRun ending_run_step(HzGame *g)
             front_display_off(g);
             front_clear_palette(g);
             front_reset_scroll(g);
-            front_tiles(g, PICTURE_TILE, e->forest, sizeof e->forest);
             front_display_on(g);
             show_forest(g);
             front_fade_from_black_begin(g);
@@ -420,7 +415,6 @@ HzRun ending_run_step(HzGame *g)
             return HZ_RUN_FRAME;
         case E_ENDE:
             front_reset_scroll(g);
-            front_tiles(g, ENDE_TILE, e->ende, sizeof e->ende);
             draw_ende(g);
             front_set_target(g);
             r->n = 0;

@@ -8,8 +8,15 @@ these as they are and put the edited copy in `mods/`, at the same place:
 the game reads it in place of this one, and sets it aside if it refuses
 it (`docs/mods.md`).
 
-`make roundtrip ROM=hz.md` loads these files with the game's own loader,
-packs them back into the ROM's layout and compares, region by region: on
+(Session 95) What the game draws is its pictures: `art/`, and each map's
+`blocks.png` and `anim.png`. The tile sheets they were made from --
+`tiles/`, `title/`, `ending/`'s PNGs, and each map's `tiles.png`,
+`anim.txt` and `radar.png` -- are still here for the checks (`make
+roundtrip`, `artcheck`), which hold them to the ROM and the pictures to
+them. The game doesn't read them, and editing them changes nothing in it.
+
+`make roundtrip ROM=hz.md` loads these files with the game's own loader
+(the tile sheets with the checks', `tools/old_tiles.c`), packs them back into the ROM's layout and compares, region by region: on
 an untouched tree every region is identical; after an edit it shows which
 region changed and where. `make assets` overwrites everything here with
 the ROM's data again.
@@ -51,15 +58,15 @@ block is 4 x 4 tiles of 8 x 8 pixels (2048 pixels square).
 | File | ROM | What |
 |---|---|---|
 | `palette.png` | `MapPalettes` + map x $20 | CRAM line 0, 16 x 1. `Palette_FadeInMap` fades it in |
-| `tiles.png` | LZW table $22400, entry *map* | the 512 map tiles, 16 across, as VRAM $0000 gets them. Its PNG palette is a copy of `palette.png` for viewing |
+| `tiles.png` | LZW table $22400, entry *map* | (the checks' only, session 95) the 512 map tiles, 16 across, as VRAM $0000 gets them. Its PNG palette is a copy of `palette.png` for viewing |
 | `blocks.txt` | LZW table $3F000, $0000-$43FF | 512 blocks, a line each: 16 nametable words (4 x 4 tiles, row by row), then the block's terrain word |
-| `anim.txt` | the same entry, $4400-$47FF | the 32 animated-tile records, a line each, 16 words |
+| `anim.txt` | the same entry, $4400-$47FF | (the checks' only) the 32 animated-tile records, a line each, 16 words |
 | `layout.tmx` | LZW table $35000, entry *map* | the 64 x 64 layout, for Tiled |
 | `blocks.png` | the map's tiles by its block words | (session 91) the 512 blocks as pictures, 32 x 32, 16 across, in full colour: what the game draws the map from, and the Tiled tileset ("The blocks' pictures", below) |
 | `blocks_over.png`, `blocks_slots.png` | the same | its masks: what is drawn over the units, and what the colour cycles recolour |
 | `anim.png`, `anim_slots.png` | the tiles `anim.txt` names | the 8 x 8 pictures of what moves (lava, sea), 16 across, and their glow mask; none on LOCH and STADT, where nothing moves |
 | `blocks.json` | `anim.txt` followed round | the description of those: which places of which blocks move, and what they show in turn |
-| `radar.png` | `RadarImages` + map x $800 | the order menu's map radar (its mode 1), 64 x 64: 8 x 8 tiles in rows, in the map's palette. The menu draws it with CRAM line 0 |
+| `radar.png` | `RadarImages` + map x $800 | (the checks' only; the game's is `art/radar/`) the order menu's map radar (its mode 1), 64 x 64: 8 x 8 tiles in rows, in the map's palette. The menu draws it with CRAM line 0 |
 | `demo.json` | `DemoData` + map x $800 | the attract demo on this map: the units it starts with and both pads' recordings (below) |
 
 `maps/path_hints.png` is a *view* too: the arrows the path-hint layers
@@ -135,16 +142,13 @@ shape and any colours, and Tiled shows the same picture. Like all the art
 - **As mods.** A mod of `blocks.png` alone may be painted over what moves:
   such a place then stands still, as painted, and the others still move.
   With `anim.png` or `blocks.json` a mod too, `blocks.json` alone says what
-  moves. A mod of `tiles.png`, `blocks.txt` or `anim.txt` is shown too: the
-  pictures made from them give way to it, unless one of them is a mod.
+  moves. (Session 95) A mod of `tiles.png` or `anim.txt` changes nothing,
+  and one of `blocks.txt` only what the blocks are, not how they look.
 - What a block *is* -- ground, water, what stops a unit, an outpost -- is
   `blocks.txt`'s words, never its picture. After an edit of `tiles.png`,
   `blocks.txt` or `anim.txt` here in `assets/`, `make map_pictures` makes
   the five files again, over anything painted in them.
-- They are not in the network game's id. (`blocks.txt`'s own header still
-  says that editing `blocks.png` changes nothing. It is wrong since
-  session 91, but the id covers that file's text, so it stays until the
-  id next changes.)
+- They are not in the network game's id; `blocks.txt` is.
 
 **Demo** (`demo.json`): what the attract mode plays on this map
 (`data/demos.json` says when). A demo is a game with both players human,
@@ -169,6 +173,9 @@ map, the units or the game's rules and the mechs act on presses meant for
 another situation.
 
 ## tiles/
+
+(For the checks alone since session 95: the game's are `art/units/`,
+`art/sprites/`, `art/menu/`, `art/fonts/game/` and `art/windows/`.)
 
 Sprite art laid out as the pictures it makes. Each sheet's JSON says
 where every group of tiles is in the PNG; the loader reads the tiles back
@@ -284,7 +291,8 @@ line 2, ENDE's colours, at the end.
 ## title/
 
 The title's and options screen's graphics, from the menu module's RLE
-entries.
+entries. (For the checks alone since session 95: the game's are
+`art/screens/` and `art/fonts/`.)
 
 `tank_photo.png`: `RLE_TankPhotos` entry 0, 320 x 224: the photo behind the
 title, 1,120 tiles in reading order (plane B from tile 0, palette line 1).
@@ -325,7 +333,8 @@ it fades in to (`WinnerPhotoPalette`, $543FA), which the loader reads.
 
 The endings (`Ending_Run`), shown after the results once every map is won
 on every difficulty: the story over a picture, the staff roll over the
-forest painting, then ENDE.
+forest painting, then ENDE. (Session 95) The PNGs are for the checks alone,
+the game's are `art/screens/` and `art/fonts/story/`; the texts are read.
 
 `still_life.png`, `grave.png`: `RLE_EndingPictures` entries 0 and 1, 320 x
 224 (1,120 tiles in reading order, window cells from tile $100, palette
@@ -432,7 +441,7 @@ mask is an indexed PNG the frame's size, like a glow mask: at each pixel
 the colour (1-15) whose colour there is the side's -- red for P1, blue for
 P2 -- 0 where the picture's own shows. The frames are made in P1's palette
 line (GamePalettes line 2); P2's units are drawn in line 3, and the pixels
-the masks name take line 3's colours (The owner, 2026-11-26: "one
+the masks name take line 3's colours (settled 2026-11-26: "one
 picture and a team mask"). So a frame is painted once, for both sides: a
 repaint keeps the side's colours wherever the mask names them, and a mod
 of `palettes/game.png`'s line 2 or 3 recolours that side. The game draws
@@ -451,7 +460,7 @@ picture (session 93, docs/pixels.md): a unit is hit where it is drawn.
 | `tax_52_turret`, `st_57u_turret` | `heading_0` .. `heading_4` | 24 x 24 | the turret over its vehicle, by the turret's own heading |
 | `fwa` | `heading_0` .. `heading_4` | 16 x 16 | the FWA |
 | `infantry` | `heading_N`, `heading_N_step`, `dying_N` (N 0-15) | 16 x 16 | INFANTRY aiming at heading N; the other step of its walk; dying, N = 15 - its HP (`dying_15` is blank) |
-| `repair`, `mechanic` | as `supply` and `infantry` | 24 x 24, 16 x 16 | (session 90) the REPAIR patch's truck and its men: those frames in the colours of `data/repair.json`'s `truck_colours` and `mechanic_colours` (docs/repair.md) |
+| `repair`, `mechanic` | as `supply` and `infantry` | 24 x 24, 16 x 16 | (session 90) the REPAIR patch's truck and its men: those frames in other colours (docs/repair.md) |
 
 `art/sprites/`: the rest of the game's sprites:
 
@@ -482,7 +491,7 @@ picture (session 93, docs/pixels.md): a unit is hit where it is drawn.
 | Thing | Frames | Size | What |
 |---|---|---|---|
 | `unit_picture` | `infantry`, `tax_52`, `st_57u`, `fwa` | 24 x 24 | the units with a picture of their own in the menu, from `tiles/sprites.png`, with team masks; the others show their `heading_0` |
-| `order_icon` | `bdf_1sd`, `af_001a`, `at_101`, `df_f02a`, `at_101h`, `ba_001c`, `unused_11`, `pw_ss10`, `rp_mc02` | 16 x 16 | the orders' icons, from `tiles/order_icons.png`; `rp_mc02` (session 92) is the REPAIR patch's, from `data/repair.json`'s rows |
+| `order_icon` | `bdf_1sd`, `af_001a`, `at_101`, `df_f02a`, `at_101h`, `ba_001c`, `unused_11`, `pw_ss10`, `rp_mc02` | 16 x 16 | the orders' icons, from `tiles/order_icons.png`; `rp_mc02` (session 92) is the REPAIR patch's, drawn for it |
 
 (Session 92) **The sheets.** The lettering and the windows' pieces are
 sheets of parts, one picture each: `<thing>.json` has its `cell` (a part's
@@ -581,12 +590,10 @@ PATCHES page's REPAIR, which sells a repair truck whose two mechanics
 mend the vehicles round it (`docs/repair.md`, where every value is
 explained). `truck` and `mechanic`: a record each as `units.json`'s,
 `type` 10 and 11, without `sprites` (the SUPPLY's and the INFANTRY's
-draw them). The truck's `ammo` is its crew, 4 a man; its `orders` $4000
-is order 14, whose name, fee and icon are `order`'s (`icon`: 16 rows of
-16 characters, a hex digit a pixel's colour of CRAM line 1, `.` none).
-`sprite_size`'s high digit names the colour table the sprite is drawn
-through: 1 `truck_colours`, 2 `mechanic_colours` (16 numbers each: colour
-c of the tiles becomes entry c, in the same palette line; 0 isn't drawn).
+name them). The truck's `ammo` is its crew, 4 a man; its `orders` $4000
+is order 14, whose name and fee are `order`'s. `sprite_size`'s high digit
+says whose pictures the sprite is drawn from: 1 `art/units/repair/`, 2
+`art/units/mechanic/`.
 `search`, `park`, `reach`, `danger` (px), `calm` (frames) and `rate` (HP)
 are how they work. Keep the mechanic's `ammo` and both `fuel`s above 0
 (the out-of-supplies marker). Optional: absent, the patch sells nothing.

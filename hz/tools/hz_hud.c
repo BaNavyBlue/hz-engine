@@ -296,7 +296,7 @@ int main(int argc, char **argv)
     static Video video;
     static Vdp vdp;
     static HzGame game;
-    static HzAssets assets;     /* (session 92) no pictures: the tiles */
+    static HzAssets assets;     /* (session 92) no pictures: cells alone */
     video_init(&video);
     vdp_reset(&vdp);
     video_vdp_watch(&g_cart, &video, &vdp);

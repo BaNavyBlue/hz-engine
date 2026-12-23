@@ -111,7 +111,6 @@ static void winner_show(HzGame *g)
 {
     const HzMenuAssets *m = &g->assets->menu;
     HzFront *f = &g->front;
-    front_tiles(g, BIG_FONT_TILE, m->winner_font, sizeof m->winner_font);
     front_palette_load(g, 0, m->winner_palette,
                        (int)(sizeof m->winner_palette / sizeof(u16)));
     front_upload_lines(g, 0x07);
@@ -143,7 +142,6 @@ static void winner_show(HzGame *g)
 static void winner_show_end(HzGame *g)
 {
     const HzMenuAssets *m = &g->assets->menu;
-    front_tiles(g, PHOTO_TILE, m->tank_photo2, sizeof m->tank_photo2);
     front_picture(g, LAYER_W, 0, 0, PHOTO_CELL, 40, 28);
     front_bind(g, &m->art_winner_photo, LAYER_W, 0, 0, PHOTO_CELL, 40, 28,
                0);
@@ -337,7 +335,6 @@ HzRun menu_game_end_step(HzGame *g)
             return HZ_RUN_FRAME;
         case GE_PLANES:
             front_clear_planes_after(g);
-            front_tiles(g, 0x000, m->menu_font, sizeof m->menu_font);
             front_palette_load(g, 0, m->menu_palette, 64);
             front_set_target(g);
             front_upload_palette(g);

@@ -29,52 +29,40 @@ static const u8 MENUS_REGS[19] = {
     0x00, 0x00, 0x81, 0x37, 0x00, 0x02, 0x01, 0x00, 0x80
 };
 
-/* The sprite table register 5 puts in use: the game's or the menus'
- * (none for any other value: the power-on 0). */
-static int table_at(const Vdp *d)
+/* What register 5 says the screen is: its sprite table, the game's or the
+ * menus' (none for any other value: the power-on 0). */
+bool video_vdp_cells(const Vdp *vdp, u32 addr)
 {
-    switch (d->reg[5]) {
-    case 0x68:
-        return VRAM_SPRITES;
-    case 0x6C:
-        return VRAM_MENU_SPRITES;
-    default:
-        return -1;
+    u8 table = vdp->reg[5];
+    bool game = table == GAME_REGS[5];
+    if (!game && table != MENUS_REGS[5]) {
+        return false;
     }
+    if (game && addr - VRAM_PLANE_A < VRAM_CELLS) {
+        return true;
+    }
+    return addr - (game ? VRAM_HSCROLL : VRAM_MENU_HSCROLL) < 4
+        || (addr >= VRAM_PLANE_B && addr < VRAM_WINDOW + VRAM_CELLS);
 }
 
-static bool in_table(const Vdp *d, u32 addr)
-{
-    int at = table_at(d);
-    return at >= 0 && addr >= (u32)at && addr < (u32)at + VRAM_TABLE_BYTES;
-}
-
-/* Bytes written: a sprite table's while it is in use, else not. */
-static void written(VideoVdp *w, u16 addr, u32 bytes)
+/* `bytes` written from `addr` on: tiles', or not. */
+static void written(VideoVdp *w, u16 addr, u32 bytes, bool tiles)
 {
     for (u32 i = 0; i < bytes; i++) {
-        u16 a = (u16)(addr + i);
-        w->held[a] = in_table(w->vdp, a);
+        w->tile[(u16)(addr + i)] = tiles;
     }
 }
 
-/* A register written; register 5 puts its table's bytes in use. */
 static void reg(VideoVdp *w, u16 cmd)
 {
     vdp_reg(w->vdp, cmd);
-    if (((cmd >> 8) & 0x1F) == 5) {
-        int at = table_at(w->vdp);
-        if (at >= 0) {
-            memset(w->held + at, 1, VRAM_TABLE_BYTES);
-        }
-    }
 }
 
 static void put_word(VideoVdp *w, u16 addr, u16 word)
 {
     u8 b[2] = { (u8)(word >> 8), (u8)word };
     vdp_put_vram(w->vdp, addr, b, 2);
-    written(w, addr, 2);
+    written(w, addr, 2, false);
 }
 
 static void changed(void *user, const Video *v, const VideoChange *c)
@@ -94,7 +82,7 @@ static void changed(void *user, const Video *v, const VideoChange *c)
         memset(d->cram, 0, sizeof d->cram);
         memset(d->vsram, 0, sizeof d->vsram);
         memset(d->vram, 0, sizeof d->vram);
-        written(w, 0, VDP_VRAM_SIZE);
+        written(w, 0, VDP_VRAM_SIZE, false);
         reg(w, 0x8124);
         break;
     case VIDEO_DID_START_MENUS:
@@ -108,24 +96,7 @@ static void changed(void *user, const Video *v, const VideoChange *c)
         reg(w, c->flag ? 0x8164 : 0x8124);
         break;
     case VIDEO_DID_TILES:
-        for (u32 i = 0; i < c->count; i++) {
-            u16 at = (u16)((c->first + i) * 32u);
-            vdp_put_vram(d, at, c->packed + i * 32u, 32);
-            written(w, at, 32);
-        }
-        break;
-    case VIDEO_DID_CLEAR_TILES: {
-        static const u8 CLEAR[32];
-        for (u32 i = 0; i < c->count; i++) {
-            u16 at = (u16)((c->first + i) * 32u);
-            vdp_put_vram(d, at, CLEAR, 32);
-            written(w, at, 32);
-        }
-        break;
-    }
-    case VIDEO_DID_COPY_TILE:
-        vdp_copy_vram(d, (u16)(c->first * 32u), (u16)(c->from * 32u), 32);
-        written(w, (u16)(c->first * 32u), 32);
+        written(w, (u16)((c->word & 0x7FF) * 32), (u32)c->col * 32, true);
         break;
     case VIDEO_DID_CELL:
         put_word(w, (u16)(bases(w)->cells[c->layer]
@@ -148,11 +119,7 @@ void video_vdp_watch(VideoVdp *w, Video *video, Vdp *vdp)
 {
     w->vdp = vdp;
     w->layout = video->layout;
-    memset(w->held, 0, sizeof w->held);
-    int at = table_at(vdp);
-    if (at >= 0) {
-        memset(w->held + at, 1, VRAM_TABLE_BYTES);
-    }
+    memset(w->tile, 0, sizeof w->tile);
     w->watch.changed = changed;
     w->watch.user = w;
     video_watch(video, &w->watch);
@@ -201,7 +168,8 @@ u32 video_vdp_screen_crc(const Video *v)
 void video_vdp_vram(const VideoVdp *w, u8 out[VDP_VRAM_SIZE])
 {
     for (u32 i = 0; i < VDP_VRAM_SIZE; i++) {
-        out[i] = w->held[i] ? 0 : w->vdp->vram[i];
+        out[i] = (w->tile[i] || !video_vdp_cells(w->vdp, i))
+                     ? 0 : w->vdp->vram[i];
     }
 }
 

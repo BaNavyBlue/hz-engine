@@ -167,6 +167,24 @@ bool hz_mods_set_aside(void)
     return n > 0;
 }
 
+void hz_mods_unread(const char *dir, const char *file, const char *now)
+{
+    char own[MODS_PATH];
+    char path[MODS_PATH * 2];
+    if (!g_on) {
+        return;
+    }
+    folder_name(own, dir);
+    if (strcmp(own, g_assets) != 0) {
+        return;
+    }
+    snprintf(path, sizeof path, "%s/%s", g_mods, file);
+    if (is_file(path)) {
+        fprintf(stderr, "mods: %s changes nothing: the game reads %s in its "
+                        "place now (docs/mods.md)\n", path, now);
+    }
+}
+
 const char *hz_mods_dir(void)
 {
     return g_on ? g_mods : NULL;

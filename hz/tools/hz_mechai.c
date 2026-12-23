@@ -28,8 +28,7 @@
  * the AI's fields (HzMechAI) at +$80-$FF as the original lays them out,
  * records and units as the pointers it keeps. */
 
-#include "../src/core/video.h"
-#include "../src/game/game.h"
+#include "old_tiles.h"
 #include "../src/game/tick.h"
 #include "../src/game/romcodes.h"
 #include "../src/game/tables.h"
@@ -40,6 +39,8 @@
 
 #define A_POSTS  0x89B4
 #define A_UNITS  0x8D94
+
+static OldTiles g_old;          /* (session 95) the radars' pages as tiles */
 
 static void wr16(u8 *r, u32 a, u16 v)
 {
@@ -248,7 +249,11 @@ static void write_varying(const HzGame *g, FILE *f, bool before)
         for (int i = 0; i < HZ_GRID * HZ_GRID; i++) {
             fputc(rom_grid_id(g->grid[i]), f);
         }
-        fwrite(g->radar_buf, 1, sizeof g->radar_buf, f);
+        for (int k = 0; k < 2; k++) {   /* (session 95: as tiles) */
+            u8 radar[HZ_RADAR_IMAGE];
+            old_radar_bytes(&g_old, g->radar_page[k], g->map, radar);
+            fwrite(radar, 1, sizeof radar, f);
+        }
     }
     wr32(buf, 0, g->rng_seed);
     fwrite(buf, 1, 4, f);
@@ -766,7 +771,8 @@ int main(int argc, char **argv)
         return 2;
     }
     static HzAssets assets;
-    if (!hz_assets_load(&assets, argv[1])) {
+    if (!hz_assets_load(&assets, argv[1])
+        || !old_tiles_load(&g_old, argv[1])) {
         return 1;
     }
     int seed = atoi(argv[2]);

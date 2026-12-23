@@ -120,13 +120,11 @@ bool ex_map(HzEx *x, int n)
                        "the block's");
         exb_header(&b, "terrain word (v_block_terrain, $FF4000). All in "
                        "hex. What the");
-        /* (session 91: out of date, the game draws blocks.png now; the
-         * text is in the network game's id, so it stays until that next
-         * changes) */
-        exb_header(&b, "bits mean is in assets/README.md. blocks.png is a "
-                       "picture of these");
-        exb_header(&b, "for Tiled, drawn from them; editing it changes "
-                       "nothing.");
+        /* (the network game's id covers this file's text, its header too) */
+        exb_header(&b, "bits mean is in assets/README.md. They say what a "
+                       "block is (water,");
+        exb_header(&b, "ground no unit crosses, an outpost); what it looks "
+                       "like is blocks.png.");
         for (u32 k = 0; k < 512; k++) {
             for (u32 i = 0; i < 16; i++) {
                 exb_printf(&b, (i == 0) ? "%04X" : " %04X",

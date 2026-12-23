@@ -3,10 +3,15 @@ tools/video_vdp.c keeps for the port: what the checks compare of the
 cartridge's VDP, now that the port's draw layer (src/core/video.h) keeps
 no sprite table.
 
-VRAM is compared with the sprite tables' bytes as 0. A byte is a table's
-(held) from when register 5 puts its table in use ($68: $D000-$D27F, the
-game's; $6C: $D800-$DA7F, the menus') until it is written while it lies
-outside the table in use; a byte written inside the table in use is held.
+VRAM is compared where it holds cells and the scroll (Cells): planes A and
+B and the window, and the first four bytes of the H scroll table, where the
+registers of the screen in use put them (register 5: $68 the game's, $6C
+the menus'). (Session 95) Not the tiles, which the port hasn't: it draws
+pictures, and the drawn screen is compared for them (tools/hzscreen.py).
+Radar_UploadPage puts the order menu's radar in the planes' unseen cells: a
+byte it wrote last is a tile's too, until anything else writes it. All that
+isn't compared is taken as 0. (Until session 95 all of VRAM was, but the
+sprite tables.)
 
 The sprites are compared as they are drawn (sprites_crc): the table in
 use, walked by its links from sprite 0 (80 at most, to a link of 0 or past
@@ -30,44 +35,49 @@ import struct
 import zlib
 
 TABLES = {0x68: 0xD000, 0x6C: 0xD800}
-TABLE_BYTES = 0x280
+CELLS = {0x68: ((0xC000, 0xD000), (0xD400, 0xD404), (0xE000, 0x10000)),
+         0x6C: ((0xDC00, 0xDC04), (0xE000, 0x10000))}
 SPRITES = 80
 HUD_LINES = 32
 SCREEN_H = 224
 
 
-class Held:
-    """Which bytes of VRAM are a sprite table's. The VDP model calls
-    wrote(addr) for each byte it writes and table(value) for each write of
-    register 5."""
+class Cells:
+    """Which bytes of VRAM hold cells and the scroll. The VDP model calls
+    wrote(addr) for each byte it writes, with `tiles` set while
+    Radar_UploadPage runs (radar_routine), and table(value) for each write
+    of register 5."""
 
     def __init__(self, reg5=0):
-        self.mask = bytearray(0x10000)
-        self.lo = self.hi = -1
-        self.table(reg5)
+        self.tile = bytearray(0x10000)
+        self.reg5 = reg5
+        self.tiles = 0
 
     def table(self, reg5):
-        at = TABLES.get(reg5)
-        if at is None:
-            self.lo = self.hi = -1
-            return
-        self.lo, self.hi = at, at + TABLE_BYTES
-        self.mask[self.lo:self.hi] = b'\x01' * TABLE_BYTES
+        self.reg5 = reg5
 
     def wrote(self, a):
-        self.mask[a] = self.lo <= a < self.hi
+        self.tile[a] = self.tiles
 
     def vram(self, vram):
-        """VRAM as the checks compare it: the held bytes as 0."""
-        out = bytearray(vram)
-        for at in TABLES.values():
-            for a in range(at, at + TABLE_BYTES):
-                if self.mask[a]:
-                    out[a] = 0
+        """VRAM as the checks compare it: the other bytes as 0."""
+        out = bytearray(0x10000)
+        for lo, hi in CELLS.get(self.reg5, ()):
+            out[lo:hi] = vram[lo:hi]
+            if 1 in self.tile[lo:hi]:
+                for a in range(lo, hi):
+                    if self.tile[a]:
+                        out[a] = 0
         return out
 
     def crc(self, vram):
         return zlib.crc32(bytes(self.vram(vram))) & 0xFFFFFFFF
+
+
+def radar_routine(sym):
+    """Radar_UploadPage's addresses: from its label to the next routine's."""
+    lo = sym['Radar_UploadPage']
+    return lo, min(a for n, a in sym.items() if a > lo and '.' not in n)
 
 
 def link5(vram, reg5):

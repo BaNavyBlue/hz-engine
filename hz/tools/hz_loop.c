@@ -38,7 +38,9 @@
  * long; bars: a CRC-32 of the window cells under the eight HUD bars;
  * group: v_unit_ai_group; cyc0/1: v_colour_cycle; steps and tiles_shown:
  * v_anim_tile_step and v_anim_tile_shown, 2 and 4 hex digits each, run
- * together; tiles: a CRC-32 of VRAM $0000-$3FFF, the map's tiles; dpos1/2
+ * together; tiles: a CRC-32 of VRAM $0000-$3FFF, the map's tiles (all
+ * three from tools/old_tiles.c, session 95: moved on a step whenever the
+ * game moves its pictures one, Video's block_step); dpos1/2
  * and drun1/2: each demo pad's run (v_demo_ofs1/2 / 2) and frames left
  * (v_demo_run1/2);
  * colours: CRAM line 0 colours 2 and $B as one long)
@@ -50,8 +52,7 @@
  * fuel, $4000 P2's. A script that never lets
  * Start go would pause for ever: past 200,000 VBlanks the harness quits. */
 
-#include "video_vdp.h"
-#include "../src/game/game.h"
+#include "old_tiles.h"
 #include "../src/game/tick.h"
 
 #include <stdio.h>
@@ -305,8 +306,14 @@ static u32 shown(const HzMech *m)
          | ((u32)m->ammo_shown << 8) | m->fuel_shown;
 }
 
+/* The map's tiles as they move. */
+static OldTiles g_old;
+static OldAnim g_anim;
+static u8 g_tiles[VDP_VRAM_SIZE];
+
 static void put_state(FILE *f, const HzGame *g)
 {
+    old_anim_run(&g_anim, g_video.block_step, g_tiles);
     fprintf(f, " %X %X %X %X %X %X %X %X %X %X %X %X %X %X %X %X %X %X %X"
                " %X %X %X %X %X %X %X %X %X %X %X %X",
             g->frame_counter, g->second_timer, g->mech[0].money,
@@ -325,15 +332,15 @@ static void put_state(FILE *f, const HzGame *g)
             bars_crc());
     fprintf(f, " %X %X %X ", g->unit_ai_group, g->colour_cycle[0],
             g->colour_cycle[1]);
-    for (int r = 0; r < HZ_ANIM_RECORDS; r++) {
-        fprintf(f, "%02X", g->anim_tile_step[r]);
+    for (int r = 0; r < OLD_ANIM_RECORDS; r++) {
+        fprintf(f, "%02X", g_anim.step[r]);
     }
     fputc(' ', f);
-    for (int r = 0; r < HZ_ANIM_RECORDS; r++) {
-        fprintf(f, "%04X", g->anim_tile_shown[r]);
+    for (int r = 0; r < OLD_ANIM_RECORDS; r++) {
+        fprintf(f, "%04X", g_anim.shown[r]);
     }
     fprintf(f, " %X %X",
-            ~crc_bytes(0xFFFFFFFFu, g_cart.vdp->vram, 0x4000),
+            ~crc_bytes(0xFFFFFFFFu, g_tiles, 0x4000),
             ((u32)g_cart.vdp->cram[2] << 16) | g_cart.vdp->cram[11]);
     fprintf(f, " %X %X %X %X\n", g->demo_pos[0], g->demo_pos[1],
             g->demo_frames[0], g->demo_frames[1]);
@@ -500,7 +507,8 @@ int main(int argc, char **argv)
 
     crc_init();
     static HzAssets assets;
-    if (!hz_assets_load(&assets, argv[1])) {
+    if (!hz_assets_load(&assets, argv[1])
+        || !old_tiles_load(&g_old, argv[1])) {
         return 1;
     }
     FILE *f = fopen(argv[2], "w");
@@ -524,6 +532,7 @@ int main(int argc, char **argv)
         fclose(f);
         return 1;
     }
+    old_anim_init(&g_anim, &g_old, game.map & 7, g_tiles);
     tick_start(&game, on_frame, &loop);
     game.mech_probe = hide_pad;
     game.cpus_frozen = true;        /* the model doesn't follow the CPU's AI

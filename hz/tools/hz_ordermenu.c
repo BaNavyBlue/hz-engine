@@ -17,8 +17,12 @@
  * else C opens it), then OrderMenu_UpdateBoth.
  *
  * IN, per case: frames (byte), then frames x 2 pad bytes, RAM $10000,
- * VRAM $10000, CRAM 64 words, VSRAM 40 words (big-endian), 24 registers.
- * OUT, per case: RAM, VRAM, CRAM, VSRAM, registers after the frames; then
+ * VRAM $10000, CRAM 64 words, VSRAM 40 words (big-endian), 24 registers;
+ * then (session 95) $10000 bytes, 1 where a VRAM byte is a radar's tile.
+ * The tiles in that VRAM are the cartridge's own (tools/old_tiles.c): the
+ * original copies icons and draws from them, the port has none.
+ * OUT, per case: RAM, VRAM (video_vdp_vram: cells and scroll alone), CRAM,
+ * VSRAM, registers after the frames; then
  * (session 94) the screen as the port draws it, its sprites left out (the
  * case runs the menus alone), 3 bytes a pixel.
  *
@@ -26,8 +30,7 @@
  * module reads or writes, at the original's addresses (the rest of RAM is
  * 0). */
 
-#include "video_vdp.h"
-#include "../src/game/game.h"
+#include "old_tiles.h"
 #include "../src/game/tick.h"
 #include "../src/game/romcodes.h"
 
@@ -52,6 +55,8 @@
 #define A_SFX_PRI     0xF90A
 #define A_SFX_Q       0xF90C
 #define A_MAP         0xF926
+
+static OldTiles g_old;          /* (session 95) */
 
 static void wr16(u8 *r, u32 a, u16 v)
 {
@@ -178,7 +183,10 @@ static void store(const HzGame *g, u8 *ram)
     for (int i = 0; i < HZ_GRID * HZ_GRID; i++) {
         ram[A_GRID + i] = rom_grid_id(g->grid[i]);
     }
-    memcpy(ram + A_RADAR_BUF, g->radar_buf, sizeof g->radar_buf);
+    for (int k = 0; k < 2; k++) {
+        old_radar_bytes(&g_old, g->radar_page[k], g->map,
+                        ram + A_RADAR_BUF + k * HZ_RADAR_IMAGE);
+    }
     for (int i = 0; i < HZ_GAUGE_BARS; i++) {
         const HzGaugeBar *b = &g->gauge_queue[i];
         u32 a = (u32)(A_GAUGE_QUEUE + i * 0x26);
@@ -206,10 +214,10 @@ static void store(const HzGame *g, u8 *ram)
     wr16(ram, A_MAP, g->map);
 }
 
-static void write_vdp(const Vdp *v, FILE *f)
+static void write_vdp(const Vdp *v, const u8 *vram, FILE *f)
 {
     u8 buf[128];
-    fwrite(v->vram, 1, VDP_VRAM_SIZE, f);
+    fwrite(vram, 1, VDP_VRAM_SIZE, f);
     for (int i = 0; i < VDP_CRAM_WORDS; i++) {
         wr16(buf, (u32)(i * 2), v->cram[i]);
     }
@@ -399,6 +407,29 @@ static void poke_mech(HzGame *g, int p)
     }
     m->pad = random_pad_bits();
     m->pad_prev = random_pad_bits();
+
+    /* (Session 95) A menu poked on in its opening has its plane cleared, a
+     * half in each of the first two steps (9 and 8; split screen: a wide
+     * one opens in one frame): an earlier menu's radar still on it would
+     * take the new pages' tiles before it is drawn again. */
+    if (g->split_screen && (m->flags & 0x40) && !mn->closing
+        && mn->step >= 1 && mn->step <= 8) {
+        video_fill_rows(g->video, (m->view == 0) ? LAYER_A : LAYER_B, 0,
+                        (mn->step == 8) ? 16 : 32, cell_from_word(0));
+    }
+
+    /* (Session 95) A menu poked past its opening has its radar's pages, as
+     * one that opened: the first two steps load all four (open_part). On
+     * the cartridge a page never loaded is 0s, which the port can't show. */
+    HzRadarPage *page = g->radar_page[(m->view == 0) ? 0 : 1];
+    for (int i = 0; i < 4; i++) {
+        if (page[i].picture == NULL) {
+            page[i].map = mn->radar_mode != 0;
+            page[i].picture = page[i].map
+                                  ? &as->map[g->map & 7].art_radar
+                                  : &as->art_radar_blank;
+        }
+    }
 }
 
 /* (Half B of docs/hackable.md's step 1) The cartridge's VRAM, laid out
@@ -503,7 +534,8 @@ int main(int argc, char **argv)
         return 2;
     }
     static HzAssets assets;
-    if (!hz_assets_load(&assets, argv[1])) {
+    if (!hz_assets_load(&assets, argv[1])
+        || !old_tiles_load(&g_old, argv[1])) {
         return 1;
     }
     rng = (u32)atoi(argv[2]) * 2654435761u + 7u;
@@ -532,13 +564,17 @@ int main(int argc, char **argv)
         fwrite(pads, 1, (size_t)frames * 2, in);
         store(&game, ram);
         fwrite(ram, 1, RAM_SIZE, in);
-        write_vdp(&vdp, in);
+        old_game_vram(&g_old, &game, &g_cart);
+        write_vdp(&vdp, vdp.vram, in);
+        fwrite(g_cart.tile, 1, sizeof g_cart.tile, in);
         for (int f = 0; f < frames; f++) {
             menu_frame(&game, pads[f]);
         }
         store(&game, ram);
         fwrite(ram, 1, RAM_SIZE, out);
-        write_vdp(&vdp, out);
+        static u8 vram[VDP_VRAM_SIZE];
+        video_vdp_vram(&g_cart, vram);
+        write_vdp(&vdp, vram, out);
         static u8 screen[SCREEN_W * SCREEN_H * 3];
         video_sprites_begin(&g_video);
         video_divider(&g_video, false, cell_from_word(0), NULL);

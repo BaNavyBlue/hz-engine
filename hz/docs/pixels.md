@@ -100,9 +100,7 @@ is and cut to the object's box. The frame is found as the draw layer finds
 it (`sprite_art`), so an object is hit where it is seen: a unit redrawn in a
 mod has its new outline, and the repair truck and its mechanic have their
 own pictures' and not the SUPPLY's and the INFANTRY's. A sprite with no
-picture (a mod's sprite table pointing elsewhere) counts as solid. Until
-the tile sheets go, a picture that gave way to a mod of its sheet has the
-sheet's shape.
+picture (a mod's sprite table pointing elsewhere) counts as solid.
 
 With the game's own art nothing changed: every frame's shape is its tiles'
 (`make artcheck` holds each, stock and painted over: 3,856 drawings),
@@ -118,11 +116,10 @@ without it, and the server's AI (`hz_netai`) and the Windows download
 have to be updated together.
 
 (Session 93) Two players' shapes must be alike too, and the pictures are
-outside the game's id. So a picture that can be hit and whose outline isn't
-its tiles' goes into the id (`shapes_build`, assets.c): with the game's own
-art the id is what it was, DFAE7776C330B955, and `NET_GAME_CODE` stays 16;
-units in other colours still play together; a redrawn outline plays with
-who has the same.
+outside the game's id. So the outline of every picture that can be hit goes
+into the id (`shapes_build`, assets.c; until session 95 only of those that
+weren't their tiles'): units in other colours still play together; a
+redrawn outline plays with who has the same.
 
 ## Checks
 

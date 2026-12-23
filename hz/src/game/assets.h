@@ -7,9 +7,11 @@
 
 /* Everything the port takes from the game's data, loaded from assets/ at
  * start-up (hz_assets_load) and decoded into the forms the ported code
- * uses: tiles packed two pixels to a byte as VRAM holds them, nametable
- * words, CRAM words, records. After that nothing is read from disk, and
- * the ROM is never read at all.
+ * uses: pictures, cell words, palette colours, records. After that nothing
+ * is read from disk, and the ROM is never read at all. (Session 95) What
+ * is drawn is the pictures alone: the tile sheets they were made from
+ * (tiles/, title/, ending/, a map's tiles.png, anim.txt and radar.png) are
+ * the tools' (tools/old_tiles.h).
  *
  * tools/hz_extract.py writes assets/ from the ROM; assets/README.md says
  * what each file is and which ROM data it came from; `make roundtrip`
@@ -20,16 +22,11 @@
 #define HZ_MAPS            8
 #define HZ_BLOCKS          512
 #define HZ_LAYOUT_SIZE     64        /* blocks per side; 4 x 4 tiles each */
-#define HZ_ANIM_RECORDS    32
 
-#define HZ_MECH_FRAMES     64        /* MechFrames: 64 x $200, 4 x 4 tiles */
-#define HZ_MECH_FRAME_BYTES 0x200
-#define HZ_SPRITE_TILE_BYTES 0x5800  /* SpriteTiles + RadarBlank: VRAM tiles
-                                        $240-$4FF */
-#define HZ_HUD_TILE_BYTES  0x2000    /* HUDTiles: VRAM tiles $500-$5FF */
+#define HZ_MECH_FRAMES     64        /* MechFrames: 4 x 4 tiles each */
 #define HZ_MASK_FIRST      0x240     /* (session 75) the first sprite tile */
 #define HZ_MASK_TILES      0x3C0     /* ... to $5FF: units, shots, blasts */
-#define HZ_FONT_TILES      79        /* FontTiles: $9E0 bytes, VRAM $D620 */
+#define HZ_FONT_TILES      79        /* FontTiles: tiles $6B1-$6FF */
 #define HZ_HUD_ROWS        4         /* HUDFrameTiles: window rows 0-3 */
 #define HZ_HUD_COLS        40
 #define HZ_UNIT_TYPES      14        /* UnitStats records before KIDOU */
@@ -39,9 +36,8 @@
 #define HZ_SOUND_DATA      0x8000    /* SoundData, $78000-$7FFFF */
 #define HZ_ORDERS          16        /* OrderInfo records, HUDIcons */
 #define HZ_ORDER_NAME      10        /* OrderInfo: name characters */
-#define HZ_ORDER_ICON_BYTES 0x80     /* HUDIcons: 2 x 2 tiles an order */
-#define HZ_RADAR_IMAGE     0x800     /* RadarImages: 64 x 64 pixels, 8 x 8
-                                        tiles in rows */
+#define HZ_RADAR_IMAGE     0x800     /* RadarImages: 64 x 64 pixels, two a
+                                        byte (radar_byte_drawn) */
 #define HZ_DEMOS           16        /* DemoTable: the attract mode's list */
 #define HZ_DEMO_UNITS      32        /* DemoData: unit records a map */
 #define HZ_DEMO_RUNS       447       /* DemoData: a pad's runs of 1-255
@@ -135,11 +131,6 @@ typedef struct {
     HzUnitStats stats[2];       /* types 10 and 11: the truck, a mechanic.
                                    A truck's ammo is its crew, 4 a man */
     HzOrderInfo order;          /* order $E, the truck's: name and fee */
-    u8  order_icon[HZ_ORDER_ICON_BYTES];    /* and its icon */
-    u8  colours[2][16];         /* the truck's and a mechanic's sprites:
-                                   colour c is drawn as colours[c] of the
-                                   same palette line (the SUPPLY's and the
-                                   INFANTRY's tiles) */
     u16 search;                 /* px: how far a truck drives for a
                                    damaged vehicle */
     u16 park;                   /* px between it and the vehicle when it
@@ -154,27 +145,18 @@ typedef struct {
 } HzRepair;
 
 /* The title and the options screen's data (the $53000 module's). */
-#define HZ_PHOTO_TILES      1120     /* RLE_TankPhotos 0: 40 x 28 */
-#define HZ_LOGO_TILES       320      /* RLE_MenuGfx 2: 29 x 11, then the
-                                        palette as the 320th tile */
-#define HZ_TITLE_GFX_TILES  128      /* RLE_MenuGfx 1: VRAM tiles $480-$4FF */
-#define HZ_MENU_FONT_TILES  256      /* RLE_MenuGfx 0: VRAM tiles 0-$FF */
 #define HZ_SEGA_CYCLE       31       /* SegaLogoCycle */
 #define HZ_COPYRIGHT_CYCLE      23       /* CopyrightCycle */
 #define HZ_SONGS            18       /* MusicTitles, MusicTestRepeat */
 #define HZ_SONG_TITLE       19       /* characters a line, two lines */
 #define HZ_MAP_NAME         7        /* MapNames: characters */
-#define HZ_WINNER_FONT_TILES 256     /* RLE_WinnerFont: VRAM tiles $580-$67F */
 
 typedef struct {
-    u8  tank_photo[HZ_PHOTO_TILES * 32];
-    u16 tank_photo_palette[16];          /* TankPhotoPalette */
-    u8  title_logo[HZ_LOGO_TILES * 32];  /* tile 319 = its CRAM line, as
-                                            Title_LoadLogo takes it */
-    u16 title_logo_palette[16];          /* (session 87) the same line */
-    u8  title_gfx[HZ_TITLE_GFX_TILES * 32];  /* the SEGA logo and the
-                                            copyright line */
-    u8  menu_font[HZ_MENU_FONT_TILES * 32];
+    u16 tank_photo_palette[16];          /* TankPhotoPalette: its picture's
+                                            (session 95: art_line) */
+    u16 title_logo_palette[16];          /* the logo's CRAM line, as
+                                            Title_LoadLogo takes it: its
+                                            picture's */
     u16 menu_palette[64];                /* MenuPalette: CRAM lines 0-3 */
     u16 sega_palette[16];          /* SegaLogoPalette */
     u16 copyright_palette[16];         /* CopyrightPalette */
@@ -186,31 +168,27 @@ typedef struct {
     u8  map_names[HZ_MAPS][HZ_MAP_NAME]; /* MapNames */
     u8  sfx_count;                       /* M_SfxCount: the SOUND test's */
     /* The game's end (game_end.c): */
-    u8  winner_font[HZ_WINNER_FONT_TILES * 32];  /* the 2 x 2 font */
-    u8  tank_photo2[HZ_PHOTO_TILES * 32];        /* RLE_TankPhotos 1 */
     u16 winner_photo_palette[16];        /* WinnerPhotoPalette: line 3 */
     u16 winner_palette[48];              /* WinnerPalette: lines 0-2 */
     /* (Session 87) The screens' pictures (assets/art/screens/: docs/
-     * hackable.md, step 3, piece 3), each bound over the cells the tiles
-     * above it are drawn in: */
-    Picture art_title_photo;             /* tank_photo's */
-    Picture art_title_logo;              /* title_logo's */
+     * hackable.md, step 3, piece 3), each bound over its cells: */
+    Picture art_title_photo;             /* RLE_TankPhotos 0 */
+    Picture art_title_logo;              /* RLE_MenuGfx 2 */
     Picture art_sega_logo;               /* with its glow mask */
     Picture art_copyright[2];            /* [0] an overseas machine's, [1]
                                             a Japanese one's; glow masks */
-    Picture art_winner_photo;            /* tank_photo2's */
+    Picture art_winner_photo;            /* RLE_TankPhotos 1 */
     /* (Session 92) The fonts as sheets (assets/art/fonts/: docs/
      * hackable.md, step 3, piece 6), a cell naming its character: */
-    Picture art_font;                    /* menu_font's: tile n is part n */
-    Picture art_winner_font;             /* winner_font's, each character's
+    Picture art_font;                    /* RLE_MenuGfx 0: tile n is part
+                                            n */
+    Picture art_winner_font;             /* RLE_WinnerFont, each character's
                                             2 x 2 tiles whole */
 } HzMenuAssets;
 
 /* The endings (ending.c), after a record of every map won on every
  * difficulty. Text is in the story font's codes (a character c is tile
  * c - $30; '@' the blank). */
-#define HZ_STORY_FONT_TILES 80       /* RLE_MenuGfx 3: VRAM tiles 0-$4F */
-#define HZ_ENDE_TILES       64       /* RLE_MenuGfx 4: 16 x 4, tiles $80 up */
 #define HZ_STORY_LINES      22       /* EndingText1/2 */
 #define HZ_STORY_WIDTH      38
 #define HZ_STAFF_WIDTH      16
@@ -223,14 +201,10 @@ typedef struct {
 } HzStaffLine;
 
 typedef struct {
-    u8  story_font[HZ_STORY_FONT_TILES * 32];
-    u8  ende[HZ_ENDE_TILES * 32];
     u16 text_palette[16];                /* EndingTextPalette */
-    u8  pictures[2][HZ_PHOTO_TILES * 32];  /* RLE_EndingPictures: the still
-                                            life, the grave */
-    u16 picture_palettes[2][16];         /* EndingPaletteStillLife, Grave */
-    u8  forest[HZ_PHOTO_TILES * 32];     /* pack_forest (LZW) */
-    u16 forest_palette[16];              /* ForestPalette */
+    u16 picture_palettes[2][16];         /* EndingPaletteStillLife, Grave:
+                                            their pictures' (session 95) */
+    u16 forest_palette[16];              /* ForestPalette: its picture's */
     u8  story[2][HZ_STORY_LINES][HZ_STORY_WIDTH];  /* EndingText1, 2 */
     HzStaffLine staff[HZ_STAFF_LINES];   /* StaffText */
     int staff_count;
@@ -240,7 +214,7 @@ typedef struct {
     Picture art_pictures[2];             /* the still life, the grave */
     Picture art_forest;
     Picture art_ende;
-    Picture art_font;                    /* (session 92) story_font's */
+    Picture art_font;                    /* (session 92) RLE_MenuGfx 3 */
 } HzEndingAssets;
 
 /* (Session 89) The sprites' pictures (assets/art/units/, art/sprites/:
@@ -277,8 +251,7 @@ typedef struct {
 #define HZ_ART_ROWS      32         /* pixels: the tallest frame, and the
                                        widest */
 
-/* The first frame of SUPPLY's five headings (load_sprite_art's THINGS):
- * the repair truck is drawn from its tiles. */
+/* The first frame of SUPPLY's five headings (load_sprite_art's THINGS). */
 #define HZ_ART_SUPPLY    (4 * 5)
 
 /* (Session 92) The parts of assets/art/windows/frame/, 4 a row: the frame
@@ -300,18 +273,15 @@ typedef struct {
 
 /* One map: what Game_LoadMap's three LZW entries and MapPalettes hold. */
 typedef struct {
-    u8  tiles[HZ_BLOCKS * 32];      /* 512 tiles, as VRAM $0000 gets them */
     u16 layout[HZ_LAYOUT_SIZE][HZ_LAYOUT_SIZE];  /* low 9 bits block,
                                        b9 path hint, b10-15 hint dirs */
-    u16 blocks[HZ_BLOCKS][16];      /* v_map_blocks: 4 x 4 nametable words */
+    u16 blocks[HZ_BLOCKS][16];      /* v_map_blocks: 4 x 4 cell words. The
+                                       picture shown is art_blocks' */
     u16 terrain[HZ_BLOCKS];         /* v_block_terrain */
-    u16 anim[HZ_ANIM_RECORDS][16];  /* v_anim_tiles records */
     u16 palette[16];                /* MapPalettes: CRAM line 0 */
-    u8  radar[HZ_RADAR_IMAGE];      /* RadarImages: the order menu's map
-                                       radar, tiles as VRAM holds them */
-    Picture art_radar;              /* (session 88) its picture (assets/
-                                       art/radar/: docs/hackable.md, step
-                                       3) */
+    Picture art_radar;              /* (session 88) RadarImages: the order
+                                       menu's map radar (assets/art/radar/:
+                                       docs/hackable.md, step 3) */
     BlockSheet art_blocks;          /* (session 91) its blocks as pictures
                                        (blocks.json, blocks.png, anim.png:
                                        docs/hackable.md, step 3) */
@@ -326,33 +296,23 @@ typedef struct {
     u16 game_palettes[48];          /* GamePalettes: CRAM lines 1-3 */
     u16 colour_cycles[2][16];       /* ColourCycles: CRAM line 0 colours
                                        2 and $B, a step every 6 frames */
-    u8  mech_frames[HZ_MECH_FRAMES][HZ_MECH_FRAME_BYTES];
-    u8  sprite_tiles[HZ_SPRITE_TILE_BYTES];
-    u8  hud_tiles[HZ_HUD_TILE_BYTES];
-    /* (Session 75) where the tiles above are drawn, made from them once
-     * they are loaded: per pixel row a byte, bit 7 the left pixel, set
-     * where its colour isn't 0. Sprite tiles $240-$5FF (units, shots,
-     * blasts) and each mech frame's 16. (Session 93) What art_rows is held
-     * to, and made from where a picture gave way to a mod of its tiles. */
-    u8  tile_rows[HZ_MASK_TILES][8];
-    u8  mech_rows[HZ_MECH_FRAMES][16][8];
     /* (Session 89) the sprites' pictures; each sprite tile's frame,
      * $240-$5FF (tile - HZ_MASK_FIRST); the mech's by its frame
      * (art_frames[HZ_ART_MECH + frame]) */
     Picture     art_frames[HZ_ART_FRAMES];
     HzSpriteArt sprite_art[HZ_MASK_TILES];
     /* (Session 93, HZ_FIX_PIXELS, hitmask.c) where each frame is drawn: a
-     * word a pixel row, bit 31 the left pixel (hz_art_shape). */
+     * word a pixel row, bit 31 the left pixel (hz_art_shape). A frame that
+     * is hit or hits is in the network game's id by it (session 95). */
     u32         art_rows[HZ_ART_FRAMES][HZ_ART_ROWS];
     u8          icon_art[HZ_ORDERS];    /* (session 90) each order's icon,
                                            HZ_ART_ICON's + 1; 0: none */
-    u8  font_tiles[HZ_FONT_TILES * 32];
     u16 hud_frame[HZ_HUD_ROWS][HZ_HUD_COLS];
     Picture art_hud_frame;          /* (session 88) the strip's picture
                                        (assets/art/screens/) */
     /* (Session 92) What a cell names a part of (assets/art/fonts/, art/
      * windows/: docs/hackable.md, step 3, piece 6): */
-    Picture art_font;               /* font_tiles': tile n is part n */
+    Picture art_font;               /* FontTiles: tile n is part n */
     Picture art_frame;              /* the order menu's frame (HZ_FRAME_*) */
     Picture art_gauge;              /* a bar's cells: tiles $5B0-$5BE */
     Picture art_side_panel;         /* SidePanelTiles, 10 x 4 */
@@ -405,7 +365,6 @@ typedef struct {
     HzRepair    repair;
     bool        repair_loaded;
     HzOrderInfo orders[HZ_ORDERS];  /* OrderInfo */
-    u8  order_icons[HZ_ORDERS][HZ_ORDER_ICON_BYTES];  /* HUDIcons */
     HzMenuAssets menu;              /* the title and the options screen */
     HzEndingAssets ending;          /* the endings */
 } HzAssets;
@@ -416,9 +375,12 @@ typedef struct {
  * memory from a load before is let go. */
 bool hz_assets_load(HzAssets *a, const char *dir);
 
-/* (Session 93) Frame `frame`'s art_rows, from its picture; from its tiles
- * where it has none. True: the picture is drawn where its tiles are. */
-bool hz_art_shape(HzAssets *a, int frame);
+/* (Session 93) Frame `frame`'s art_rows, from its picture. */
+void hz_art_shape(HzAssets *a, int frame);
+
+/* (Session 95) Whether frame `frame` is hit or hits (hitmask.c): the
+ * units, the mechs, the blasts and the shots. */
+bool hz_art_hit(int frame);
 
 /* The folder name of map n under assets/maps ("0_abgrund" ...). */
 const char *hz_map_folder(int n);

@@ -1,5 +1,7 @@
-/* hz_anim: Map_AnimTilesUpdate and Map_AnimTilesUpload (src/game/anim.c)
- * on random records and states, logged for tools/hzanim_check.py.
+/* hz_anim: Map_AnimTilesUpdate and Map_AnimTilesUpload on random records
+ * and states, logged for tools/hzanim_check.py. The tiles' half of them is
+ * the checks' own (tools/old_tiles.c, session 95: the game shows pictures
+ * worked out from it), the colour cycles' the game's (src/game/anim.c).
  *
  *   hz_anim ASSETS OUT.txt [--runs N] [--passes N] [--seed N]
  *
@@ -38,8 +40,7 @@
  *                         CRC-32s (zlib's) of all of VRAM and of the 64
  *                         CRAM words as big-endian bytes */
 
-#include "video_vdp.h"
-#include "../src/game/game.h"
+#include "old_tiles.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -154,15 +155,15 @@ static void make_record(u16 *rec, const u16 *pool, int pool_n)
     }
 }
 
-static void put_state(FILE *f, const HzGame *g)
+static void put_state(FILE *f, const OldAnim *a, const HzGame *g)
 {
     fputc(' ', f);
-    for (int r = 0; r < HZ_ANIM_RECORDS; r++) {
-        fprintf(f, "%02X", g->anim_tile_step[r]);
+    for (int r = 0; r < OLD_ANIM_RECORDS; r++) {
+        fprintf(f, "%02X", a->step[r]);
     }
     fputc(' ', f);
-    for (int r = 0; r < HZ_ANIM_RECORDS; r++) {
-        fprintf(f, "%04X", g->anim_tile_shown[r]);
+    for (int r = 0; r < OLD_ANIM_RECORDS; r++) {
+        fprintf(f, "%04X", a->shown[r]);
     }
     fprintf(f, " %X %X", g->colour_cycle[0], g->colour_cycle[1]);
 }
@@ -172,7 +173,7 @@ static void put_state(FILE *f, const HzGame *g)
  * DMA's source registers ($95ss, $96ss) and the command's first word (its
  * low half, which the 68k leaves as an earlier entry had it and never
  * reads, as 0). */
-static void put_job(FILE *f, char tag, int r, const HzAnimTileJob *j)
+static void put_job(FILE *f, char tag, int r, const OldAnimJob *j)
 {
     u32 src;
     u32 cmd;
@@ -181,7 +182,7 @@ static void put_job(FILE *f, char tag, int r, const HzAnimTileJob *j)
         src = ((u32)(0x9500 | (a & 0xFF)) << 16) | (u32)(0x9600 | (a >> 8));
         cmd = (u32)j->to << 16;
     } else {
-        src = HZ_ANIM_GFX_RAM + (u32)r * 32;
+        src = OLD_ANIM_GFX_RAM + (u32)r * 32;
         cmd = (u32)(j->to | 0x4000) << 16;
     }
     fprintf(f, "%c %X %X %X %X %X\n", tag, r, j->pending, j->copy,
@@ -235,6 +236,8 @@ int main(int argc, char **argv)
     static Vdp vdp;
     static HzGame game;
     HzGame *g = &game;
+    static OldAnim anim;
+    OldAnim *a = &anim;
     fprintf(f, "HZA1 %X %X %X\n", runs, passes, seed);
 
     for (int run = 0; run < runs; run++) {
@@ -256,8 +259,8 @@ int main(int argc, char **argv)
         for (int i = 0; i < pool_n; i++) {
             pool[i] = (u16)rng_below(0x200);
         }
-        for (int r = 0; r < HZ_ANIM_RECORDS; r++) {
-            u16 *rec = g->anim_tiles[r];
+        for (int r = 0; r < OLD_ANIM_RECORDS; r++) {
+            u16 *rec = a->rec[r];
             make_record(rec, pool, pool_n);
             fprintf(f, "W %X", r);
             for (int i = 0; i < 16; i++) {
@@ -265,23 +268,23 @@ int main(int argc, char **argv)
             }
             fputc('\n', f);
         }
-        for (int r = 0; r < HZ_ANIM_RECORDS; r++) {
+        for (int r = 0; r < OLD_ANIM_RECORDS; r++) {
             fprintf(f, "G %X ", r);
             for (int i = 0; i < 32; i++) {
-                g->anim_tile_gfx[r][i] = (u8)rng_next();
-                fprintf(f, "%02X", g->anim_tile_gfx[r][i]);
+                a->gfx[r][i] = (u8)rng_next();
+                fprintf(f, "%02X", a->gfx[r][i]);
             }
             fputc('\n', f);
         }
-        for (int r = 0; r < HZ_ANIM_RECORDS; r++) {
-            HzAnimTileJob *j = &g->anim_tile_queue[r];
+        for (int r = 0; r < OLD_ANIM_RECORDS; r++) {
+            OldAnimJob *j = &a->job[r];
             j->pending = rng_below(4) != 0;
             j->copy = rng_below(2) != 0;
             j->from = (u16)(rng_next() & 0x1FF);
             j->to = (u16)(rng_next() & 0x3FE0);
             put_job(f, 'Q', r, j);
 
-            const u16 *rec = g->anim_tiles[r];
+            const u16 *rec = a->rec[r];
             u32 s = rng_below(100);
             u8 step = (u8)rng_below(16);
             if (s < 12) {
@@ -289,7 +292,7 @@ int main(int argc, char **argv)
             } else if ((rec[0] & 0x1FF) == 0 && s < 80) {
                 step = (u8)(0x80 | rng_below(0x80));    /* as Init leaves */
             }
-            g->anim_tile_step[r] = step;
+            a->step[r] = step;
             u32 w = rng_below(100);
             u16 shown;
             if (w < 40) {
@@ -301,7 +304,7 @@ int main(int argc, char **argv)
             } else {
                 shown = (u16)rng_next();
             }
-            g->anim_tile_shown[r] = shown;
+            a->shown[r] = shown;
         }
         for (int k = 0; k < 2; k++) {
             g->colour_cycle[k] = (u16)(rng_below(3) == 0
@@ -309,7 +312,7 @@ int main(int argc, char **argv)
                                        : rng_next());
         }
         fputc('S', f);
-        put_state(f, g);
+        put_state(f, a, g);
         fputc('\n', f);
 
         for (int p = 0; p < passes; p++) {
@@ -319,13 +322,14 @@ int main(int argc, char **argv)
             vdp.reg[1] = (u8)rng_next();
             vdp.reg[15] = (u8)rng_next();
             fprintf(f, "P %X %X %X\n", group, vdp.reg[1], vdp.reg[15]);
-            map_anim_tiles_update(g);
-            for (int r = 0; r < HZ_ANIM_RECORDS; r++) {
-                put_job(f, 'U', r, &g->anim_tile_queue[r]);
+            old_anim_update(a, group);
+            for (int r = 0; r < OLD_ANIM_RECORDS; r++) {
+                put_job(f, 'U', r, &a->job[r]);
             }
-            map_anim_tiles_upload(g);
+            old_anim_upload(a, group, vdp.vram);
+            map_animate(g);
             fputc('E', f);
-            put_state(f, g);
+            put_state(f, a, g);
             fprintf(f, " %X %X %X %X\n", vdp.reg[1], vdp.reg[15],
                     (unsigned)crc32_bytes(vdp.vram, VDP_VRAM_SIZE),
                     (unsigned)cram_crc(&vdp));
