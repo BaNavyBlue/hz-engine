@@ -315,6 +315,7 @@ def main():
         print(__doc__)
         return 2
     rom_path, sym_path, harness, assets = args[:4]
+    os.environ['HZ_ROM'] = rom_path     # its tiles (tools/old_tiles.h)
     opts = args[4:]
     seed, games, frames, keep, coverage, max_diffs = 1, 4, 3000, None, \
         False, 5

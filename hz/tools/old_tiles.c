@@ -1,305 +1,65 @@
 #include "old_tiles.h"
 
-#include "../src/core/hz_file.h"
-#include "../src/core/json.h"
-#include "../src/core/png.h"
+#include "../src/core/hz_lzw.h"
+#include "../src/core/hz_rle.h"
+#include "../src/extract/rom_map.h"
 
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* old_tiles.h says what this is for. The loaders are the ones the game had
- * (src/game/assets.c, until session 95), the moving tiles its anim.c's and
- * load.c's. */
+/* old_tiles.h says what this is for. The moving tiles are the ones the
+ * game's anim.c and load.c had until session 95; the tiles are read from
+ * the cartridge's image (session 96: from sheets of them in assets/ until
+ * then). */
 
-#define PATH_MAX_LEN 1024
+/* -- the cartridge's tiles ------------------------------------------------- */
 
-static bool fail(const char *path, const char *fmt, ...)
+static bool fail(const char *what, int n)
 {
-    va_list ap;
-    fprintf(stderr, "old tiles: %s: ", path);
-    va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
-    va_end(ap);
-    fputc('\n', stderr);
+    fprintf(stderr, "old tiles: %s [%d] isn't in the image as it should be\n",
+            what, n);
     return false;
 }
 
-static void join(char *out, const char *dir, const char *name)
+/* `size` bytes of the image from `addr`. */
+static bool raw(const HzRom *rom, const char *what, u32 addr, void *out,
+                u32 size)
 {
-    snprintf(out, PATH_MAX_LEN, "%s/%s", dir, name);
-}
-
-/* -- the sheets ------------------------------------------------------------ */
-
-/* Pixel (x, y) of an image, checked against its size and the 16 colours
- * a tile can use. */
-static bool pixel(const PngImage *img, int x, int y, u8 *out)
-{
-    if (x < 0 || y < 0 || x >= img->width || y >= img->height) {
-        return false;
+    const u8 *at = hz_rom_at(rom, addr, size);
+    if (at == NULL) {
+        return fail(what, 0);
     }
-    u8 v = img->px[(size_t)y * (size_t)img->width + (size_t)x];
-    if (v > 15) {
-        return false;
-    }
-    *out = v;
+    memcpy(out, at, size);
     return true;
 }
 
-/* The 8 x 8 pixels at (x, y) as a tile: 32 bytes, rows top to bottom,
- * two pixels a byte, the left one in the high nibble. */
-static bool pack_tile(const PngImage *img, int x, int y, u8 *tile)
+/* Entry n of the RLE table at `table`, which must unpack to `size` bytes. */
+static bool rle(const HzRom *rom, const char *what, u32 table, int n,
+                u8 *out, u32 size)
 {
-    for (int r = 0; r < 8; r++) {
-        for (int c = 0; c < 8; c += 2) {
-            u8 hi;
-            u8 lo;
-            if (!pixel(img, x + c, y + r, &hi)
-                || !pixel(img, x + c + 1, y + r, &lo)) {
-                return false;
-            }
-            *tile++ = (u8)((hi << 4) | lo);
-        }
-    }
-    return true;
+    u32 entry;
+    u32 got;
+    u32 used;
+    return (hz_rle_entry(rom->data, rom->size, table, (u32)n, &entry)
+            && hz_rle_unpack(rom->data + entry, rom->size - entry, out, size,
+                             &got, &used) == HZ_RLE_OK
+            && got == size)
+        || fail(what, n);
 }
 
-/* A plain tile sheet: `count` tiles, row-major, as many across as the
- * image is wide. */
-static bool load_tile_sheet(const char *path, u8 *out, int count)
+/* Entry n of the LZW table at `table`, likewise. */
+static bool lzw(const HzRom *rom, const char *what, u32 table, int n,
+                u8 *out, u32 size)
 {
-    PngImage img;
-    if (!png_load_indexed(&img, path)) {
-        return fail(path, "can't be read as an indexed PNG");
-    }
-    int across = img.width / 8;
-    bool ok = across > 0;
-    for (int t = 0; ok && t < count; t++) {
-        ok = pack_tile(&img, (t % across) * 8, (t / across) * 8,
-                       out + t * 32);
-        if (!ok) {
-            fail(path, "tile %d is outside the image or uses a colour "
-                       "past 15", t);
-        }
-    }
-    png_free(&img);
-    if (across == 0) {
-        return fail(path, "is narrower than a tile");
-    }
-    return ok;
-}
-
-/* A picture a nametable draws from consecutive tiles: exactly `across` x
- * `rows` tiles, in reading order; its PNG palette's first 16 colours are
- * its CRAM line. */
-static bool load_picture(const char *path, u8 *out, int across, int rows,
-                         u16 palette[16])
-{
-    PngImage img;
-    if (!png_load_indexed(&img, path)) {
-        return fail(path, "can't be read as an indexed PNG");
-    }
-    bool ok = img.width == across * 8 && img.height == rows * 8;
-    if (!ok) {
-        fail(path, "should be %d x %d pixels", across * 8, rows * 8);
-    } else if (img.pal_count < 16) {
-        ok = fail(path, "needs 16 colours in its palette");
-    }
-    for (int i = 0; ok && i < 16; i++) {
-        palette[i] = cram_from_rgb(img.pal[i]);
-    }
-    for (int t = 0; ok && t < across * rows; t++) {
-        ok = pack_tile(&img, (t % across) * 8, (t / across) * 8, out + t * 32);
-        if (!ok) {
-            fail(path, "tile %d uses a colour past 15", t);
-        }
-    }
-    png_free(&img);
-    return ok;
-}
-
-/* A number, or a string of hex digits after '$'. */
-static bool json_number(const JsonValue *v, long *out)
-{
-    if (v == NULL) {
-        return false;
-    }
-    if (v->type == JSON_NUMBER) {
-        *out = (long)v->number;
-        return (double)*out == v->number;
-    }
-    if (v->type == JSON_STRING && v->string[0] == '$' && v->string[1]) {
-        char *end = NULL;
-        *out = strtol(v->string + 1, &end, 16);
-        return *end == '\0';
-    }
-    return false;
-}
-
-/* Member `key` of `obj` as a number in [lo, hi]; says where it failed. */
-static bool field(const char *path, const char *where, const JsonValue *obj,
-                  const char *key, long lo, long hi, long *out)
-{
-    const JsonValue *v = json_get(obj, key);
-    if (json_number(v, out) && *out >= lo && *out <= hi) {
-        return true;
-    }
-    if (v != NULL && v->type == JSON_STRING) {
-        return fail(path, "%s: \"%s\" should be from $%lX to $%lX", where,
-                    key, lo, hi);
-    }
-    return fail(path, "%s: \"%s\" should be a number from %ld to %ld", where,
-                key, lo, hi);
-}
-
-/* A sprite sheet: the PNG named by the JSON beside it, and the JSON's
- * groups, each `count` pictures of w x h tiles, `across` a row from
- * (x, y). A picture's tiles run down each column in turn, as the VDP
- * reads a sprite's, unless the group's order is "rows". Every tile of the
- * sheet's range must come from exactly one group. */
-static bool load_sprite_sheet(const char *dir, const char *name, u8 *out,
-                              long first, long count)
-{
-    char path[PATH_MAX_LEN];
-    char json_name[64];
-    snprintf(json_name, sizeof json_name, "%s.json", name);
-    join(path, dir, json_name);
-    JsonValue *sheet = json_parse_file(path);
-    if (sheet == NULL) {
-        return fail(path, "can't be read as JSON");
-    }
-
-    long v = 0;
-    bool ok = field(path, "sheet", sheet, "first_tile", first, first, &v)
-           && field(path, "sheet", sheet, "tiles", count, count, &v);
-    const char *image = json_str(sheet, "image", NULL);
-    const JsonValue *groups = json_get(sheet, "groups");
-    if (ok && (image == NULL || groups == NULL
-               || groups->type != JSON_ARRAY)) {
-        ok = fail(path, "needs \"image\" and \"groups\"");
-    }
-
-    PngImage img;
-    memset(&img, 0, sizeof img);
-    char png_path[PATH_MAX_LEN];
-    if (ok) {
-        join(png_path, dir, image);
-        ok = png_load_indexed(&img, png_path);
-        if (!ok) {
-            fail(png_path, "can't be read as an indexed PNG");
-        }
-    }
-
-    u8 *seen = calloc((size_t)count, 1);
-    ok = ok && seen != NULL;
-    for (int g = 0; ok && g < json_length(groups); g++) {
-        const JsonValue *grp = json_at(groups, g);
-        char where[32];
-        snprintf(where, sizeof where, "groups[%d]", g);
-        long tile, w, h, n, across, x, y;
-        ok = field(path, where, grp, "tile", first, first + count - 1, &tile)
-          && field(path, where, grp, "w", 1, 64, &w)
-          && field(path, where, grp, "h", 1, 64, &h)
-          && field(path, where, grp, "count", 1, count, &n)
-          && field(path, where, grp, "across", 1, n, &across)
-          && field(path, where, grp, "x", 0, 1 << 16, &x)
-          && field(path, where, grp, "y", 0, 1 << 16, &y);
-        bool rows = strcmp(json_str(grp, "order", "columns"), "rows") == 0;
-        if (ok && tile + n * w * h > first + count) {
-            ok = fail(path, "%s runs past tile $%lX", where,
-                      first + count - 1);
-        }
-        for (long i = 0; ok && i < n; i++) {
-            long fx = x + (i % across) * w * 8;
-            long fy = y + (i / across) * h * 8;
-            for (long k = 0; ok && k < w * h; k++) {
-                long t = tile + i * w * h + k - first;
-                long tx = rows ? k % w : k / h;
-                long ty = rows ? k / w : k % h;
-                if (seen[t]) {
-                    ok = fail(path, "%s: tile $%lX is in two groups", where,
-                              t + first);
-                    break;
-                }
-                seen[t] = 1;
-                ok = pack_tile(&img, (int)(fx + tx * 8), (int)(fy + ty * 8),
-                               out + t * 32);
-                if (!ok) {
-                    fail(png_path, "%s, tile $%lX: outside the image or a "
-                                   "colour past 15", where, t + first);
-                }
-            }
-        }
-    }
-    for (long t = 0; ok && t < count; t++) {
-        if (!seen[t]) {
-            ok = fail(path, "no group has tile $%lX", t + first);
-        }
-    }
-    free(seen);
-    png_free(&img);
-    json_free(sheet);
-    return ok;
-}
-
-/* Lines of hex words: `rows` data lines of `cols` words each; blank lines
- * and anything after '#' ignored. */
-static bool load_hex_rows(const char *path, u16 *out, int rows, int cols)
-{
-    char *text = (char *)hz_file_read(path, NULL);
-    if (text == NULL) {
-        return fail(path, "can't be read");
-    }
-    int row = 0;
-    int line_no = 0;
-    bool ok = true;
-    for (char *line = text; ok && line != NULL; ) {
-        char *next = strchr(line, '\n');
-        if (next != NULL) {
-            *next++ = '\0';
-        }
-        line_no++;
-        char *hash = strchr(line, '#');
-        if (hash != NULL) {
-            *hash = '\0';
-        }
-        char *p = line;
-        while (*p == ' ' || *p == '\t' || *p == '\r') {
-            p++;
-        }
-        if (*p != '\0') {
-            if (row == rows) {
-                ok = fail(path, "line %d: more than %d rows", line_no, rows);
-                break;
-            }
-            for (int c = 0; ok && c < cols; c++) {
-                char *end = NULL;
-                unsigned long v = strtoul(p, &end, 16);
-                if (end == p || v > 0xFFFF) {
-                    ok = fail(path, "line %d: needs %d hex words", line_no,
-                              cols);
-                }
-                out[row * cols + c] = (u16)v;
-                p = end;
-            }
-            while (ok && (*p == ' ' || *p == '\t' || *p == '\r')) {
-                p++;
-            }
-            if (ok && *p != '\0') {
-                ok = fail(path, "line %d: more than %d words", line_no,
-                          cols);
-            }
-            row++;
-        }
-        line = next;
-    }
-    free(text);
-    if (ok && row != rows) {
-        ok = fail(path, "has %d rows, needs %d", row, rows);
-    }
-    return ok;
+    u32 src;
+    u32 len;
+    u32 got;
+    return (hz_pack_entry(rom->data, rom->size, table, (u32)n, &src, &len)
+            && hz_unpack(rom->data + src, len, out, size, &got)
+                   == HZ_UNPACK_OK
+            && got == size)
+        || fail(what, n);
 }
 
 /* The REPAIR patch's icon (docs/repair.md), a hex digit a pixel's colour and
@@ -326,97 +86,82 @@ static void repair_icon(u8 *out)
     }
 }
 
-static bool load_maps(OldTiles *o, const char *dir)
+static bool load_maps(OldTiles *o, const HzRom *rom)
 {
+    static u8 blocks[OLD_MAP_BLOCKS];
     bool ok = true;
     for (int n = 0; ok && n < HZ_MAPS; n++) {
-        char folder[PATH_MAX_LEN - 16];
-        char path[PATH_MAX_LEN];
-        snprintf(folder, sizeof folder, "%s/maps/%s", dir, hz_map_folder(n));
-        join(path, folder, "tiles.png");
-        ok = load_tile_sheet(path, o->map_tiles[n], HZ_BLOCKS);
-        join(path, folder, "anim.txt");
-        ok = ok && load_hex_rows(path, &o->map_anim[n][0][0],
-                                 OLD_ANIM_RECORDS, 16);
-        join(path, folder, "radar.png");
-        ok = ok && load_tile_sheet(path, o->map_radar[n],
-                                   HZ_RADAR_IMAGE / OLD_TILE);
+        ok = lzw(rom, "pack_map_tiles", EXR_pack_map_tiles, n,
+                 o->map_tiles[n], sizeof o->map_tiles[n])
+          && lzw(rom, "pack_map_blocks", EXR_pack_map_blocks, n, blocks,
+                 sizeof blocks)
+          && raw(rom, "RadarImages", EXR_RadarImages + (u32)n * HZ_RADAR_IMAGE,
+                 o->map_radar[n], HZ_RADAR_IMAGE);
+        for (int i = 0; ok && i < OLD_ANIM_RECORDS * 16; i++) {
+            o->map_anim[n][i / 16][i % 16] =
+                hz_rd16(blocks + OLD_MAP_ANIM + i * 2);
+        }
     }
     return ok;
 }
 
-static bool load_screens(OldTiles *o, const char *dir)
+bool old_tiles_from(OldTiles *o, const HzRom *rom)
 {
-    const struct {              /* pictures of tiles in reading order */
-        const char *file;
-        u8  *out;
-        int  across, rows;
-        u16 *line;
-    } PICTURES[] = {
-        { "title/tank_photo.png", o->title_photo, 40, 28,
-          o->title_photo_line },
-        { "title/tank_photo2.png", o->winner_photo, 40, 28,
-          o->winner_photo_line },
-        { "ending/still_life.png", o->picture[0], 40, 28,
-          o->picture_line[0] },
-        { "ending/grave.png", o->picture[1], 40, 28, o->picture_line[1] },
-        { "ending/forest.png", o->forest, 40, 28, o->forest_line },
-        { "ending/ende.png", o->ende, 16, 4, NULL },
-        { "title/title_logo.png", o->title_logo, 29, 11, NULL },
-    };
-    const struct {
-        const char *file;
-        u8 *out;
-        int bytes;
-    } SHEETS[] = {
-        { "title/menu_font.png", o->menu_font, OLD_BIG_FONT },
-        { "title/winner_font.png", o->winner_font, OLD_BIG_FONT },
-        { "ending/story_font.png", o->story_font, OLD_STORY_FONT },
-        { "tiles/font.png", o->font, (int)sizeof o->font },
-    };
-    char path[PATH_MAX_LEN];
-    u16 line[16] = { 0 };
-    bool ok = true;
-    for (size_t i = 0; ok && i < sizeof PICTURES / sizeof PICTURES[0]; i++) {
-        join(path, dir, PICTURES[i].file);
-        ok = load_picture(path, PICTURES[i].out, PICTURES[i].across,
-                          PICTURES[i].rows, line);
-        if (PICTURES[i].line != NULL) {
-            memcpy(PICTURES[i].line, line, sizeof line);
-        }
-    }
-    /* The logo's palette (the last read) is its 320th tile, as its RLE
-     * entry ends with it (Title_LoadLogo reads it from there). */
-    for (int i = 0; ok && i < 16; i++) {
-        o->title_logo[319 * OLD_TILE + i * 2] = (u8)(line[i] >> 8);
-        o->title_logo[319 * OLD_TILE + i * 2 + 1] = (u8)line[i];
-    }
-    for (size_t i = 0; ok && i < sizeof SHEETS / sizeof SHEETS[0]; i++) {
-        join(path, dir, SHEETS[i].file);
-        ok = load_tile_sheet(path, SHEETS[i].out,
-                             SHEETS[i].bytes / OLD_TILE);
-    }
-    join(path, dir, "title");
-    return ok && load_sprite_sheet(path, "sega_logo", o->title_gfx, 0x480, 48)
-        && load_sprite_sheet(path, "copyright", o->title_gfx + 48 * OLD_TILE,
-                             0x4B0, 80);
-}
-
-bool old_tiles_load(OldTiles *o, const char *dir)
-{
-    char tiles[PATH_MAX_LEN];
     memset(o, 0, sizeof *o);
     repair_icon(o->repair_icon);
-    join(tiles, dir, "tiles");
-    return load_maps(o, dir) && load_screens(o, dir)
-        && load_sprite_sheet(tiles, "mech", &o->mech[0][0], 0,
-                             (long)sizeof o->mech / OLD_TILE)
-        && load_sprite_sheet(tiles, "sprites", o->sprites, 0x240,
-                             OLD_SPRITES / OLD_TILE)
-        && load_sprite_sheet(tiles, "hud", o->hud, 0x500, OLD_HUD / OLD_TILE)
-        && load_sprite_sheet(tiles, "order_icons", &o->icons[0][0], 0,
-                             (long)sizeof o->icons / OLD_TILE);
+    return load_maps(o, rom)
+        && raw(rom, "MechFrames", EXR_MechFrames, o->mech, sizeof o->mech)
+        && raw(rom, "SpriteTiles", EXR_SpriteTiles, o->sprites,
+               sizeof o->sprites)
+        && raw(rom, "HUDTiles", EXR_HUDTiles, o->hud, sizeof o->hud)
+        && raw(rom, "FontTiles", EXR_FontTiles, o->font, sizeof o->font)
+        && raw(rom, "HUDIcons", EXR_HUDIcons, o->icons, sizeof o->icons)
+        && rle(rom, "RLE_TankPhotos", EXR_RLE_TankPhotos, 0, o->title_photo,
+               sizeof o->title_photo)
+        && rle(rom, "RLE_TankPhotos", EXR_RLE_TankPhotos, 1, o->winner_photo,
+               sizeof o->winner_photo)
+        && rle(rom, "RLE_MenuGfx", EXR_RLE_MenuGfx, 0, o->menu_font,
+               sizeof o->menu_font)
+        && rle(rom, "RLE_MenuGfx", EXR_RLE_MenuGfx, 1, o->title_gfx,
+               sizeof o->title_gfx)
+        && rle(rom, "RLE_MenuGfx", EXR_RLE_MenuGfx, 2, o->title_logo,
+               sizeof o->title_logo)
+        && rle(rom, "RLE_MenuGfx", EXR_RLE_MenuGfx, 3, o->story_font,
+               sizeof o->story_font)
+        && rle(rom, "RLE_MenuGfx", EXR_RLE_MenuGfx, 4, o->ende,
+               sizeof o->ende)
+        && rle(rom, "RLE_WinnerFont", EXR_RLE_WinnerFont, 0, o->winner_font,
+               sizeof o->winner_font)
+        && rle(rom, "RLE_EndingPictures", EXR_RLE_EndingPictures, 0,
+               o->picture[0], sizeof o->picture[0])
+        && rle(rom, "RLE_EndingPictures", EXR_RLE_EndingPictures, 1,
+               o->picture[1], sizeof o->picture[1])
+        && lzw(rom, "pack_forest", EXR_pack_forest, 0, o->forest,
+               sizeof o->forest);
 }
+
+bool old_tiles_load(OldTiles *o)
+{
+    const char *path = getenv("HZ_ROM");
+    HzRom rom;
+    if (path == NULL || path[0] == '\0') {
+        path = "hz.md";
+    }
+    if (!hz_rom_load(&rom, path)) {
+        fprintf(stderr, "old tiles: %s is not a 512 KB image: the checks draw "
+                        "the cartridge's tiles from it (HZ_ROM names another; "
+                        "`make rom` makes hz.md)\n", path);
+        return false;
+    }
+    bool ok = old_tiles_from(o, &rom);
+    hz_rom_free(&rom);
+    return ok;
+}
+
+const u16 OLD_FRAME_WORDS[12] = {
+    0x25FC, 0x25FD, 0x2DFC, 0x25AC, 0x2DFE, 0,      0x25FE, 0x25AD,
+    0x35FC, 0x35FD, 0x3DFC, 0x25AE
+};
 
 const u8 *old_order_icon(const OldTiles *o, int order, bool repair)
 {
@@ -472,8 +217,8 @@ void old_shape(const OldTiles *o, const HzAssets *a, int frame,
 
 /* -- a map's moving tiles --------------------------------------------------
  *
- * A map has 32 records (v_anim_tiles, assets/maps/N/anim.txt), 16 words
- * each. Word 0 is a map tile that animates (0: the record is off); words
+ * A map has 32 records (v_anim_tiles, the last $400 bytes of its pack_map_
+ * blocks entry), 16 words each. Word 0 is a map tile that animates (0: the record is off); words
  * 0, 1, 2 ... are the tiles whose pictures it shows in turn, up to a 0
  * word or the 16th. The picture is put into word 0's own VRAM slot: by a
  * VRAM copy from the tile named, or, when the record comes back to word

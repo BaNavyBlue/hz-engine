@@ -2301,7 +2301,7 @@ $078000  SoundData               ; ? the address sent with command $0A
 
 $FF0000  v_map_blocks          ; RAM start. Game: 512 blocks x 16 nametable words (LZW $3F000); menus: screen buffer
 $FF4000  v_block_terrain       ; one word per block; low byte = terrain type
-$FF4400  v_anim_tiles          ; 32 x $20 animated-tile records (the map's, assets/maps/*/anim.txt): word 0 the tile that animates (0: off), words 0-15 the tiles it shows in turn up to a 0 word
+$FF4400  v_anim_tiles          ; 32 x $20 animated-tile records (the map's: the last $400 bytes of its pack_map_blocks entry): word 0 the tile that animates (0: off), words 0-15 the tiles it shows in turn up to a 0 word
 $FF4800  v_anim_tile_gfx       ; 32 x 32 bytes: each record's tile picture as loaded (Map_InitAnimTiles), put back when the record shows word 0 again
 $FF4C00  v_anim_tile_shown     ; word per record: the tile now in word 0's VRAM slot
 $FF4C40  v_anim_tile_step      ; byte per record: the word it shows next, 0-15; b7 = off (word 0 is tile 0)

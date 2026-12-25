@@ -50,7 +50,8 @@ are five files. `assets/README.md` ("art/") lists them all.
 its pictures alone. A mod of one of these changes nothing, and the game says
 so (`mods: ... changes nothing`, with where the picture is now):
 `tiles/*.png`, `title/*.png`, `ending/*.png`, and a map's `tiles.png`,
-`anim.txt` and `radar.png`. The same goes for `truck_colours`, `mechanic_colours` and the
+`anim.txt` and `radar.png`. (Session 96) They are not in `assets/` either.
+The same goes for `truck_colours`, `mechanic_colours` and the
 order's `icon` in a mod of `data/repair.json`, which are passed over in
 silence: paint `art/units/repair/`, `art/units/mechanic/` and
 `art/menu/order_icon/order_icon_rp_mc02.png`.
@@ -162,15 +163,13 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `sprite` | (session 89) the jet's shadow (`art/sprites/jet_shadow/jet_shadow.png`) all magenta | in use; a CPU game's frame differs |
 | `sprite_broken` | that picture 8 x 8 pixels | set aside; the same |
 | `unit` | (session 89) the AMR-51D's five headings (`art/units/amr_51d/`) all magenta, their team masks as they were | in use; a CPU game's frame differs (the CPU's guards) |
-| `sheet` | (session 90) the shadow's 16 tiles in `tiles/hud.png` a solid square of one colour | (session 95) 0 in use, said to change nothing; the same |
-| `sprite_shape` | the shadow's picture a square of that colour | in use; the frame differs |
-| `sheet_and_sprite` | that sheet, and the `sprite` case's picture | the picture in use, the sheet said to change nothing; the `sprite` case's frame |
-| `old_files`, `old_files_title` | (session 95) all 41 files the game no longer reads, with nothing in them it could | 0 in use, each said to change nothing; a CPU game and the title the same |
+| `sprite_shape` | (session 90) the shadow's picture a square of its colour 3 | in use; the frame differs |
+| `old_files_...` | (session 95) all 41 files the game no longer reads, with nothing in them it could | 0 in use, each said to change nothing; the same: (session 96) a CPU game, the title, the order menu, the Esc screen, the options, an ending |
+| `old_files_and_sprite` | those, and the `sprite` case's picture | the picture in use, the files said to change nothing; the `sprite` case's frame |
 | `menu` | (session 90) the order menu's own unit pictures (`art/menu/unit_picture/`) magenta squares, the menu open at the TAX-52 | in use; the frame differs |
 | `blocks` | (session 91) every block of ABGRUND (`maps/0_abgrund/blocks.png`) magenta, a colour no palette has | in use; a CPU game's frame shows that magenta |
 | `blocks_broken` | that sheet 8 x 8 pixels | set aside; the same |
-| `tiles` | one of the map's colours for another in its `tiles.png` | (session 95) said to change nothing; the same |
-| `blocks_recoloured` | the same change painted in `blocks.png` and `anim.png` | both in use; the frame differs |
+| `blocks_recoloured` | one of the map's colours for another, painted in `blocks.png` and `anim.png` | both in use; the frame differs |
 | `radar` | ABGRUND's radar (`art/radar/`) magenta, the order menu open | in use; the frame shows the magenta |
 | `sea` | what moves on STRAND (`maps/3_strand/anim.png`) magenta | in use; the frame shows it |
 | `sea_still` | STRAND's `blocks.json` with no `anim` | in use; the frame differs |
@@ -179,9 +178,8 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `sea_painted_still` | that, and `blocks.json` with no `anim` | both in use; the `sea_painted` case's frame: painted over, the sea stood still |
 | `font`, `font_esc` | (session 92) the game's font (`art/fonts/game/`) magenta, the order menu open; and the Esc screen | in use; the frame shows it |
 | `font_broken` | that sheet 8 x 8 pixels | set aside; the same |
-| `font_sheet`, `font_sheet_esc` | one colour for another in its tile sheet, `tiles/font.png` | (session 95) said to change nothing; the same |
-| `font_recoloured`, `font_recoloured_esc` | the same change painted in the picture | in use; the frame differs |
-| `menu_font`, `menu_font_sheet` | the options' font magenta; its tile sheet's white made red | in use, the frame shows it; said to change nothing, the same |
+| `font_recoloured`, `font_recoloured_esc` | one colour for another, painted in the picture | in use; the frame differs |
+| `menu_font` | the options' font magenta | in use; the frame shows it |
 | `story_font` | the endings' font magenta, an ending shown | in use; the frame shows it |
 | `frame`, `gauge`, `side_panel`, `loading`, `radar_blank`, `radar_dot` | each of the windows' pictures magenta, where it shows | in use; the frame shows it |
 | `id_recoloured`, `id_shadow` | (session 93) an AMR-51D heading's pixels all magenta; the jet's shadow a square | the network game's id stays (`hz_gameid` on a copy of `assets/`) |
@@ -192,7 +190,8 @@ folder (`HZ_MODS=""`, which also says and writes nothing):
 | `map_broken` | ABGRUND's `layout.tmx` without its layers | set aside; the same |
 | `unread` | files the game doesn't read | 0 in use, the same |
 
-70 of 70 agree (68 of 68 before session 95, 63 of 63 before session 93,
+69 of 69 agree (70 of 70 before session 96, whose cases with an old sheet
+are one with all of them; 68 of 68 before session 95, 63 of 63 before session 93,
 41 of 41 before session 92, 30 of 30 before session 91,
 25 of 25 before session 90, 22 of 22 before session 89, 20 of 20 before
 session 88), the no-mods runs of each screen included. `make roundtrip`, `make sound` and `make menu` hold.

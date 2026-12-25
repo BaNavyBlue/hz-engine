@@ -2,7 +2,9 @@
  * (hz_assets_load, src/game/assets.c) and packed back into the layout the
  * ROM has it in, compared with the ROM byte for byte; and every table in
  * src/game/tables.c against its ROM address. The map data is compared
- * with what the LZW entries unpack to (hz_lzw.c), as Game_LoadMap sees it.
+ * with what the LZW entries unpack to (hz_lzw.c), as Game_LoadMap sees it,
+ * and (session 96) the art is packed from the pictures the game draws
+ * (pack_art.h), against the tiles the ROM's entries unpack to.
  *
  *     hz_roundtrip ROM ASSETS
  *
@@ -14,7 +16,7 @@
  * ROM=...` runs it on assets/; the PS2 port's `make roundtrip` does the
  * same job for its assets. */
 
-#include "old_tiles.h"
+#include "pack_art.h"
 #include "../src/audio/hz_snd.h"
 #include "../src/audio/songtext.h"
 #include "../src/core/hz_lzw.h"
@@ -33,10 +35,6 @@
 #define ROM_CPU_START_TYPE_TABLE 0x009692u  /* CPUStartTypeTable */
 #define ROM_SFX_PRIORITY         0x009931u  /* SfxPriority */
 #define ROM_SOUND_DATA           0x078000u  /* SoundData */
-#define ROM_MECH_FRAMES          0x010000u  /* MechFrames */
-#define ROM_SPRITE_TILES         0x018000u  /* SpriteTiles, RadarBlank */
-#define ROM_HUD_TILES            0x01E000u  /* HUDTiles */
-#define ROM_FONT_TILES           0x020000u  /* FontTiles */
 #define ROM_COLOUR_CYCLES        0x0058E6u  /* ColourCycles */
 #define ROM_GAME_PALETTES        0x020A00u  /* GamePalettes */
 #define ROM_START_UNITS          0x052000u  /* StartUnits */
@@ -45,10 +43,8 @@
 #define ROM_UNIT_STATS           0x05DC00u  /* UnitStats */
 #define ROM_UNIT_STATS_KIDOU     0x05DDC0u  /* UnitStats_KIDOU */
 #define ROM_MAP_PALETTES         0x073F00u  /* MapPalettes */
-#define ROM_HUD_ICONS            0x01D800u  /* HUDIcons */
 #define ROM_UNIT_AVAIL_BY_MAP    0x05DE00u  /* UnitAvailByMap */
 #define ROM_ORDER_INFO           0x05DE20u  /* OrderInfo */
-#define ROM_RADAR_IMAGES         0x074000u  /* RadarImages */
 #define ROM_TANK_PHOTO_PALETTE   0x068400u  /* TankPhotoPalette */
 #define ROM_MENU_PALETTE         0x073E00u  /* MenuPalette */
 #define ROM_SEGA_LOGO_PALETTE   0x05348Eu  /* SegaLogoPalette */
@@ -139,65 +135,19 @@ static void pack_stats(u8 *p, const HzUnitStats *st)
     put16(p + 0x1E, st->orders);
 }
 
-/* RLE entry n of a table, unpacked to `size` bytes; NULL if it doesn't. */
-static u8 *unpack_rle(const HzRom *rom, u32 table, int n, u32 size)
-{
-    u32 entry;
-    u32 out;
-    u32 used;
-    u8 *buf = malloc(size);
-    if (buf == NULL
-        || !hz_rle_entry(rom->data, rom->size, table, (u32)n, &entry)
-        || hz_rle_unpack(rom->data + entry, rom->size - entry, buf, size,
-                         &out, &used) != HZ_RLE_OK
-        || out != size) {
-        free(buf);
-        return NULL;
-    }
-    return buf;
-}
-
-static void check_rle(const char *what, const HzRom *rom, u32 table, int n,
-                      const u8 *asset, u32 size)
-{
-    u8 *ref = unpack_rle(rom, table, n, size);
-    if (ref == NULL) {
-        printf("%-34s $%06X [%d] doesn't unpack\n", what, (unsigned)table, n);
-        g_regions++;
-        g_bad++;
-        return;
-    }
-    check(what, table, asset, ref, size);
-    free(ref);
-}
-
 /* The title's and the options screen's data. */
 static void check_menu(const HzRom *rom, const HzAssets *a,
                        const OldTiles *o)
 {
     const HzMenuAssets *m = &a->menu;
-    check_rle("title/tank_photo.png", rom, HZ_RLE_TANK_PHOTOS, 0,
-              o->title_photo, sizeof o->title_photo);
-    check_words("title/tank_photo.png palette", ROM_TANK_PHOTO_PALETTE,
-                o->title_photo_line, 16, rom);
     check_words("art/screens/title_photo palette", ROM_TANK_PHOTO_PALETTE,
                 m->tank_photo_palette, 16, rom);
-    check_rle("title/title_logo.png (+ palette)", rom, HZ_RLE_MENU_GFX, 2,
-              o->title_logo, sizeof o->title_logo);
     u8 line[32];                /* the logo's palette, its last tile */
     for (int i = 0; i < 16; i++) {
         put16(line + i * 2, m->title_logo_palette[i]);
     }
-    u8 *logo = unpack_rle(rom, HZ_RLE_MENU_GFX, 2, sizeof o->title_logo);
-    if (logo != NULL) {         /* (check_rle says it, if not) */
-        check("art/screens/title_logo palette", HZ_RLE_MENU_GFX, line,
-              logo + sizeof o->title_logo - sizeof line, sizeof line);
-        free(logo);
-    }
-    check_rle("title/sega_logo, copyright", rom, HZ_RLE_MENU_GFX, 1,
-              o->title_gfx, sizeof o->title_gfx);
-    check_rle("title/menu_font.png", rom, HZ_RLE_MENU_GFX, 0, o->menu_font,
-              sizeof o->menu_font);
+    check("art/screens/title_logo palette", HZ_RLE_MENU_GFX, line,
+          o->title_logo + sizeof o->title_logo - sizeof line, sizeof line);
     check_words("palettes/menu.png", ROM_MENU_PALETTE, m->menu_palette, 64,
                 rom);
     check_words("palettes/title.png line 0", ROM_SEGA_LOGO_PALETTE,
@@ -208,12 +158,6 @@ static void check_menu(const HzRom *rom, const HzAssets *a,
                 m->sega_cycle, HZ_SEGA_CYCLE, rom);
     check_words("palettes/copyright_cycle.png", ROM_COPYRIGHT_CYCLE,
                 m->copyright_cycle, HZ_COPYRIGHT_CYCLE, rom);
-    check_rle("title/winner_font.png", rom, HZ_RLE_WINNER_FONT, 0,
-              o->winner_font, sizeof o->winner_font);
-    check_rle("title/tank_photo2.png", rom, HZ_RLE_TANK_PHOTOS, 1,
-              o->winner_photo, sizeof o->winner_photo);
-    check_words("title/tank_photo2.png palette", ROM_WINNER_PHOTO_PALETTE,
-                o->winner_photo_line, 16, rom);
     check_words("art/screens/winner_photo palette", ROM_WINNER_PHOTO_PALETTE,
                 m->winner_photo_palette, 16, rom);
     check_words("palettes/winner.png", ROM_WINNER_PALETTE,
@@ -265,22 +209,17 @@ static u8 *unpack(const HzRom *rom, u32 table, int n, u32 size)
     return buf;
 }
 
-static void check_map(const HzRom *rom, const HzAssets *a,
-                      const OldTiles *o, int n)
+static void check_map(const HzRom *rom, const HzAssets *a, int n)
 {
     const HzMapAssets *m = &a->map[n];
     char what[64];
-    u8 *tiles = unpack(rom, HZ_PACK_MAP_TILES, n, 0x4000);
     u8 *layout = unpack(rom, HZ_PACK_MAP_LAYOUT, n, 0x2000);
     u8 *blocks = unpack(rom, HZ_PACK_MAP_BLOCKS, n, 0x4800);
-    if (tiles == NULL || layout == NULL || blocks == NULL) {
+    if (layout == NULL || blocks == NULL) {
         printf("map %d: the ROM's LZW entries don't unpack\n", n);
         g_bad++;
     } else {
-        static u8 buf[0x4800];
-        snprintf(what, sizeof what, "maps/%s tiles.png [%d]",
-                 hz_map_folder(n), n);
-        check(what, HZ_PACK_MAP_TILES, o->map_tiles[n], tiles, 0x4000);
+        static u8 buf[0x4400];
         for (int r = 0; r < 64; r++) {
             for (int c = 0; c < 64; c++) {
                 put16(buf + (r * 64 + c) * 2, m->layout[r][c]);
@@ -295,20 +234,10 @@ static void check_map(const HzRom *rom, const HzAssets *a,
             }
             put16(buf + 0x4000 + b * 2, m->terrain[b]);
         }
-        for (int r = 0; r < OLD_ANIM_RECORDS; r++) {
-            for (int i = 0; i < 16; i++) {
-                put16(buf + 0x4400 + r * 32 + i * 2, o->map_anim[n][r][i]);
-            }
-        }
         snprintf(what, sizeof what, "maps/%s blocks.txt [%d]",
                  hz_map_folder(n), n);
         check(what, HZ_PACK_MAP_BLOCKS, buf, blocks, 0x4400);
-        snprintf(what, sizeof what, "maps/%s anim.txt [%d]",
-                 hz_map_folder(n), n);
-        check(what, HZ_PACK_MAP_BLOCKS, buf + 0x4400, blocks + 0x4400,
-              0x400);
     }
-    free(tiles);
     free(layout);
     free(blocks);
     snprintf(what, sizeof what, "maps/%s palette.png", hz_map_folder(n));
@@ -360,41 +289,15 @@ static void check_demos(const HzRom *rom, const HzAssets *a)
     }
 }
 
-static void check_ending(const HzRom *rom, const HzAssets *a,
-                         const OldTiles *o)
+static void check_ending(const HzRom *rom, const HzAssets *a)
 {
     const HzEndingAssets *e = &a->ending;
     check_words("palettes/ending_text.png", ROM_ENDING_TEXT_PALETTE,
                 e->text_palette, 16, rom);
-    check_rle("ending/story_font.png", rom, HZ_RLE_MENU_GFX, 3,
-              o->story_font, sizeof o->story_font);
-    check_rle("ending/ende.png", rom, HZ_RLE_MENU_GFX, 4, o->ende,
-              sizeof o->ende);
-    check_rle("ending/still_life.png", rom, HZ_RLE_ENDING_PICTURES, 0,
-              o->picture[0], sizeof o->picture[0]);
-    check_words("ending/still_life.png palette", ROM_ENDING_PALETTE_STILL,
-                o->picture_line[0], 16, rom);
     check_words("art/screens/still_life palette", ROM_ENDING_PALETTE_STILL,
                 e->picture_palettes[0], 16, rom);
-    check_rle("ending/grave.png", rom, HZ_RLE_ENDING_PICTURES, 1,
-              o->picture[1], sizeof o->picture[1]);
-    check_words("ending/grave.png palette", ROM_ENDING_PALETTE_GRAVE,
-                o->picture_line[1], 16, rom);
     check_words("art/screens/grave palette", ROM_ENDING_PALETTE_GRAVE,
                 e->picture_palettes[1], 16, rom);
-    u8 *forest = unpack(rom, HZ_PACK_FOREST, 0, sizeof o->forest);
-    if (forest == NULL) {
-        printf("%-34s $%06X [0] doesn't unpack\n", "ending/forest.png",
-               (unsigned)HZ_PACK_FOREST);
-        g_regions++;
-        g_bad++;
-    } else {
-        check("ending/forest.png", HZ_PACK_FOREST, o->forest, forest,
-              sizeof o->forest);
-        free(forest);
-    }
-    check_words("ending/forest.png palette", ROM_FOREST_PALETTE,
-                o->forest_line, 16, rom);
     check_words("art/screens/forest palette", ROM_FOREST_PALETTE,
                 e->forest_palette, 16, rom);
 
@@ -553,6 +456,35 @@ static void check_sound(const HzRom *rom, const HzAssets *a,
     want = got = (ChipLog){ 0 };
 }
 
+/* The art packed from the pictures, a line a block of it, and a line for
+ * what none of them shows (pack_art.c's LEFT_OUT, which a fault is
+ * anything else than). */
+static void check_art(const HzRom *rom, const HzAssets *a, const OldTiles *o)
+{
+    static PackArt pack;
+    int blank = 0;
+    int unshown = 0;
+    int alike = 0;
+    if (!pack_art(&pack, a, o, rom)) {
+        printf("the art: out of memory\n");
+        g_bad++;
+    }
+    for (int i = 0; i < pack.blocks; i++) {
+        const PackBlock *b = &pack.block[i];
+        check(b->name, b->addr, b->packed, b->want,
+              (size_t)b->tiles * OLD_TILE);
+        blank += b->blank;
+        unshown += b->unshown;
+        alike += b->alike;
+    }
+    printf("the art: %d pictures; no picture shows %d blank tiles and %d "
+           "drawn on; %d pixels one of two alike: %s\n", pack.pictures,
+           blank, unshown, alike, pack.faults == 0 ? "as known"
+                                                   : "FAULTS, above");
+    g_bad += pack.faults;
+    pack_art_free(&pack);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 3) {
@@ -565,28 +497,20 @@ int main(int argc, char **argv)
         return 2;
     }
     static HzAssets a;
-    static OldTiles o;          /* (session 95) the sheets, which the game
-                                   doesn't read now */
-    if (!hz_assets_load(&a, argv[2]) || !old_tiles_load(&o, argv[2])) {
+    static OldTiles o;
+    if (!hz_assets_load(&a, argv[2]) || !old_tiles_from(&o, &rom)) {
         hz_rom_free(&rom);
         return 1;
     }
 
     for (int n = 0; n < HZ_MAPS; n++) {
-        check_map(&rom, &a, &o, n);
+        check_map(&rom, &a, n);
     }
+    check_art(&rom, &a, &o);
     check_words("palettes/game.png", ROM_GAME_PALETTES, a.game_palettes, 48,
                 &rom);
     check_words("palettes/cycles.png", ROM_COLOUR_CYCLES,
                 &a.colour_cycles[0][0], 32, &rom);
-    check("tiles/mech.png", ROM_MECH_FRAMES, &o.mech[0][0],
-          rom.data + ROM_MECH_FRAMES, sizeof o.mech);
-    check("tiles/sprites.png", ROM_SPRITE_TILES, o.sprites,
-          rom.data + ROM_SPRITE_TILES, sizeof o.sprites);
-    check("tiles/hud.png", ROM_HUD_TILES, o.hud, rom.data + ROM_HUD_TILES,
-          sizeof o.hud);
-    check("tiles/font.png", ROM_FONT_TILES, o.font,
-          rom.data + ROM_FONT_TILES, sizeof o.font);
     check_words("screens/hud_frame.txt", ROM_HUD_FRAME, &a.hud_frame[0][0],
                 HZ_HUD_ROWS * HZ_HUD_COLS, &rom);
 
@@ -631,8 +555,6 @@ int main(int argc, char **argv)
     check("data/sound.json", ROM_SFX_PRIORITY, a.sfx_priority,
           rom.data + ROM_SFX_PRIORITY, HZ_SFX);
     check_sound(&rom, &a, argv[2]);
-    check("tiles/order_icons.png", ROM_HUD_ICONS, &o.icons[0][0],
-          rom.data + ROM_HUD_ICONS, sizeof o.icons);
     memset(buf, 0, 0x100);
     for (int n = 0; n < HZ_ORDERS; n++) {
         memcpy(buf + n * 16, a.orders[n].name, HZ_ORDER_NAME);
@@ -646,15 +568,8 @@ int main(int argc, char **argv)
     }
     check("data/order_menu.json buyable", ROM_UNIT_AVAIL_BY_MAP, buf,
           rom.data + ROM_UNIT_AVAIL_BY_MAP, 0x20);
-    for (int m = 0; m < HZ_MAPS; m++) {
-        char what[64];
-        snprintf(what, sizeof what, "maps/%s/radar.png", hz_map_folder(m));
-        check(what, ROM_RADAR_IMAGES + (u32)m * HZ_RADAR_IMAGE,
-              o.map_radar[m], rom.data + ROM_RADAR_IMAGES + m * HZ_RADAR_IMAGE,
-              HZ_RADAR_IMAGE);
-    }
     check_menu(&rom, &a, &o);
-    check_ending(&rom, &a, &o);
+    check_ending(&rom, &a);
 
     for (int i = 0; i < HZ_TABLE_COUNT; i++) {
         const HzTableInfo *t = &HZ_TABLES[i];

@@ -8,22 +8,27 @@ these as they are and put the edited copy in `mods/`, at the same place:
 the game reads it in place of this one, and sets it aside if it refuses
 it (`docs/mods.md`).
 
-(Session 95) What the game draws is its pictures: `art/`, and each map's
-`blocks.png` and `anim.png`. The tile sheets they were made from --
-`tiles/`, `title/`, `ending/`'s PNGs, and each map's `tiles.png`,
-`anim.txt` and `radar.png` -- are still here for the checks (`make
-roundtrip`, `artcheck`), which hold them to the ROM and the pictures to
-them. The game doesn't read them, and editing them changes nothing in it.
+What the game draws is its pictures: `art/`, and each map's `blocks.png`
+and `anim.png`. (Session 96) The tile sheets they were made from
+(`tiles/`, `title/`, `ending/`'s PNGs, and each map's `tiles.png`,
+`anim.txt` and `radar.png`) are gone: the game had not read them since
+session 95, and the checks take the cartridge's tiles from its image. To
+have the tiles themselves as sheets, `python3 tools/hzgfx.py hz.md OUTDIR`
+draws them.
 
-`make roundtrip ROM=hz.md` loads these files with the game's own loader
-(the tile sheets with the checks', `tools/old_tiles.c`), packs them back into the ROM's layout and compares, region by region: on
-an untouched tree every region is identical; after an edit it shows which
-region changed and where. `make assets` overwrites everything here with
-the ROM's data again.
+`make roundtrip ROM=hz.md` loads these files with the game's own loader,
+packs them back into the ROM's layout and compares, region by region: the
+pictures too, taken apart into the cartridge's tiles by what places them
+(`tools/pack_art.c`). On an untouched tree every region is identical; after
+an edit it shows which region changed and where. A picture painted in a
+colour its palette line hasn't can't be packed, and is named: the game
+shows it, the cartridge couldn't. What no picture shows it counts, and
+takes from the ROM: 760 blank tiles, and 367 tiles of the maps' that no
+block places. `make assets` overwrites everything here with the ROM's data
+again.
 
-Files marked *view* are pictures for looking at; nothing loads them, and
-editing them changes nothing. `make views` redraws them from the other
-files after an edit.
+A file marked *view* is a picture for looking at; the game doesn't load it,
+and editing it changes nothing. `make views` redraws it.
 
 Not here yet, because nothing ported uses them: the attract demo's
 records. The ROM's small code tables (`SineTable`, `JoyToDir`, ...) aren't assets: they
@@ -34,10 +39,11 @@ text.
 
 ## Formats
 
-Everything made of pixels is an indexed PNG, as in the PS2 port: the
-pixels are palette indices 0-15, which is what the hardware stores, and
-any editor that keeps an image indexed edits them. A PNG may be saved at
-any bit depth and with any palette size; only indices over 15 are refused.
+A picture is a full-colour PNG (RGBA), painted in any colours (`art/`,
+below, says how they meet the palettes). Its masks and the palettes are
+indexed PNGs: a pixel is a number 0-15, and any editor that keeps an image
+indexed edits them. One may be saved at any bit depth and with any palette
+size; only numbers over 15 are refused.
 
 Colours are 3 bits a channel on the Mega Drive. A palette PNG's colours
 go through the measured DAC ladder (0, 52, 87, 116, 144, 172, 206, 255),
@@ -58,18 +64,15 @@ block is 4 x 4 tiles of 8 x 8 pixels (2048 pixels square).
 | File | ROM | What |
 |---|---|---|
 | `palette.png` | `MapPalettes` + map x $20 | CRAM line 0, 16 x 1. `Palette_FadeInMap` fades it in |
-| `tiles.png` | LZW table $22400, entry *map* | (the checks' only, session 95) the 512 map tiles, 16 across, as VRAM $0000 gets them. Its PNG palette is a copy of `palette.png` for viewing |
 | `blocks.txt` | LZW table $3F000, $0000-$43FF | 512 blocks, a line each: 16 nametable words (4 x 4 tiles, row by row), then the block's terrain word |
-| `anim.txt` | the same entry, $4400-$47FF | (the checks' only) the 32 animated-tile records, a line each, 16 words |
 | `layout.tmx` | LZW table $35000, entry *map* | the 64 x 64 layout, for Tiled |
-| `blocks.png` | the map's tiles by its block words | (session 91) the 512 blocks as pictures, 32 x 32, 16 across, in full colour: what the game draws the map from, and the Tiled tileset ("The blocks' pictures", below) |
+| `blocks.png` | the map's tiles (LZW table $22400, entry *map*) by its block words | (session 91) the 512 blocks as pictures, 32 x 32, 16 across, in full colour: what the game draws the map from, and the Tiled tileset ("The blocks' pictures", below) |
 | `blocks_over.png`, `blocks_slots.png` | the same | its masks: what is drawn over the units, and what the colour cycles recolour |
-| `anim.png`, `anim_slots.png` | the tiles `anim.txt` names | the 8 x 8 pictures of what moves (lava, sea), 16 across, and their glow mask; none on LOCH and STADT, where nothing moves |
-| `blocks.json` | `anim.txt` followed round | the description of those: which places of which blocks move, and what they show in turn |
-| `radar.png` | `RadarImages` + map x $800 | (the checks' only; the game's is `art/radar/`) the order menu's map radar (its mode 1), 64 x 64: 8 x 8 tiles in rows, in the map's palette. The menu draws it with CRAM line 0 |
+| `anim.png`, `anim_slots.png` | the tiles the animated-tile records name | the 8 x 8 pictures of what moves (lava, sea), 16 across, and their glow mask; none on LOCH and STADT, where nothing moves |
+| `blocks.json` | the 32 animated-tile records (LZW table $3F000, $4400-$47FF) followed round | the description of those: which places of which blocks move, and what they show in turn |
 | `demo.json` | `DemoData` + map x $800 | the attract demo on this map: the units it starts with and both pads' recordings (below) |
 
-`maps/path_hints.png` is a *view* too: the arrows the path-hint layers
+`maps/path_hints.png` is a *view*: the arrows the path-hint layers
 are painted with.
 
 **Block words** (`blocks.txt`, `v_map_blocks`): bits 0-8 the tile, b11
@@ -84,21 +87,14 @@ the type the code tests: 2 outpost, 3 HQ (`Map_ScanOutposts`), 6 and 8
 (`Mech_GetTerrain`, maps 0-1). The rest isn't read yet (`Obj_TerrainEvent`
 isn't ported). $FFFF on unused blocks.
 
-**Animated tiles** (`anim.txt`, read in `Map_AnimTilesUpdate`, $5738):
-word 0 is the map tile that animates (0: the record is off); words 0, 1,
-2, ... are the tiles it shows in turn (low 9 bits), until a word whose
-low 9 bits are 0, or the 16th. One step every 6 frames (when
-`v_unit_ai_group` is 0 or 6). A step copies the named tile's picture, as
-VRAM holds it at that moment, into word 0's slot; showing word 0 again
-puts the slot's own picture back (kept when the map loads). So a tile
-named in a record can itself be animated by another, and records act in
-order, 0 first: VULKAN's lava records copy from $1F0-$1F5 while records 1
-and 9-14 animate those. A word naming the tile already shown does
-nothing, so a word repeated holds the picture for another 6 frames
-(EISFREI's records). Keep word 0's bits above the low 9 clear: the code
-compares the whole word when a record comes back to it, so with any of
-them set the slot never gets its own picture back (ABGRUND's records
-8-31 are $FFFF throughout: they never change tile, so it never matters).
+**What moves** in the ROM (`v_anim_tiles`, read in `Map_AnimTilesUpdate`,
+$5738): 32 records of 16 words. Word 0 is the map tile that animates (0: the
+record is off); the words from 0 on are the tiles it shows in turn (low 9
+bits), until a word whose low 9 bits are 0, or the 16th, one step every 6
+frames. A step copies the named tile, as VRAM holds it at that moment, so a
+record can show a tile another animates (VULKAN's lava). `blocks.json` holds
+what comes of it, place by place, and `make roundtrip` holds that to the
+records.
 
 **Layout** (`layout.tmx`): open it in Tiled. Three layers:
 
@@ -142,12 +138,11 @@ shape and any colours, and Tiled shows the same picture. Like all the art
 - **As mods.** A mod of `blocks.png` alone may be painted over what moves:
   such a place then stands still, as painted, and the others still move.
   With `anim.png` or `blocks.json` a mod too, `blocks.json` alone says what
-  moves. (Session 95) A mod of `tiles.png` or `anim.txt` changes nothing,
-  and one of `blocks.txt` only what the blocks are, not how they look.
+  moves. A mod of `blocks.txt` changes only what the blocks are, not how
+  they look.
 - What a block *is* -- ground, water, what stops a unit, an outpost -- is
-  `blocks.txt`'s words, never its picture. After an edit of `tiles.png`,
-  `blocks.txt` or `anim.txt` here in `assets/`, `make map_pictures` makes
-  the five files again, over anything painted in them.
+  `blocks.txt`'s words, never its picture. To give a block another look,
+  paint it; to have the five files as the ROM's again, `make assets`.
 - They are not in the network game's id; `blocks.txt` is.
 
 **Demo** (`demo.json`): what the attract mode plays on this map
@@ -171,86 +166,6 @@ recording can hold 447 of those at most. The recording only replays
 right while the game it was made with comes out the same: change the
 map, the units or the game's rules and the mechs act on presses meant for
 another situation.
-
-## tiles/
-
-(For the checks alone since session 95: the game's are `art/units/`,
-`art/sprites/`, `art/menu/`, `art/fonts/game/` and `art/windows/`.)
-
-Sprite art laid out as the pictures it makes. Each sheet's JSON says
-where every group of tiles is in the PNG; the loader reads the tiles back
-from those places into the order VRAM holds them. A VDP sprite's tiles run
-down its first column, then the next: the loader does that, so a picture
-in the PNG looks the way it does on screen.
-
-| File | ROM | VRAM | PNG palette (a copy) |
-|---|---|---|---|
-| `mech.png` / `.json` | `MechFrames` | $4000 / $4200, one frame at a time | line 2 (red) |
-| `sprites.png` / `.json` | `SpriteTiles`, `RadarBlank` | tiles $240-$4FF | line 2 (red) |
-| `hud.png` / `.json` | `HUDTiles` | tiles $500-$5FF | line 1 |
-| `font.png` | `FontTiles` | tiles $6B1-$6FF | line 1 |
-| `order_icons.png` / `.json` | `HUDIcons` | copied one at a time to tiles $6A1 / $6A5 (view B $6A9 / $6AD) by the order menu | line 1 |
-
-`font.png` is a plain tile sheet: 79 tiles, 16 across, in order. Colour
-0 is transparent in all of these (the PNGs mark it so for viewing).
-
-A sheet's JSON:
-
-```
-{
-  "image": "sprites.png",
-  "first_tile": "$240",       VRAM tile number of the sheet's first tile
-  "tiles": 704,               how many tiles the sheet has
-  "groups": [
-    {"name": "AMR-51D: headings 0-4", "tile": "$240", "w": 3, "h": 3,
-     "count": 5, "across": 5, "x": 0, "y": 0}, ...
-  ]
-}
-```
-
-A group is `count` pictures of `w` x `h` tiles, starting at tile `tile`,
-drawn `across` to a row from (`x`, `y`) in the PNG. Its tiles run down
-each column of a picture unless `"order": "rows"` (the blank radar).
-Groups of 1 x 1 are single tiles, 16 to a row; those named "not
-identified" are tiles nothing is known to draw yet. Every
-tile of the sheet must be in exactly one group. Moving a group in the PNG
-and changing its `x`, `y` to match changes nothing in the game.
-
-What the groups are, from the code that draws them:
-
-- `sprites`: each unit type's five headings 0-4 (the other eleven are
-  these flipped: see `sprites` in `data/units.json`); the TAX-52 and
-  ST-57U turrets; FWA; INFANTRY's 16 headings in two steps; INFANTRY dying
-  (frame 15 - HP); the blank radar, 8 x 8 tiles (the order menu's radar
-  starts from it in mode 0, units round the mech); the order menu's
-  pictures of INFANTRY, TAX-52, ST-57U and FWA, $3A8-$3CB (the other
-  types' pictures are their own sprite facing up, or their turret's:
-  `UnitMenuTiles`, a code table). $3CC-$3EB: 32 blank tiles (all colour
-  0) that nothing draws. INFANTRY's dying frame 15 ($4BC-$4BF) is never
-  drawn either: HP 0 frees the unit first.
-- `order_icons`: the 16 orders' icons as the order menu shows them, by
-  order number (`OrderInfo`'s order; orders 0, 4, 6, 7, 8 and 12-14 have
-  no picture; 11, a nameless order nothing gives, has 15's).
-- `hud`: the divider between the split screen's views, the explosion's
-  six frames, the jet's shadow, a unit's no-fuel/no-ammo marker, the
-  outpost hold bars (P1, P2), the HQ-hit warning, unit building / ready,
-  the missile warning arrow; the HUD bar cells (below). The single tiles
-  include the HUD strip's pieces (see `screens/hud_frame.txt`).
-
-The HUD bar cells, $5B0-$5BE, are what `HUD_QueueBar` builds a bar from
-(the HP, HQ, ammo and fuel bars in the HUD strip, the carried unit's in
-the order menu). A cell is four quarters, filled from the left; on line 1
-the value's quarters are cyan, the rest of the bar's maximum dark red,
-and past the maximum black. $5B0 + n: n quarters filled of a whole cell
-($5B0 empty, $5B4 full). $5BE: past the maximum. The cell where the
-maximum ends inside it (bars whose maximum isn't a multiple of 4) comes
-from `GaugeTiles` (a code table, `src/game/tables.c`), by the value's
-quarters and the maximum's: $5B7/$5B6/$5B5 none filled of 1/2/3,
-$5BA/$5B9/$5B8 one filled of 1/2/3, $5BC/$5BB two of 2/3, $5BD three of
-3.
-- `mech`: the 64 frames: $00-$0F robot standing (a heading each),
-  $10-$1F firing, $20-$2F walking, $30-$34 jet (flips give the rest),
-  $35-$39 jet carrying, $3A-$3F transforming.
 
 ## palettes/
 
@@ -288,75 +203,12 @@ the sides).
 while the endings' story scrolls (colour 15 the text, 1 its shadow), and
 line 2, ENDE's colours, at the end.
 
-## title/
-
-The title's and options screen's graphics, from the menu module's RLE
-entries. (For the checks alone since session 95: the game's are
-`art/screens/` and `art/fonts/`.)
-
-`tank_photo.png`: `RLE_TankPhotos` entry 0, 320 x 224: the photo behind the
-title, 1,120 tiles in reading order (plane B from tile 0, palette line 1).
-Its PNG palette is its CRAM line (`TankPhotoPalette`, $68400): the loader
-reads the colours from it.
-
-`title_logo.png`: `RLE_MenuGfx` entry 2, "Herzog zwei", 29 x 11 tiles in
-reading order (tiles $580 up). Its PNG palette is the logo's CRAM line 0;
-the ROM entry keeps it as a 320th tile after the picture, which is where
-the loader puts it back.
-
-`sega_logo.png` + `.json`: `RLE_MenuGfx` entry 1's first 48 tiles (VRAM
-$480-$4AF), the SEGA logo, 12 x 4 tiles in rows. A sprite-sheet layout, as
-`tiles/`; its palette is a copy of `palettes/title.png` row 0.
-
-`copyright.png` + `.json`: the rest of entry 1 ($4B0-$4FF): the copyright
-line, two rows of tiles each, as the title draws them at (8, 22) and
-(8, 23): an overseas machine's ("Techno Soft") on top, a Japanese one's
-("Tecno Soft") below. Palette: a copy of `palettes/title.png` row 1.
-
-`menu_font.png`: `RLE_MenuGfx` entry 0, 256 tiles, 16 across: the options
-screen's font (VRAM tiles 0-$FF). A character's tile is its code - $30
-plus a set's base: $00 white (with the frame pieces, `|\~]^=>?}_` and $7F,
-and `` ` `` the background), $50 the cursor's red, $A0 the grey of maps and
-difficulties won, $D0 the headings' (CONFIGURATION MODE). The PNG palette
-is a copy of `palettes/menu.png` line 0.
-
-`winner_font.png`: `RLE_WinnerFont`, 256 tiles, 16 across: the game end's
-2 x 2 font (VRAM tiles $580-$67F). A character c is the four tiles from
-$580 + (c - $30) x 4: top-left, bottom-left, top-right, bottom-right. The
-PNG palette is a copy of `palettes/winner.png` line 2.
-
-`tank_photo2.png`: `RLE_TankPhotos` entry 1, 320 x 224: the blue tank photo
-under the results, as `tank_photo.png`; its PNG palette is the CRAM line
-it fades in to (`WinnerPhotoPalette`, $543FA), which the loader reads.
-
 ## ending/
 
 The endings (`Ending_Run`), shown after the results once every map is won
 on every difficulty: the story over a picture, the staff roll over the
-forest painting, then ENDE. (Session 95) The PNGs are for the checks alone,
-the game's are `art/screens/` and `art/fonts/story/`; the texts are read.
-
-`still_life.png`, `grave.png`: `RLE_EndingPictures` entries 0 and 1, 320 x
-224 (1,120 tiles in reading order, window cells from tile $100, palette
-line 3): the story's picture, the still life with a letter unless the
-human played P2 against the computer, the grave if so. Each PNG palette is
-its CRAM line (`EndingPaletteStillLife`, `EndingPaletteGrave`), which the
-loader reads.
-
-`forest.png`: the LZW table at $57800, entry 0, 320 x 224 as the pictures:
-the forest painting behind the staff roll and ENDE. Its PNG palette is
-its CRAM line (`ForestPalette`, $5C3E0).
-
-`story_font.png`: `RLE_MenuGfx` entry 3, 80 tiles, 16 across: the endings'
-font (VRAM tiles 0-$4F). A character code c is tile c - $30; the
-punctuation sits on other codes (`:` draws a full stop, `;` a comma, `<`
-an apostrophe, `=` a quotation mark, `>` an exclamation mark) and `@` is
-the blank. Colour 15 is the text, 1 its shadow. The PNG palette is a copy
-of `palettes/ending_text.png`.
-
-`ende.png`: `RLE_MenuGfx` entry 4, 128 x 32: ENDE, 16 x 4 tiles in
-reading order (VRAM tiles $80-$BF), drawn on plane B at (12, 12) in
-palette line 2. The PNG palette is a copy of `palettes/ending_text.png`.
+forest painting, then ENDE. The texts are here; the pictures are
+`art/screens/` and `art/fonts/story/`.
 
 `story_p1.txt`, `story_p2.txt`: `EndingText1` and `EndingText2`, the story
 (22 lines of up to 38 characters) unless and when the human played P2
@@ -389,14 +241,9 @@ the colour of the picture's palette line (1-15) a colour cycle writes
 there, 0 where none does; its grey ramp is only so it can be looked at.
 
 The game binds each picture over the cells it was made from and draws it
-there as it is painted: its shape (session 90) and its colours. The tiles
-in `title/`, `ending/`, `tiles/` and `maps/` are still loaded beside it,
-drawn wherever the picture is not bound (since session 92 nowhere, but for
-the first frame of a lost HQ's blasts), and compared with it by the
-colour check (`HZ_COLOUR_CHECK=1`), which so flags any edit. A mod of the
-file a picture was made from is still shown: the picture gives way to it,
-unless it has a mod of its own. A picture is made with one
-palette line (its `palette`, the colours its tiles' palette held): a
+there as it is painted: its shape (session 90) and its colours. A picture is
+made with one palette line (its `palette`, the colours its tiles' palette
+held): a
 pixel shows its own colour while its entry holds the same colour, loaded
 from the assets, through the fades; and the entry's colour otherwise
 (the line cleared to black, another screen's palette left in it, or a
@@ -408,24 +255,25 @@ with another outline than the game's own, which PIXELS hits. So two players
 whose units differ in colour play together, and a redrawn outline needs
 both to have it.
 
-`art/screens/`: the menus' pictures, each from its tiles and its palette
-line as loaded:
+`art/screens/`: the menus' pictures, each from the cartridge's tiles and its
+palette line as loaded (the photos and the endings' are 320 x 224, 1,120
+tiles in reading order):
 
 | Thing | From | Where |
 |---|---|---|
-| `title_photo` | `title/tank_photo.png` | the title's photo, layer B (0, 0) |
-| `title_logo` | `title/title_logo.png` | the title's logo, window (6, 4); pushed down as it slides in |
-| `sega_logo` | `title/sega_logo.png`'s 12 x 4 | the SEGA logo, window (14, 12); its mask colours 2-12 (`SegaLogoCycle`) |
-| `copyright` | `title/copyright.png`'s overseas rows | window (8, 22): 16 cells over 24; its mask colours 6-14 (`CopyrightCycle`) |
-| `copyright_japan` | the same, a Japanese machine's | the same place, on a Japanese machine |
-| `winner_photo` | `title/tank_photo2.png` | WINNER's photo, window (0, 0) |
-| `still_life`, `grave` | `ending/` | the story's picture, window (0, 0) |
-| `forest` | `ending/forest.png` | behind the staff roll and ENDE, window (0, 0) |
-| `ende` | `ending/ende.png` | ENDE, layer B (12, 12) |
-| `hud_frame` | `tiles/hud.png`'s tiles by `screens/hud_frame.txt`'s words, flipped as they say | (session 88) the HUD strip's frame, window (0, 0), in a game: bound by the cells' words, so a cell the HUD writes a gauge into is the gauge's (`art/windows/gauge/`) |
+| `title_photo` | `RLE_TankPhotos` 0, `TankPhotoPalette` | the title's photo, layer B (0, 0) |
+| `title_logo` | `RLE_MenuGfx` 2, "Herzog zwei", 29 x 11 tiles; its palette is the entry's 320th tile | the title's logo, window (6, 4); pushed down as it slides in |
+| `sega_logo` | `RLE_MenuGfx` 1's first 48 tiles, 12 x 4, `SegaLogoPalette` | the SEGA logo, window (14, 12); its mask colours 2-12 (`SegaLogoCycle`) |
+| `copyright` | the rest of that entry, an overseas machine's rows ("Techno Soft"), `CopyrightPalette` | window (8, 22): 16 cells over 24; its mask colours 6-14 (`CopyrightCycle`) |
+| `copyright_japan` | the same, a Japanese machine's ("Tecno Soft") | the same place, on a Japanese machine |
+| `winner_photo` | `RLE_TankPhotos` 1, `WinnerPhotoPalette`: the blue tank under the results | WINNER's photo, window (0, 0) |
+| `still_life`, `grave` | `RLE_EndingPictures` 0 and 1, `EndingPaletteStillLife` and `EndingPaletteGrave` | the story's picture, window (0, 0): the still life with a letter unless the human played P2 against the computer, the grave if so |
+| `forest` | the LZW table at $57800, `ForestPalette` | behind the staff roll and ENDE, window (0, 0) |
+| `ende` | `RLE_MenuGfx` 4, 16 x 4 tiles, `EndingTextPalette` | ENDE, layer B (12, 12) |
+| `hud_frame` | `HUDTiles` by `screens/hud_frame.txt`'s words, flipped as they say | (session 88) the HUD strip's frame, window (0, 0), in a game: bound by the cells' words, so a cell the HUD writes a gauge into is the gauge's (`art/windows/gauge/`) |
 
 `art/radar/`: (session 88) each map's radar, `<n>_<name>/` (as `maps/`),
-from `maps/<n>_<name>/radar.png` in the map's palette: the options
+from `RadarImages` ($800 bytes a map) in the map's palette: the options
 screen's preview of the map, window (26, 3), 8 x 8 cells in palette line
 3; and (session 90) the order menu's radar in a game, in line 0, when it
 shows the whole map. (No radar uses the colour cycle's colours 2 and $B,
@@ -452,25 +300,25 @@ shows whatever is painted, so rub the mask out (0) where the new frame
 isn't the side's. With the PIXELS patch what a shot hits follows the
 picture (session 93, docs/pixels.md): a unit is hit where it is drawn.
 
-`art/units/`: each unit type's frames, from `tiles/sprites.png`:
+`art/units/`: each unit type's frames, from `SpriteTiles`:
 
 | Thing | Frames | Size | What |
 |---|---|---|---|
 | `amr_51d`, `tax_52`, `sam_42`, `st_57u`, `supply`, `grm_34a` | `heading_0` .. `heading_4` | 24 x 24 | the vehicle at headings 0-4; `data/units.json`'s `sprites` give each of the 16 headings one of the five, mirrored or not |
 | `tax_52_turret`, `st_57u_turret` | `heading_0` .. `heading_4` | 24 x 24 | the turret over its vehicle, by the turret's own heading |
 | `fwa` | `heading_0` .. `heading_4` | 16 x 16 | the FWA |
-| `infantry` | `heading_N`, `heading_N_step`, `dying_N` (N 0-15) | 16 x 16 | INFANTRY aiming at heading N; the other step of its walk; dying, N = 15 - its HP (`dying_15` is blank) |
+| `infantry` | `heading_N`, `heading_N_step`, `dying_N` (N 0-15) | 16 x 16 | INFANTRY aiming at heading N; the other step of its walk; dying, N = 15 - its HP (`dying_15` is blank, and never drawn: HP 0 frees the unit first) |
 | `repair`, `mechanic` | as `supply` and `infantry` | 24 x 24, 16 x 16 | (session 90) the REPAIR patch's truck and its men: those frames in other colours (docs/repair.md) |
 
 `art/sprites/`: the rest of the game's sprites:
 
 | Thing | Frames | Size | What |
 |---|---|---|---|
-| `mech` | `00` .. `3F` (hex) | 32 x 32 | the mech's frames: `00`-`2F` the robot, `30`-`39` the jet, `3A`-`3F` transforming; a destroyed mech's debris is its frame in 16 pieces, a tile each. Team masks, as the units' |
+| `mech` | `00` .. `3F` (hex) | 32 x 32 | the mech's frames: `00`-`2F` the robot, `30`-`39` the jet, `3A`-`3F` transforming (`00`-`0F` standing, a heading each, `10`-`1F` firing, `20`-`2F` walking; `30`-`34` the jet, flips give the rest, `35`-`39` carrying); a destroyed mech's debris is its frame in 16 pieces, a tile each. Team masks, as the units' |
 | `explosion` | `0` .. `5` | 24 x 24 | a unit destroyed (`data/units.json`'s `explosion_frames`), in line 1 |
 | `jet_shadow` | (one picture, as `screens/`) | 32 x 32 | a jet's shadow, in line 1 |
 
-(Session 90) The rest of `tiles/hud.png`'s sprites, in line 1 but for
+(Session 90) The rest of `HUDTiles`' sprites, in line 1 but for
 `radar_mech`:
 
 | Thing | Frames | Size | What |
@@ -490,8 +338,8 @@ picture (session 93, docs/pixels.md): a unit is hit where it is drawn.
 
 | Thing | Frames | Size | What |
 |---|---|---|---|
-| `unit_picture` | `infantry`, `tax_52`, `st_57u`, `fwa` | 24 x 24 | the units with a picture of their own in the menu, from `tiles/sprites.png`, with team masks; the others show their `heading_0` |
-| `order_icon` | `bdf_1sd`, `af_001a`, `at_101`, `df_f02a`, `at_101h`, `ba_001c`, `unused_11`, `pw_ss10`, `rp_mc02` | 16 x 16 | the orders' icons, from `tiles/order_icons.png`; `rp_mc02` (session 92) is the REPAIR patch's, drawn for it |
+| `unit_picture` | `infantry`, `tax_52`, `st_57u`, `fwa` | 24 x 24 | the units with a picture of their own in the menu (`SpriteTiles` $3A8-$3CB, by `UnitMenuTiles`), with team masks; the others show their `heading_0` |
+| `order_icon` | `bdf_1sd`, `af_001a`, `at_101`, `df_f02a`, `at_101h`, `ba_001c`, `unused_11`, `pw_ss10`, `rp_mc02` | 16 x 16 | the orders' icons, from `HUDIcons` (orders 0, 4, 6, 7, 8 and 12-14 have none; 11, a nameless order nothing gives, has 15's); `rp_mc02` (session 92) is the REPAIR patch's, drawn for it |
 
 (Session 92) **The sheets.** The lettering and the windows' pieces are
 sheets of parts, one picture each: `<thing>.json` has its `cell` (a part's
@@ -506,17 +354,17 @@ have, and otherwise each line's.
 
 | Thing | From | Where |
 |---|---|---|
-| `game` | `tiles/font.png`, line 1 | the order menu's text, with the frame round its units, its cursor and its red and cyan words (`red U`, `cyan 1`); and all of the Esc screen's text, whose digits are the cyan ones. A full stop there is the `!` from its row 6 down |
-| `menu` | `title/menu_font.png`, lines 0 and 1 | the options screen: four sets of letters (plain; `highlight`, under the cursor; `won`, a map or difficulty won; `title`, headings) and the frames of its boxes |
-| `winner` | `title/winner_font.png`, lines 0 (red), 1 (white) and 2 (made in it) | WINNER and the results; 16 x 16 a character |
-| `story` | `ending/story_font.png`, lines 0 and 1 | the endings' story and staff roll |
+| `game` | `FontTiles`, line 1 | the order menu's text, with the frame round its units, its cursor and its red and cyan words (`red U`, `cyan 1`); and all of the Esc screen's text, whose digits are the cyan ones. A full stop there is the `!` from its row 6 down |
+| `menu` | `RLE_MenuGfx` 0, lines 0 and 1 | the options screen: four sets of letters (plain; `highlight`, under the cursor; `won`, a map or difficulty won; `title`, headings) and the frames of its boxes |
+| `winner` | `RLE_WinnerFont`, lines 0 (red), 1 (white) and 2 (made in it) | WINNER and the results; 16 x 16 a character |
+| `story` | `RLE_MenuGfx` 3, lines 0 and 1 | the endings' story and staff roll. A character c is part c - $30; the punctuation sits on other codes (`:` draws a full stop, `;` a comma, `<` an apostrophe, `=` a quotation mark, `>` an exclamation mark), `@` is the blank |
 
-`art/windows/`, all from `tiles/hud.png` in line 1:
+`art/windows/`, all from `HUDTiles` in line 1:
 
 | Thing | Parts | What |
 |---|---|---|
 | `frame` | 4 x 3 | the frame round the order menu's radar, and the second round a carried unit, parted from it by the `divider`s |
-| `gauge` | 8 x 2 | a bar's cells (the HUD's and the carried unit's), a cell four quarters: `2 of 3` is two full of the three the bar has there |
+| `gauge` | 8 x 2 | a bar's cells (the HUD's and the carried unit's), a cell four quarters: `2 of 3` is two full of the three the bar has there; the value's quarters cyan, the rest of the maximum dark red, past it black (`HUD_QueueBar`; the cell the maximum ends in by `GaugeTiles`, in `src/game/tables.c`) |
 | `side_panel` | 10 x 4 | either side of the order menu on a wide screen, 6 times down |
 | `loading` | 1 | all over the views while a game loads |
 
@@ -531,9 +379,12 @@ side on it.
 
 `hud_frame.txt`: `HUDFrameTiles`, the HUD strip: window rows 0-3, 40
 nametable words a row (tile in bits 0-10, $800 h-flip, $1000 v-flip,
-$6000 palette line, $8000 priority). `Screen_InitGame` writes it.
-`hud_frame.png` is a *view* of it; the picture the game draws over those
-cells is `art/screens/hud_frame/` (session 88).
+$6000 palette line, $8000 priority). `Screen_InitGame` writes it. The tiles
+are `HUDTiles` from $500 up; the picture the game draws over those cells is
+`art/screens/hud_frame/` (session 88). (Its header still names the old
+sheets `tiles/hud.png` and `tiles/font.png`, as the stories' name
+`story_font.png`: the network game's id covers these files' text, so it is
+mended when the id next changes for another reason.)
 
 ## data/
 

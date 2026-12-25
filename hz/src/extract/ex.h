@@ -110,7 +110,7 @@ bool ex_write_json(HzEx *x, const char *rel, ExJson *v);
  * lay out JSON-like text themselves. */
 void exb_json_string(ExBuf *b, const char *s);
 
-/* ---- pictures (ex_pic.c): hz_extract.py's tiles, sheets and strips ---- */
+/* ---- pictures (ex_pic.c): hz_extract.py's tiles, art and strips ---- */
 
 /* An indexed picture being drawn: w x h indices, one a byte, all 0 at
  * first (Image.new('P', (w, h), 0)). */
@@ -140,9 +140,6 @@ bool exc_save_mask(HzEx *x, const char *rel, const ExCanvas *c, u16 colours);
  * fails on a word with bits a colour can't hold. */
 bool ex_write_palette(HzEx *x, const char *rel, const u16 *words, int n,
                       int width);
-/* write_tile_sheet: `count` tiles 16 across, row by row. */
-bool ex_write_tile_sheet(HzEx *x, const char *rel, const u8 *tiles, u32 len,
-                         int count, const u16 *pal, int n, bool transparent);
 /* (Session 87) write_art: art/KIND/THING/ -- THING.png, the picture of
  * `rows` rows of `across` cells, cell n drawing tile cells[n] of `tiles`
  * (-1: nothing; cells NULL: tile first + n; (session 88) EX_ART_HFLIP and
@@ -213,28 +210,6 @@ bool ex_story_font_art(HzEx *x, const u8 *font, u32 len, const u16 *pal);
  * column. */
 void ex_repair_icon(u8 tiles[4 * 32]);
 
-/* write_picture: `rows` rows of `across` consecutive tiles, no
- * transparency. */
-bool ex_write_picture(HzEx *x, const char *rel, const u8 *tiles, u32 len,
-                      int across, int rows, const u16 *pal, int n);
-
-/* A sheet group (hz_extract.py's MECH_GROUPS and the like): `n` pictures
- * of w x h tiles from `tile`, each picture's tiles down its columns, or
- * along its rows with `rows`. */
-typedef struct {
-    const char *name;
-    int  tile, w, h, n;
-    bool rows;
-} ExGroup;
-
-/* write_sprite_sheet: FOLDER/NAME.png and FOLDER/NAME.json, the tiles
- * from `first` (`count` of them; tiles[0] is tile `first`) laid out as
- * the groups' pictures, with the gaps as single tiles. */
-bool ex_write_sprite_sheet(HzEx *x, const char *folder, const char *name,
-                           const u8 *tiles, u32 len, int first, int count,
-                           const ExGroup *groups, int ngroups,
-                           const u16 *pal16);
-
 /* ---- units (ex_data.c), for StartUnits and DemoData alike ---- */
 
 /* A unit's 8 bytes as {flags, type, order, dir, x, y}. */
@@ -261,6 +236,5 @@ bool ex_title(HzEx *x);                /* ex_title.c: extract_title */
 bool ex_sound(HzEx *x);                /* ex_sound.c: extract_sound */
 bool ex_ending(HzEx *x);               /* ex_ending.c: extract_ending */
 bool ex_demos(HzEx *x);                /* ex_demos.c: extract_demos */
-bool ex_views(HzEx *x);                /* ex_views.c: render_views */
 
 #endif /* HZ_EX_H */

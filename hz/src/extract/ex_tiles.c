@@ -1,57 +1,14 @@
-/* (Session 78) hz_extract.py's extract_tiles in C (ex.h): the sprite
- * sheets (mech, sprites, hud, order icons) with their JSON, the font, the
- * game's palettes and colour cycles, and the HUD strip's nametable. The
- * groups are hz_extract.py's: the port's names for the tiles. */
+/* (Session 78) hz_extract.py's extract_tiles in C (ex.h): the sprites'
+ * and the order menu's pictures (art/units/, sprites/, menu/), the font's
+ * and the windows' (ex_sheets.c), the game's palettes and colour cycles,
+ * and the HUD strip's nametable and picture. (Session 96) The tile sheets
+ * they were made from are written no more. */
 #include "ex.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #define COUNT(a) ((int)(sizeof (a) / sizeof (a)[0]))
-
-static const ExGroup MECH_GROUPS[] = {
-    { "mech frames: $00-$2F robot, $30-$39 jet, $3A-$3F transforming",
-      0x000, 4, 4, 64, false },
-};
-
-static const ExGroup SPRITE_GROUPS[] = {   /* VRAM tiles $240-$4FF */
-    { "AMR-51D: headings 0-4", 0x240, 3, 3, 5, false },
-    { "TAX-52: headings 0-4", 0x26D, 3, 3, 5, false },
-    { "SAM-42: headings 0-4", 0x29A, 3, 3, 5, false },
-    { "ST-57U: headings 0-4", 0x2C7, 3, 3, 5, false },
-    { "SUPPLY: headings 0-4", 0x2F4, 3, 3, 5, false },
-    { "GRM-34A: headings 0-4", 0x321, 3, 3, 5, false },
-    { "TAX-52 turret: headings 0-4", 0x34E, 3, 3, 5, false },
-    { "ST-57U turret: headings 0-4", 0x37B, 3, 3, 5, false },
-    { "order menu pictures (UnitMenuTiles): INFANTRY, TAX-52, ST-57U, FWA",
-      0x3A8, 3, 3, 4, false },
-    { "tiles $3CC-$3EB, blank: nothing draws them", 0x3CC, 1, 1, 32, false },
-    { "FWA: headings 0-4", 0x3EC, 2, 2, 5, false },
-    { "INFANTRY: headings 0-15", 0x400, 2, 2, 16, false },
-    { "INFANTRY: headings 0-15, other step", 0x440, 2, 2, 16, false },
-    { "INFANTRY dying: 15 - HP", 0x480, 2, 2, 16, false },
-    { "radar, blank (RadarBlank)", 0x4C0, 8, 8, 1, true },
-};
-
-static const ExGroup HUD_GROUPS[] = {      /* VRAM tiles $500-$5FF */
-    { "divider between the views", 0x500, 4, 4, 1, false },
-    { "explosion (ExplosionFrames)", 0x510, 3, 3, 6, false },
-    { "jet shadow", 0x570, 4, 4, 1, false },
-    { "unit out of fuel or ammo", 0x590, 2, 2, 1, false },
-    { "outpost hold bar, P1", 0x594, 1, 4, 1, false },
-    { "outpost hold bar, P2", 0x598, 1, 4, 1, false },
-    { "HQ hit warning", 0x5A3, 3, 3, 1, false },
-    { "HUD bar cells: HUD_QueueBar, see the README", 0x5B0, 1, 1, 15,
-      false },
-    { "unit building", 0x5C0, 3, 3, 1, false },
-    { "unit ready", 0x5C9, 3, 3, 1, false },
-    { "missile warning arrow", 0x5D2, 2, 2, 1, false },
-};
-
-static const ExGroup ORDER_ICON_GROUPS[] = {   /* HUDIcons */
-    { "order icons (HUDIcons): orders 0-15, by OrderInfo", 0x00, 2, 2, 16,
-      false },
-};
 
 /* (Session 89) hz_extract.py's UNIT_ART: a thing's five headings, w x h
  * tiles each from `first`. */
@@ -391,23 +348,9 @@ bool ex_tiles(HzEx *x)
     ex_palette_words(cyc_b, 2, cycles);
     const u16 *line1 = game, *line2 = game + 16;
 
-    bool ok = ex_write_sprite_sheet(x, "tiles", "mech", mech, 0x8000, 0,
-                                    0x400, MECH_GROUPS, COUNT(MECH_GROUPS),
-                                    line2)
-           && ex_write_sprite_sheet(x, "tiles", "sprites", sprite, 0x5800,
-                                    0x240, 0x2C0, SPRITE_GROUPS,
-                                    COUNT(SPRITE_GROUPS), line2)
-           && ex_write_sprite_sheet(x, "tiles", "hud", hud, 0x2000, 0x500,
-                                    0x100, HUD_GROUPS, COUNT(HUD_GROUPS),
-                                    line1)
-           && ex_sprite_art(x, mech, sprite, hud, line1, line2, game + 32,
+    bool ok = ex_sprite_art(x, mech, sprite, hud, line1, line2, game + 32,
                             cycles)
-           && ex_write_sprite_sheet(x, "tiles", "order_icons", icons, 0x800,
-                                    0, 0x40, ORDER_ICON_GROUPS,
-                                    COUNT(ORDER_ICON_GROUPS), line1)
            && ex_menu_art(x, sprite, icons, line1, line2, game + 32)
-           && ex_write_tile_sheet(x, "tiles/font.png", font, 0x9E0, 79,
-                                  line1, 16, true)
            && ex_window_art(x, sprite, hud, font, line1)
            && ex_write_palette(x, "palettes/game.png", game, 48, 16)
            && ex_write_palette(x, "palettes/cycles.png", cycles, 32, 16);
@@ -415,6 +358,10 @@ bool ex_tiles(HzEx *x)
         return false;
     }
 
+    /* The network game's id covers this file's text, its header too: it
+     * names tiles/hud.png and tiles/font.png, which are gone (session 96;
+     * they are HUDTiles and FontTiles in art/), until the id next changes
+     * for another reason. */
     ExBuf b;
     exb_init(&b);
     exb_header(&b, "The HUD strip (HUDFrameTiles): window rows 0-3, 40 "

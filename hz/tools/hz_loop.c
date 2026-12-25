@@ -507,8 +507,7 @@ int main(int argc, char **argv)
 
     crc_init();
     static HzAssets assets;
-    if (!hz_assets_load(&assets, argv[1])
-        || !old_tiles_load(&g_old, argv[1])) {
+    if (!hz_assets_load(&assets, argv[1]) || !old_tiles_load(&g_old)) {
         return 1;
     }
     FILE *f = fopen(argv[2], "w");

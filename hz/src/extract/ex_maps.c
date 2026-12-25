@@ -1,6 +1,9 @@
 /* (Session 78) hz_extract.py's extract_map in C (ex.h): a map's palette,
- * tiles, blocks, animated tiles, layout (Tiled's .tmx) and radar picture,
- * from the LZW tables Game_LoadMap unpacks. */
+ * blocks (what each is, and (session 91; ex_blocks.c) its picture, still
+ * and moving), layout (Tiled's .tmx) and radar picture, from the LZW tables
+ * Game_LoadMap unpacks. (Session 96) Its tiles and their animation's
+ * records are no files of their own any more: the pictures hold them, and
+ * `make roundtrip` packs them back. */
 #include "ex.h"
 
 #include <ctype.h>
@@ -105,11 +108,6 @@ bool ex_map(HzEx *x, int n)
         ok = ex_write_palette(x, rel, pal, 16, 16);
     }
     if (ok) {
-        snprintf(rel, sizeof rel, "%s/tiles.png", folder);
-        ok = ex_write_tile_sheet(x, rel, tiles, tiles_n, 512, pal, 16, false);
-    }
-
-    if (ok) {
         ExBuf b;
         exb_init(&b);
         char line[160];
@@ -138,34 +136,6 @@ bool ex_map(HzEx *x, int n)
         exb_free(&b);
     }
 
-    if (ok) {
-        ExBuf b;
-        exb_init(&b);
-        char line[160];
-        snprintf(line, sizeof line, "Map %d, %s: the 32 animated-tile "
-                 "records (v_anim_tiles, $FF4400),", n, big);
-        exb_header(&b, line);
-        exb_header(&b, "one a line, 16 words in hex. Word 0 is the map tile "
-                       "animated (0: the");
-        exb_header(&b, "record is off); the words from 0 on are the tiles "
-                       "it shows in turn");
-        exb_header(&b, "(low 9 bits), up to a 0 word or the 16th. "
-                       "Map_AnimTilesUpdate");
-        snprintf(line, sizeof line, "($%X) steps them; see "
-                 "assets/README.md.", (unsigned)EXR_Map_AnimTilesUpdate);
-        exb_header(&b, line);
-        for (u32 r = 0; r < 32; r++) {
-            for (u32 i = 0; i < 16; i++) {
-                exb_printf(&b, (i == 0) ? "%04X" : " %04X",
-                           (unsigned)rd16(blocks, 0x4400 + r * 32 + i * 2));
-            }
-            exb_printf(&b, "  # %02u\n", (unsigned)r);
-        }
-        snprintf(rel, sizeof rel, "%s/anim.txt", folder);
-        ok = ex_write_buf(x, rel, &b);
-        exb_free(&b);
-    }
-
     ok = ok && ex_write_blocks_art(x, folder, tiles, tiles_n, blocks, pal);
 
     if (ok) {
@@ -173,17 +143,6 @@ bool ex_map(HzEx *x, int n)
         ok = write_tmx(x, rel, layout, name);
     }
 
-    if (ok) {
-        ExCanvas c;
-        ok = exc_new(x, &c, 64, 64);
-        for (u32 t = 0; t < 64 && ok; t++) {
-            ok = exc_tile(x, &c, radar, 0x800, t, (int)(t % 8) * 8,
-                          (int)(t / 8) * 8, false, false);
-        }
-        snprintf(rel, sizeof rel, "%s/radar.png", folder);
-        ok = ok && exc_save(x, rel, &c, pal, 16, false);
-        exc_free(&c);
-    }
     if (ok) {
         /* (Session 88) The radar's picture, as the options screen shows
          * it. */

@@ -567,7 +567,8 @@ goes.
 6. **The fonts**, and the menus' characters. (Done, session 92: with the
    windows' frames, the gauges' bars and the radar's dots.)
 7. The extractor writes only the new files; `make roundtrip` packs the
-   pictures back through the palette; the old files and loaders gone.
+   pictures back through the palette; the old files and loaders gone. (Done,
+   sessions 93-96.)
 8. HD (`assets/art_hd/`), once there is painted art (PS2's answer 5).
 
 **Piece 1 (session 85), the colour path.** Every palette entry has a
@@ -1360,11 +1361,56 @@ its screen is a picture.
 - *Older replays:* three games recorded by 87016c0 (NIGHTMARE, ORIGINAL
   with pauses, two players; 39,308 frames) play here with every hash alike.
 
-*Left of piece 7:* **the extractors** (C and Python) write only the new
-files, `make roundtrip` packs the pictures back into the ROM's bytes, and
-the old files are deleted from `assets/`, with `old_tiles.c`'s loaders
-reading the ROM instead. Until then a player's first start makes them for
-nothing.
+**Piece 7, fourth part (session 96): the old files are gone.** PS2's build
+217 was the model (`phantasy-star-2/ps2/tools/pack_art.py`). This finishes
+piece 7, and with it the native art: everything the game draws is a
+full-colour picture, and nothing else is kept of it in `assets/`.
+- *The extractors* (C and Python) write the pictures alone: 719 files, 48
+  fewer. Gone from `assets/`: `tiles/`, `title/`, the PNGs of `ending/`, each
+  map's `tiles.png`, `anim.txt` and `radar.png`, and the view
+  `screens/hud_frame.png`, whose picture is `art/screens/hud_frame/`. With
+  them `make map_pictures` (its sources were those files; `make assets` makes
+  the maps' pictures again) and the extraction's last step.
+- *`make roundtrip`* packs the pictures back into the cartridge's tiles
+  (`tools/pack_art.c`). Each is read with what places it on the screen -- a
+  map's block words, the HUD strip's, a sprite's tiles down each column -- so
+  each 8 x 8 piece of it is a tile of a block of art and says what that tile
+  is; a tile in several pictures has to be the same in all. The maps' moving
+  pieces are held to the ROM's animated-tile records, run step by step. Where
+  a palette line has a colour twice, a pixel says it is one of the two
+  (19,770 pixels, in the photos', ENDE's and WINNER's).
+- *What the pictures leave out* is counted, in a table that anything else
+  fails: 760 blank tiles, and 367 of the maps' tiles that are drawn on but
+  that no block of the map's own places. Those 367 are in no file of
+  `assets/` now, only in the disassembly's data; `tools/hzgfx.py` draws them.
+- *The checks* read the cartridge's tiles from its image (`tools/old_tiles.c`;
+  `hz.md`, or the one `HZ_ROM` names, which `make ROM=` passes on), so
+  `artcheck` and `loop` need it assembled.
+- *Three texts still name old files* in their headers: `screens/hud_frame.txt`
+  and `ending/story_p1.txt`, `story_p2.txt`. The network game's id covers
+  them, so they wait until it next changes for another reason (a note in both
+  extractors).
+
+*The proof.* The network game's id is what it was, 202F31D68CCEC6D2, and
+`NET_GAME_CODE` stays 17: nothing to install on the server. The game's own
+code compiled without line numbers is the same in all 62 object files before
+and after (under `src/game/` only comments changed), so how it plays and
+draws can't have. The tiles read from the image are the ones the sheets gave,
+438,891 bytes, compared before the sheets went. Both extractors make the same
+files, on Linux the same number and id. The round trip, 144 regions and
+696,475 bytes (157 and 704,859 before: the sheets' palettes and the
+animation's records have no region of their own now); `artcheck` word for
+word as before; `mods_check` 69 of 69; the map's animation, the loop, the
+order menu (1,600 cases), the CPU mech's AI (87,296 cases) and `make menu`.
+Eighteen faults planted in a copy of `assets/` -- a pixel in each kind of
+picture and mask, a piece out of order, a moving place still or mirrored, a
+palette's unused colour -- are each caught and named. The Windows icon made
+from the mech's picture is `hz.ico` byte for byte. Not run, as the game's
+code is the same: the demos, the title, the game's end, netcheck, the shots,
+units and pans, the sound, the CRT. The windowed game builds; it wasn't started, nor the
+first start's window looked at with its 14 steps.
+
+**Left of step 3:** piece 8, HD, which waits for painted art.
 
 ## Answered by the owner (2026-11-26, session 81)
 

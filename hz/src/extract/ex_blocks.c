@@ -292,8 +292,9 @@ bool ex_write_blocks_art(HzEx *x, const char *folder, const u8 *tiles,
     }
     exj_free(places);
     exj_set(desc, "source",
-            exj_str("tiles.png's tiles by blocks.txt's words, moved as "
-                    "anim.txt says, in palette.png's colours"));
+            exj_str("pack_map_tiles by blocks.txt's words, moved as the "
+                    "records of pack_map_blocks say (v_anim_tiles), in "
+                    "MapPalettes"));
     exc_free(&sheet);
     exc_free(&over);
     exc_free(&anim);

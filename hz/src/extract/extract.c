@@ -1,6 +1,6 @@
 /* (Session 78) The extraction's steps (extract.h), in hz_extract.py's
  * order: the eight maps, the tiles, the data, the title, the sound, the
- * endings, the demos, then the views drawn from what they wrote. */
+ * endings, the demos. */
 #include "extract.h"
 
 #include "ex.h"
@@ -25,7 +25,7 @@ static const char *const STEP_NAMES[] = {
     "map 0, ABGRUND", "map 1, VULKAN", "map 2, LOCH", "map 3, STRAND",
     "map 4, STADT", "map 5, EISFREI", "map 6, WALDUNG", "map 7, OASE",
     "the sprites and tiles", "the units and tables", "the title and menus",
-    "the music and sounds", "the endings", "the demos", "the views",
+    "the music and sounds", "the endings", "the demos",
 };
 
 #define STEPS ((int)(sizeof STEP_NAMES / sizeof STEP_NAMES[0]))
@@ -78,7 +78,6 @@ bool hz_ex_step(HzExtract *e, int k)
             case 11: ok = ex_sound(x);  break;
             case 12: ok = ex_ending(x); break;
             case 13: ok = ex_demos(x);  break;
-            case 14: ok = ex_views(x);  break;
             default: ok = ex_fail(x, "no step %d", k); break;
         }
     }

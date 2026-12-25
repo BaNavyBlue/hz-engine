@@ -9,14 +9,15 @@
  * start-up (hz_assets_load) and decoded into the forms the ported code
  * uses: pictures, cell words, palette colours, records. After that nothing
  * is read from disk, and the ROM is never read at all. (Session 95) What
- * is drawn is the pictures alone: the tile sheets they were made from
- * (tiles/, title/, ending/, a map's tiles.png, anim.txt and radar.png) are
- * the tools' (tools/old_tiles.h).
+ * is drawn is the pictures alone. (Session 96) The tile sheets they were
+ * made from are out of assets/ too: the checks read the cartridge's tiles
+ * from its image (tools/old_tiles.h).
  *
  * tools/hz_extract.py writes assets/ from the ROM; assets/README.md says
  * what each file is and which ROM data it came from; `make roundtrip`
- * (tools/hz_roundtrip.c) loads them with this code and checks the result
- * against the ROM byte for byte. The small code tables (SineTable and the
+ * (tools/hz_roundtrip.c) loads them with this code, packs the pictures
+ * back into tiles (tools/pack_art.c) and checks the result against the ROM
+ * byte for byte. The small code tables (SineTable and the
  * like) are C arrays in tables.c, not assets. */
 
 #define HZ_MAPS            8

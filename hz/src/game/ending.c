@@ -15,7 +15,8 @@
  * text starts on row 29, below the screen's 28; each row is cleared as
  * it comes round again, before it scrolls into view.
  *
- * The data is the assets' ending/ folder (HzEndingAssets). */
+ * The data is the assets' ending/ folder (the texts) and art/screens/ and
+ * art/fonts/story/ (HzEndingAssets). */
 
 #include <stddef.h>                 /* NULL (glibc's headers above lack it) */
 

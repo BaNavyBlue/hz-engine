@@ -24,7 +24,7 @@
  * and the loading screen's ground, in each palette line it is drawn in;
  * the HUD strip; the order menu's radar of what is round the mech, with
  * dots on it; each held to its tiles, then painted over. The Esc screen,
- * page by page and a notice, drawn from the sheets and from the tiles, the
+ * page by page and a notice, drawn from the pictures and from the tiles, the
  * same; then painted over. No sprite or HUD tile that draws something may
  * be left with no picture.
  *
@@ -32,14 +32,15 @@
  * exactly where its picture is drawn, stock and painted over.
  *
  * (Session 95) The game has no tiles now, so they come from tools/
- * old_tiles.c, which reads the sheets the pictures were made from: each
+ * old_tiles.c, which (session 96) reads them from the cartridge's image: each
  * stock drawing is drawn a second time from them alone (old_compose), every
  * pixel to be drawn in both or in neither and in one colour. The Esc
  * screen, held to its tiles before they went, is only painted over.
  *
- *   hz_artcheck [ASSETS]      no ROM; exit 1: a picture differs, a frame
- *                             nothing drew, a tile with no picture, or a
- *                             shape that isn't its picture's
+ *   hz_artcheck [ASSETS]      the image: hz.md, or HZ_ROM's; exit 1: a
+ *                             picture differs, a frame nothing drew, a tile
+ *                             with no picture, or a shape that isn't its
+ *                             picture's
  */
 #include "old_tiles.h"
 #include "../src/game/sysmenu.h"
@@ -660,13 +661,9 @@ static void radar_other_line(void)
 
 static void windows(void)
 {
-    static const u16 FRAME[12] = {      /* OrderMenu_DrawBorder's */
-        0x25FC, 0x25FD, 0x2DFC, 0x25AC, 0x2DFE, 0,      0x25FE, 0x25AD,
-        0x35FC, 0x35FD, 0x3DFC, 0x25AE
-    };
     static const u16 GROUND[1] = { 0x25FF };
-    sheet("the order menu's frame", &g_assets.art_frame, FRAME, 1, LAYER_A,
-          6);
+    sheet("the order menu's frame", &g_assets.art_frame,
+          OLD_FRAME_WORDS, 1, LAYER_A, 6);
     sheet("the gauges' bars", &g_assets.art_gauge, in_turn(0x5B0, 15, 16),
           1, LAYER_A, 6);
     sheet("the side panels", &g_assets.art_side_panel,
@@ -1023,7 +1020,7 @@ static void left(void)
 int main(int argc, char **argv)
 {
     const char *dir = (argc > 1) ? argv[1] : "assets";
-    if (!hz_assets_load(&g_assets, dir) || !old_tiles_load(&g_old, dir)) {
+    if (!hz_assets_load(&g_assets, dir) || !old_tiles_load(&g_old)) {
         return 1;
     }
     set_up();

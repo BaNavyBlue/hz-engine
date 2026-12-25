@@ -8,23 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define COUNT(a) ((int)(sizeof (a) / sizeof (a)[0]))
-
-/* The SEGA logo and the copyright line (RLE_MenuGfx entry 1, VRAM tiles
- * $480-$4FF), as the window plane draws them. */
-static const ExGroup SEGA_GROUPS[] = {
-    { "SEGA logo (Title_SegaLogo)", 0x480, 12, 4, 1, true },
-};
-
-static const ExGroup COPYRIGHT_GROUPS[] = {
-    { "copyright, overseas: top row (window (8, 22))", 0x4B0, 16, 1, 1,
-      false },
-    { "copyright, overseas: bottom row (window (8, 23))", 0x4C0, 24, 1, 1,
-      false },
-    { "copyright, Japan: top row", 0x4D8, 16, 1, 1, false },
-    { "copyright, Japan: bottom row", 0x4E8, 24, 1, 1, false },
-};
-
 /* menu_text: the menu font's codes, '@' (its blank) as a space. */
 void ex_menu_text(char *out, size_t n, const u8 *b, int len)
 {
@@ -169,8 +152,6 @@ static bool pictures(HzEx *x)
     u8 *tank2  = wfont  ? ex_rle(x, EXR_RLE_TankPhotos, 1, &n5) : NULL;
     bool ok = tank2 != NULL;
 
-    ok = ok && ex_write_picture(x, "title/tank_photo.png", tank, n0, 40, 28,
-                                photo, 16);
     if (ok) {
         if (n1 < 320 * 32) {
             ok = ex_fail(x, "the title logo is %u bytes", (unsigned)n1);
@@ -182,30 +163,10 @@ static bool pictures(HzEx *x)
             }
         }
     }
-    if (ok) {
-        u16 pal[16];
-        for (int i = 0; i < 16; i++) {
-            pal[i] = (u16)((logo[319 * 32 + i * 2] << 8)
-                           | logo[319 * 32 + i * 2 + 1]);
-        }
-        ok = ex_write_picture(x, "title/title_logo.png", logo, n1, 29, 11,
-                              pal, 16);
-    }
-    if (ok && n2 < 48 * 32) {
+    if (ok && n2 < 128 * 32) {
         ok = ex_fail(x, "RLE_MenuGfx 1 is %u bytes", (unsigned)n2);
     }
     ok = ok
-      && ex_write_sprite_sheet(x, "title", "sega_logo", gfx, 48 * 32, 0x480,
-                               48, SEGA_GROUPS, COUNT(SEGA_GROUPS), title)
-      && ex_write_sprite_sheet(x, "title", "copyright", gfx + 48 * 32,
-                               n2 - 48 * 32, 0x4B0, 80, COPYRIGHT_GROUPS,
-                               COUNT(COPYRIGHT_GROUPS), title + 16)
-      && ex_write_tile_sheet(x, "title/menu_font.png", font, n3, 256, menu,
-                             16, false)
-      && ex_write_tile_sheet(x, "title/winner_font.png", wfont, n4, 256,
-                             winner + 32, 16, false)
-      && ex_write_picture(x, "title/tank_photo2.png", tank2, n5, 40, 28,
-                          photo2, 16)
       && ex_write_palette(x, "palettes/menu.png", menu, 64, 16)
       && ex_write_palette(x, "palettes/winner.png", winner, 48, 16)
       && ex_write_palette(x, "palettes/title.png", title, 32, 16)

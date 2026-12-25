@@ -2,16 +2,17 @@
 #define HZ_OLD_TILES_H
 
 #include "video_vdp.h"
+#include "../src/core/hz_rom.h"
 #include "../src/game/game.h"
 
 /* (Session 95) The cartridge's tiles, for the checks alone. Until session
- * 95 the game loaded the tile sheets its pictures were made from (assets/
- * tiles/, title/, ending/, and a map's tiles.png, anim.txt and radar.png)
- * and kept a pool of them; it draws the pictures alone now (docs/
- * hackable.md, step 3, piece 7), and what is left of the tiles is here:
+ * 95 the game loaded the tile sheets its pictures were made from and kept a
+ * pool of them; it draws the pictures alone now (docs/hackable.md, step 3,
+ * piece 7), and what is left of the tiles is here:
  *
- * - the sheets, read as the game read them, which hz_roundtrip holds to
- *   the ROM and hz_artcheck holds the pictures to;
+ * - the tiles themselves, (session 96) read from the cartridge's image, as
+ *   the sheets of them have left assets/: hz_artcheck holds the pictures to
+ *   them, and hz_roundtrip packs the pictures back into them (pack_art.h);
  * - the maps' moving tiles, the port's Map_InitAnimTiles, Map_AnimTiles-
  *   Update and Map_AnimTilesUpload, which `make anim` holds to the
  *   cartridge's; the game steps pictures worked out from them (blocks.json);
@@ -36,6 +37,9 @@
 #define OLD_BIG_FONT    (256 * OLD_TILE)    /* the menus', the winner's */
 #define OLD_STORY_FONT  (80 * OLD_TILE)
 #define OLD_ENDE        (64 * OLD_TILE)     /* 16 x 4 */
+#define OLD_MAP_BLOCKS  0x4800      /* a pack_map_blocks entry: the blocks'
+                                       words, their terrain, and from */
+#define OLD_MAP_ANIM    0x4400      /* here on the animated tiles' records */
 
 typedef struct {
     u8  map_tiles[HZ_MAPS][HZ_BLOCKS * OLD_TILE];   /* tiles 0-$1FF */
@@ -48,26 +52,30 @@ typedef struct {
     u8  icons[HZ_ORDERS][OLD_ICON];
     u8  repair_icon[OLD_ICON];      /* the REPAIR patch's (docs/repair.md) */
     u8  title_photo[OLD_PHOTO];     /* RLE_TankPhotos 0 */
-    u16 title_photo_line[16];
     u8  title_logo[OLD_LOGO];       /* RLE_MenuGfx 2 */
     u8  title_gfx[OLD_TITLE_GFX];   /* RLE_MenuGfx 1: SEGA's logo, the
                                        copyright line */
     u8  menu_font[OLD_BIG_FONT];    /* RLE_MenuGfx 0 */
     u8  winner_font[OLD_BIG_FONT];  /* RLE_WinnerFont */
     u8  winner_photo[OLD_PHOTO];    /* RLE_TankPhotos 1 */
-    u16 winner_photo_line[16];
     u8  story_font[OLD_STORY_FONT]; /* RLE_MenuGfx 3 */
     u8  ende[OLD_ENDE];             /* RLE_MenuGfx 4 */
     u8  picture[2][OLD_PHOTO];      /* RLE_EndingPictures: the still life,
                                        the grave */
-    u16 picture_line[2][16];
     u8  forest[OLD_PHOTO];          /* pack_forest */
-    u16 forest_line[16];
 } OldTiles;
 
-/* The sheets under `dir` (assets/); false, having said why, if one can't be
- * read as the game read it. */
-bool old_tiles_load(OldTiles *o, const char *dir);
+/* The tiles in the cartridge's image `rom` (rom_map.h's addresses, by the
+ * disassembly's names); false, having said which, if any isn't there. */
+bool old_tiles_from(OldTiles *o, const HzRom *rom);
+
+/* The same from the image the environment's HZ_ROM names; hz.md, the one
+ * assembled from the source, when it names none. */
+bool old_tiles_load(OldTiles *o);
+
+/* The words of the order menu's frame, 4 a row as assets/art/windows/frame/
+ * has its parts (OrderMenu_DrawBorder's; 0: none). */
+extern const u16 OLD_FRAME_WORDS[12];
 
 /* An order's icon; order 14's the REPAIR patch's while it is on. */
 const u8 *old_order_icon(const OldTiles *o, int order, bool repair);

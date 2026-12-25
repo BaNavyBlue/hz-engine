@@ -35,13 +35,11 @@
 #                         assets/: every file the same (text byte for byte,
 #                         PNGs by picture) and the network game's id
 #   make rom_map          src/extract/rom_map.h from hz.sym again
-#   make views            redraw the pictures nothing loads (Tiled's
-#                         arrows, the HUD frame) after editing assets
-#   make map_pictures     (session 91) each map's blocks.png and what goes
-#                         with it again, from its tiles.png, blocks.txt and
-#                         anim.txt, over whatever was painted in them
+#   make views            redraw the picture nothing loads (Tiled's
+#                         arrows)
 #   make roundtrip ROM=.. every asset read by the game's loader and packed
-#                         back, against the ROM, byte for byte
+#                         back, the pictures into tiles (tools/pack_art.c),
+#                         against the ROM, byte for byte
 #   make artcheck         (session 90) every sprite and menu picture against
 #                         its tiles, and (session 91) every block of every
 #                         map at every step of what moves there; and painted
@@ -120,6 +118,9 @@
 CC     ?= cc
 CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -O2 -g
 ROM    ?= hz.md
+# (Session 96) The checks draw the cartridge's tiles from the image
+# (tools/old_tiles.c): the one make was given.
+export HZ_ROM := $(ROM)
 ASSETS ?= assets
 LDLIBS += -lm
 
@@ -132,7 +133,7 @@ NET := $(wildcard src/net/*.c)
 HDRS := $(wildcard src/core/*.h) $(wildcard src/game/*.h) \
         $(wildcard src/audio/*.h) $(wildcard src/net/*.h) \
         $(wildcard src/extract/*.h) tools/hz_vdp.h tools/video_vdp.h \
-        tools/old_tiles.h
+        tools/old_tiles.h tools/pack_art.h
 PLATFORM_HDRS := src/platform/platform.h
 GPU_SRC := src/platform/crt_gpu.c
 GPU_HDRS := src/platform/crt_gpu.h
@@ -502,10 +503,10 @@ hz_shot: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_shot.c $(HDRS)
 # menu/), session 91's maps' blocks and session 92's fonts and windows
 # (fonts/, windows/) in each palette line and flip against the tiles it was
 # made from, then painted over in memory and the screen held to the paint
-# (tools/hz_artcheck.c; no ROM, 20 s).
+# (tools/hz_artcheck.c; the tiles from hz.md, 20 s).
 hz_artcheck: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_artcheck.c $(HDRS)
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) $(LDLIBS)
-artcheck: hz_artcheck
+artcheck: hz_artcheck $(ROM)
 	./hz_artcheck "$(ASSETS)"
 
 hz_loop: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_loop.c $(HDRS)
@@ -614,8 +615,9 @@ hz_sound: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_sound.c $(HDRS)
 hz_ymchan: $(CORE) $(AUDIO) tools/hz_ymchan.c $(HDRS)
 	$(CC) $(CFLAGS) -o $@ $(CORE) $(AUDIO) tools/hz_ymchan.c $(LDLIBS)
 
-hz_roundtrip: $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_roundtrip.c $(HDRS)
-	$(CC) $(CFLAGS) -o $@ $(CORE) $(AUDIO) $(GAME) $(CART) tools/hz_roundtrip.c $(LDLIBS)
+hz_roundtrip: $(CORE) $(AUDIO) $(GAME) $(CART) tools/pack_art.c \
+              tools/hz_roundtrip.c $(HDRS)
+	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) $(LDLIBS)
 
 hz_unpack: tools/hz_unpack.c src/core/hz_lzw.c src/core/hz_rle.c
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^)
@@ -651,14 +653,12 @@ build/hz_tree.html: asm/hz.asm tools/hz_tree.py tools/hz_tree.html
 
 tree: build/hz_tree.html
 
-# The game's data from the ROM image, and the views drawn from the assets.
+# The game's data from the ROM image, and the view beside it.
 assets: $(ROM)
 	python3 tools/hz_extract.py "$(ROM)" "$(ASSETS)"
 
 views:
 	python3 tools/hz_extract.py --views "$(ASSETS)"
-map_pictures:
-	python3 tools/hz_extract.py --map-pictures "$(ASSETS)"
 
 # (Session 78) The game's own extractor in C from a terminal (src/extract/;
 # docs/first_start.md): ./hz_assets IMAGE [DIR]. No SDL, no Python.
@@ -1194,7 +1194,7 @@ clean:
 	rm -rf shots pans units loop mech hud anim combat crt_reference build \
 	    *.dSYM    # (macOS) clang's -g symbols
 
-.PHONY: rom_map map_pictures assets_check artcheck repair captures tree nightmare atlas unitcap cpuhits pacecheck netpace ahead controls crt_frames crt_check crt_sim_check shaders shaders_dxc menu mods_check sdl-syntax sound songs all tools rom assets views roundtrip shots units loop mech hud anim combat unitmove unitai \
+.PHONY: rom_map assets_check artcheck repair captures tree nightmare atlas unitcap cpuhits pacecheck netpace ahead controls crt_frames crt_check crt_sim_check shaders shaders_dxc menu mods_check sdl-syntax sound songs all tools rom assets views roundtrip shots units loop mech hud anim combat unitmove unitai \
         ordermenu mechai gameend rumble \
         pans \
         check-shots netcheck netbot_check netplay_check rumble dist \

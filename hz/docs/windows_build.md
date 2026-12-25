@@ -148,7 +148,7 @@ Both exes carry the game's icon, P1's mech as a jet nose up
 (`src/platform/win/hz.ico` through `hz.rc` and `windres`): Explorer shows
 it, and SDL's window takes it by `SDL_HINT_WINDOWS_INTRESOURCE_ICON`.
 `tools/hz_icon.py ASSETS OUT.ico [--frame 0x30] [--line 2] [--preview
-PNG]` draws it from `assets/tiles/mech.png` and `assets/palettes/game.png`
+PNG]` draws it from `assets/art/sprites/mech/` and `assets/palettes/game.png`
 (another frame or the blue team: `--frame`, `--line 3`); the `.ico` is in
 the tree so the build needs no Pillow.
 

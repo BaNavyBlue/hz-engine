@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """The game's Windows icon: a mech in jet form, from the game's own
-sprite sheet and palette.
+picture of it and palette.
 
     hz_icon.py ASSETS OUT.ico [--frame 0x30] [--line 2] [--preview OUT.png]
 
-The frame is one of assets/tiles/mech.png's 32 x 32 mech frames ($30-$39
+The frame is one of assets/art/sprites/mech/'s 32 x 32 pictures ($30-$39
 the jet: $30 nose up, then clockwise in 22.5-degree steps to $34, nose
 right; $32 the jet at 45 degrees). The line is the CRAM line its colours
 come from: 2 the red team (P1), 3 the blue (P2), as assets/palettes/
-game.png holds lines 1-3. Index 0 is clear. The sizes Windows asks for:
+game.png holds lines 1-3; a pixel's place in it is what the frame's team mask
+names, else its colour's in the palette mech.json says the pictures were made
+with. Clear stays clear. The sizes Windows asks for:
 256, 128, 64 and 32 the frame at 8, 4, 2 and 1 times, every pixel kept;
 48, 24 and 16, which no whole multiple reaches, the 256 one averaged down.
 The jet is centred by the pixels it covers. --preview writes the sizes
@@ -20,6 +22,7 @@ Pillow. Run again after choosing another frame or line."""
 
 import argparse
 import io
+import json
 import struct
 import sys
 
@@ -30,16 +33,23 @@ SIZES = (256, 128, 64, 48, 32, 24, 16)
 
 
 def jet(assets, frame, line):
-    mech = Image.open('%s/tiles/mech.png' % assets)
+    folder = '%s/art/sprites/mech/' % assets
+    with open(folder + 'mech.json', encoding='utf-8') as f:
+        mech = json.load(f)
+    files = mech['frames']['%02X' % frame]
+    cell = Image.open(folder + files['file']).convert('RGBA')
+    team = Image.open(folder + files['team'])
+    dac = (0, 52, 87, 116, 144, 172, 206, 255)
+    made = [tuple(dac[int(c[1:], 16) >> s & 7] for s in (1, 5, 9))
+            for c in mech['palette']]
     pal = Image.open('%s/palettes/game.png' % assets).convert('RGB')
     colours = [pal.getpixel((i, line - 1)) for i in range(16)]
-    x0, y0 = (frame % 8) * CELL, (frame // 8) * CELL
-    cell = mech.crop((x0, y0, x0 + CELL, y0 + CELL))
     out = Image.new('RGBA', (CELL, CELL), (0, 0, 0, 0))
     for y in range(CELL):
         for x in range(CELL):
-            v = cell.getpixel((x, y)) & 15
-            if v:
+            r, g, b, a = cell.getpixel((x, y))
+            if a:
+                v = team.getpixel((x, y)) or made.index((r, g, b), 1)
                 out.putpixel((x, y), colours[v] + (255,))
     # Centred by its pixels: the frame's own placement leans to a side.
     left, top, right, bottom = out.getbbox()

@@ -15,9 +15,9 @@ the game's own code (`src/extract/`).
 - it asks for the cartridge image: drop it onto the window, or press Enter
   (or click) for the system's file dialog. An image named on the command
   line, or dropped onto the program's icon, is used at once;
-- the extraction runs in 15 steps, one a frame, with a bar and the step's
+- the extraction runs in 14 steps, one a frame, with a bar and the step's
   name (the eight maps, the sprites and tiles, the units and tables, the
-  title and menus, the music and sounds, the endings, the demos, the views);
+  title and menus, the music and sounds, the endings, the demos);
 - if it can't, the window says why (not the cartridge, a zip with two
   images, a file that can't be written) and asks again. Escape quits;
 - when every file is made, the window closes and the game starts as
@@ -83,10 +83,10 @@ reference: `make assets_check` holds the C to it.
 | `extract.h` | its face: the image read and known, the steps one at a time, `hz_ex_all` |
 | `extract.c` | the steps, in hz_extract.py's order |
 | `ex.h`, `ex_out.c` | the cartridge as read, files written (folders made), write_text's headers, write_json's `json_text` exactly, Pillow's indexed PNG, `cram_rgb` |
-| `ex_pic.c` | `put_tile`, the tile sheets, `write_sprite_sheet` with `sheet_layout`, the palette strips |
+| `ex_pic.c` | `put_tile`, the palette strips, the art in full colour (`write_art`, `write_frames`) |
 | `ex_image.c` | the player's image: raw, .smd, copier header, zip; the SHA-1 check |
-| `ex_maps.c` | `extract_map`: palette, tiles, blocks, anim, layout.tmx, radar |
-| `ex_tiles.c` | `extract_tiles`: the sprite sheets and their JSON, the font, the game's palettes, hud_frame.txt |
+| `ex_maps.c` | `extract_map`: palette, blocks, layout.tmx, the radar's picture |
+| `ex_tiles.c` | `extract_tiles`: the sprites' and the order menu's pictures, the game's palettes, hud_frame.txt and its picture |
 | `ex_data.c` | `extract_data`: units, start units, sound priorities, the order menu |
 | `ex_title.c` | `extract_title`: the title's and options screen's pictures and palettes, the game's end, menu.json |
 | `ex_sound.c` and the files beside it | `extract_sound`: hzsongtext.py's text and hztracker.py's trackers, checked by building them back with the game's own builder (`src/audio/songtext.c`) |
@@ -94,15 +94,20 @@ reference: `make assets_check` holds the C to it.
 | `ex_demos.c` | `extract_demos`: data/demos.json, each map's demo.json |
 | `ex_blocks.c` | (session 91) `write_blocks_art`: each map's blocks as pictures (blocks.png, anim.png, their masks, blocks.json), what moves followed until it comes round |
 | `ex_sheets.c` | (session 92) the fonts' and the windows' sheets, the blank radar, the radar's dots, the REPAIR icon: `extract_window_art` and the fonts' `write_art` calls |
-| `ex_views.c` | `render_views`: hud_frame.png, drawn from the cartridge's bytes (the files render_views reads back hold exactly those) |
 | `rom_map.h` | where everything is in the ROM, by the disassembly's names |
+
+(Session 96) It makes 719 files. The tile sheets the pictures were made from
+(48 files: `tiles/`, `title/`, the PNGs of `ending/`, a map's `tiles.png`,
+`anim.txt` and `radar.png`, and the view `screens/hud_frame.png`) are made no
+more. A folder made before that still has them; nothing reads them and the
+network game's id is the same with or without.
 
 No ROM address is written in the C. They are `rom_map.h`'s `EXR_` names,
 which `tools/hz_rommap.py` writes from the tree's `hz.sym` (`make rom_map`
 after `make rom` moved a label; `--check` says whether it is current). No
 data of the cartridge's is copied into the C either. It holds only format
 facts: record layouts, the codes of the text, the tables hz_extract.py
-itself holds (the sheet groups' names, the unit fields).
+itself holds (the pictures' names, the unit fields).
 
 `hz.sym` is checked in since this session: the original ROM's map, which
 hz_extract.py also reads an image outside the tree through.

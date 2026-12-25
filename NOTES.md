@@ -600,6 +600,55 @@ part: the tiles are out of the game ...":
 * **Identity:** as before; none of the owner's words in the changed files.
 * **The release:** `v0.1.9`.
 
+### The sync of 2026-12-24 (v0.1.10)
+
+From the private tree's commit "Step 3's piece 7 finished: the old tile
+sheets are gone from assets/ and from both extractors ...", the one after
+v0.1.9's:
+
+* **`hz_assets` makes no old tile sheet any more:** 719 files in 14 steps,
+  not 767 in 15. `tiles/`, `title/`, `ending/`'s PNGs, each map's
+  `tiles.png`, `anim.txt` and `radar.png` and `screens/hud_frame.png` are
+  gone, so `assets/` holds one picture of each thing to paint. The game had
+  stopped reading them in v0.1.9.
+* The checks read the cartridge's tiles from its image
+  (`hz/tools/old_tiles.c`), and the round trip packs the pictures back into
+  the cartridge's bytes (`hz/tools/pack_art.c`, new).
+* The game plays and draws as v0.1.9: under `hz/src/game/` only comments
+  changed. `NET_GAME_CODE` stays 17 and the network id is the same, so the
+  two versions play together, and with the server's AI.
+
+* **The sync:** 293 files, the author's name put as "the owner" 228 times,
+  and nothing left for its checks to refuse; 33 files changed or new under
+  `hz/`, one gone (`ex_views.c`).
+* **The files:** `hz_assets IMAGE` made 719; with the port's own five, 724.
+  Of the 772 before, 48 are gone and 9 differ, all text (each map's
+  `blocks.json`, which names where it was made from, and `README.md`).
+  `tools/assets.sha256` written again from them: the private commit's assets
+  are 724 of 724 as it. The network id is `202F31D68CCEC6D2`, the private
+  commit's and v0.1.9's. Four headless runs (the title, ABGRUND, LOCH,
+  VULKAN against the nightmare AI; 1,500 to 2,400 frames, the colour check
+  on, no difference and no pixel undrawn) end on the private build's
+  picture, byte for byte.
+* **Over an older version's folder:** with the files v0.1.9 made it plays
+  (ABGRUND, 600 frames) and its network id is right; the 48 old files stay
+  there, unused. Over v0.1.8's or older, as the v0.1.9 sync says. The
+  release's notes say so.
+* **The build:** `hz`, `hz_headless`, `hz_assets`, `hz_gameid` and the
+  release's `HerzogZwei.exe` build with no warnings (MSYS2 UCRT64, Q
+  v1.5.4), the exe needing only Windows's own DLLs. The private commit's
+  `hz_headless`, `hz_assets`, `hz_gameid` and `sdl-syntax` with gcc on
+  Ubuntu: none either.
+* **The package:** unzipped into an empty folder and started from another
+  one with a zipped image on its command line, it made the 719 files in its
+  own folder (724 of 724 as proved, no `.part` left) and went on; started
+  again, it didn't make them again. SDL's dummy display, so no window was
+  looked at.
+* **The leak check:** the 33 changed files: only the port's own
+  `README.md`, the same as the private tree's, as it should be.
+* **Identity:** as before; none of the owner's words in the changed files.
+* **The release:** `v0.1.10`.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -623,7 +672,8 @@ part: the tiles are out of the game ...":
    their pictures' own shapes), `v0.1.7` the same day (still 16: the maps as
    pictures), `v0.1.8` after it (still 16: the lettering and the windows as
    pictures), `v0.1.9` on 2026-12-23 (`NET_GAME_CODE` 17: the old tile sheets
-   out of the game).
+   out of the game), `v0.1.10` on 2026-12-24 (still 17: the old sheets no
+   longer made).
 
 ## Open
 

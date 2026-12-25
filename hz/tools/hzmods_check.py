@@ -31,8 +31,9 @@ With hz_gameid, the network game's id of a copy of assets/ with one picture
 changed: a unit in other colours keeps it, a unit or a mech with another
 outline, which PIXELS hits, does not, and the jet's shadow, which nothing
 hits, does. (Session 95) The tile sheets the pictures were made from, and a
-map's tiles.png, anim.txt and radar.png, are the game's no more: a mod of
-one changes nothing, whatever is in it, and is said to.
+map's tiles.png, anim.txt and radar.png, are the game's no more (session
+96: nor in assets/): a mod of one changes nothing, whatever is in it, and
+is said to, in every scene and beside a mod of the picture itself.
 """
 import hashlib
 import io
@@ -269,36 +270,18 @@ def unit_good(r):
         put(r, rel, rgba_png(24, 24, b'\xff\x00\xff\xff'))
 
 
-def shadow_colour():
-    """(Session 90) Colour 3 of the palette the jet's shadow was made with,
-    as a picture shows it (the DAC's levels)."""
+def made_colour(rel, n):
+    """(Session 90) Colour n of the palette the picture described in `rel`
+    was made with, as the picture shows it (the DAC's levels)."""
     dac = [0, 52, 87, 116, 144, 172, 206, 255]
-    made = json.loads(own('art/sprites/jet_shadow/jet_shadow.json'))
-    c = int(made['palette'][3][1:], 16)
-    return bytes([dac[c >> 1 & 7], dac[c >> 5 & 7], dac[c >> 9 & 7], 255])
-
-
-def sheet_good(r):
-    """(Session 90) The shadow's 16 tiles a solid square of colour 3 in the
-    HUD's tile sheet, which (session 95) the game doesn't read."""
-    group = [g for g in json.loads(own('tiles/hud.json'))['groups']
-             if g['tile'] == '$570'][0]
-    sheet = Image.open(io.BytesIO(own('tiles/hud.png', binary=True)))
-    sheet.paste(3, (group['x'], group['y'], group['x'] + 32,
-                    group['y'] + 32))
-    out = io.BytesIO()
-    sheet.save(out, 'PNG')
-    put(r, 'tiles/hud.png', out.getvalue())
+    c = int(json.loads(own(rel))['palette'][n][1:], 16)
+    return (dac[c >> 1 & 7], dac[c >> 5 & 7], dac[c >> 9 & 7], 255)
 
 
 def sprite_shape(r):
-    """(Session 90) A square of that colour as the shadow's picture."""
-    put(r, SHADOW_ART, rgba_png(32, 32, shadow_colour()))
-
-
-def sheet_and_sprite(r):
-    sheet_good(r)
-    sprite_good(r)
+    """(Session 90) A square of its colour 3 as the shadow's picture."""
+    colour = made_colour('art/sprites/jet_shadow/jet_shadow.json', 3)
+    put(r, SHADOW_ART, rgba_png(32, 32, bytes(colour)))
 
 
 MENU_ART = ['art/menu/unit_picture/unit_picture_%s.png' % n
@@ -331,18 +314,8 @@ def blocks_broken(r):
     put(r, MAP0 + 'blocks.png', rgba_png(8, 8, b'\xff\x00\xff\xff'))
 
 
-def tiles_good(r):
-    """(Session 91) Colour 5 for colour 7 in the map's tiles, which (session
-    95) the game doesn't read."""
-    sheet = Image.open(io.BytesIO(own(MAP0 + 'tiles.png', binary=True)))
-    pal = sheet.getpalette()
-    sheet = sheet.point([5 if i == 7 else i for i in range(256)])
-    sheet.putpalette(pal)
-    put(r, MAP0 + 'tiles.png', png_bytes(sheet))
-
-
 def blocks_recoloured(r):
-    """(Session 91) The same change in the blocks' pictures."""
+    """(Session 91) Colour 5 for colour 7 in the blocks' pictures."""
     dac = [0, 52, 87, 116, 144, 172, 206, 255]
     made = [int(c[1:], 16) for c in
             json.loads(own(MAP0 + 'blocks.json'))['palette']]
@@ -441,18 +414,9 @@ def font_broken(r):
     put(r, FONT_ART, rgba_png(8, 8, MAGENTA))
 
 
-def font_sheet(r):
-    """The font's tile sheet with its cyan (colour 8) made colour 3."""
-    img = Image.open(io.BytesIO(own('tiles/font.png', binary=True)))
-    img.putdata([3 if i == 8 else i for i in img.tobytes()])
-    put(r, 'tiles/font.png', png_bytes(img))
-
-
 def font_recoloured(r):
-    """The same recolouring of its picture."""
-    pal = Image.open(io.BytesIO(own('tiles/font.png',
-                                    binary=True))).getpalette()
-    old, new = (tuple(pal[c * 3:c * 3 + 3]) + (255,) for c in (8, 3))
+    """The font's cyan (colour 8) made colour 3 in its picture."""
+    old, new = (made_colour('art/fonts/game/game.json', c) for c in (8, 3))
     img = Image.open(io.BytesIO(own(FONT_ART, binary=True)))
     px = img.load()
     for y in range(img.height):
@@ -460,13 +424,6 @@ def font_recoloured(r):
             if px[x, y] == old:
                 px[x, y] = new
     put(r, FONT_ART, png_bytes(img))
-
-
-def menu_font_sheet(r):
-    """The options' tile sheet with its white (colour 15) made colour 5."""
-    img = Image.open(io.BytesIO(own('title/menu_font.png', binary=True)))
-    img.putdata([5 if i == 15 else i for i in img.tobytes()])
-    put(r, 'title/menu_font.png', png_bytes(img))
 
 
 # (Session 95) What the game read until its pictures took their place
@@ -488,6 +445,11 @@ def old_files(r):
     """(Session 95) Each of them, with nothing in it the game could read."""
     for rel in OLD_FILES:
         put(r, rel, 'not a picture\n')
+
+
+def old_files_and_sprite(r):
+    old_files(r)
+    sprite_good(r)
 
 
 def nothing(r):
@@ -518,16 +480,16 @@ CASES = [
     ('sprite', 'game', sprite_good, [SHADOW_ART], [], 'png'),
     ('sprite_broken', 'game', sprite_broken, [], [SHADOW_ART], ''),
     ('unit', 'game', unit_good, AMR_ART, [], 'png'),
-    ('sheet', 'game', sheet_good, [], [], ''),
     ('sprite_shape', 'game', sprite_shape, [SHADOW_ART], [], 'png'),
-    ('sheet_and_sprite', 'game', sheet_and_sprite, [SHADOW_ART], [],
+    ('old_files_and_sprite', 'game', old_files_and_sprite, [SHADOW_ART], [],
      '@sprite'),
-    ('old_files', 'game', old_files, [], [], ''),
-    ('old_files_title', 'title', old_files, [], [], ''),
+] + [
+    ('old_files_' + scene, scene, old_files, [], [], '')
+    for scene in ('game', 'title', 'menu', 'esc', 'options', 'ending')
+] + [
     ('menu', 'menu', menu_good, MENU_ART, [], 'png'),
     ('blocks', 'game', blocks_good, [MAP0 + 'blocks.png'], [], 'magenta'),
     ('blocks_broken', 'game', blocks_broken, [], [MAP0 + 'blocks.png'], ''),
-    ('tiles', 'game', tiles_good, [], [], ''),
     ('blocks_recoloured', 'game', blocks_recoloured,
      [MAP0 + 'blocks.png', MAP0 + 'anim.png'], [], 'png'),
     ('radar', 'menu', radar_good, [RADAR_ART], [], 'magenta'),
@@ -540,13 +502,10 @@ CASES = [
     ('font', 'menu', painted(FONT_ART), [FONT_ART], [], 'magenta'),
     ('font_esc', 'esc', painted(FONT_ART), [FONT_ART], [], 'magenta'),
     ('font_broken', 'menu', font_broken, [], [FONT_ART], ''),
-    ('font_sheet', 'menu', font_sheet, [], [], ''),
     ('font_recoloured', 'menu', font_recoloured, [FONT_ART], [], 'png'),
-    ('font_sheet_esc', 'esc', font_sheet, [], [], ''),
     ('font_recoloured_esc', 'esc', font_recoloured, [FONT_ART], [], 'png'),
     ('menu_font', 'options', painted(MENU_FONT_ART), [MENU_FONT_ART], [],
      'magenta'),
-    ('menu_font_sheet', 'options', menu_font_sheet, [], [], ''),
     ('story_font', 'ending', painted(STORY_FONT_ART), [STORY_FONT_ART], [],
      'magenta'),
 ] + [
@@ -568,11 +527,7 @@ CASES = [
 ]
 
 # (Session 95) The cases with files that change nothing now, and are named.
-UNREAD = {'sheet': ['tiles/hud.png'], 'sheet_and_sprite': ['tiles/hud.png'],
-          'tiles': [MAP0 + 'tiles.png'], 'font_sheet': ['tiles/font.png'],
-          'font_sheet_esc': ['tiles/font.png'],
-          'menu_font_sheet': ['title/menu_font.png'],
-          'old_files': OLD_FILES, 'old_files_title': OLD_FILES}
+UNREAD = {c[0]: OLD_FILES for c in CASES if c[0].startswith('old_files')}
 
 
 def recoloured(img):

@@ -163,7 +163,8 @@ def run(saves, frames, keys='', raw='', wav=None, settings=None, mapn=1,
 
 def read_png(path):
     """An indexed PNG (colour type 3, 4 or 8 bits, not interlaced): its
-    width, height and rows of palette indices."""
+    width, height and rows of palette indices; (session 96) or one in full
+    colour (type 6, 8 bits), its rows of (r, g, b, a)."""
     with open(path, 'rb') as f:
         data = f.read()
     at, idat = 8, b''
@@ -175,17 +176,18 @@ def read_png(path):
         elif kind == b'IDAT':
             idat += body
         at += 12 + n
-    assert ctype == 3 and depth in (4, 8), (path, ctype, depth)
+    assert (ctype, depth) in ((3, 4), (3, 8), (6, 8)), (path, ctype, depth)
+    size = 4 if ctype == 6 else 1           # bytes a pixel, for the filters
     raw = zlib.decompress(idat)
-    stride = (w * depth + 7) // 8
+    stride = (w * size * depth + 7) // 8
     rows, prev, at = [], bytearray(stride), 0
     for _ in range(h):
         kind, line = raw[at], bytearray(raw[at + 1:at + 1 + stride])
         at += 1 + stride
         for i in range(stride):
-            a = line[i - 1] if i > 0 else 0
+            a = line[i - size] if i >= size else 0
             b = prev[i]
-            c = prev[i - 1] if i > 0 else 0
+            c = prev[i - size] if i >= size else 0
             if kind == 1:
                 line[i] = (line[i] + a) & 0xFF
             elif kind == 2:
@@ -197,7 +199,9 @@ def read_png(path):
                 pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
                 line[i] = (line[i] + pr) & 0xFF
         prev = line
-        if depth == 8:
+        if ctype == 6:
+            rows.append([tuple(line[x * 4:x * 4 + 4]) for x in range(w)])
+        elif depth == 8:
             rows.append(list(line))
         else:
             rows.append([(line[x // 2] >> (4 if x % 2 == 0 else 0)) & 15
@@ -210,11 +214,20 @@ _GLYPHS = None
 
 def glyphs():
     """The Esc screen's characters as the game's font draws them: each an
-    8 x 8 tuple of colours (0 none), from assets/tiles/font.png by
-    sysmenu.c's font_tile."""
+    8 x 8 tuple of colours (0 none), from assets/art/fonts/game/ (session
+    96: a colour is its place in the palette its JSON holds) by sysmenu.c's
+    font_tile."""
     global _GLYPHS
     if _GLYPHS is None:
-        w, _, rows = read_png(os.path.join(ASSETS, 'tiles', 'font.png'))
+        font = os.path.join(ASSETS, 'art', 'fonts', 'game', 'game.')
+        w, _, rows = read_png(font + 'png')
+        with open(font + 'json', encoding='utf-8') as f:
+            made = [int(c[1:], 16) for c in json.load(f)['palette']]
+        dac = (0, 52, 87, 116, 144, 172, 206, 255)
+        entry = {}
+        for n in range(15, 0, -1):          # of two alike, the first
+            entry[tuple(dac[made[n] >> s & 7] for s in (1, 5, 9))] = n
+        rows = [[entry[p[:3]] if p[3] else 0 for p in row] for row in rows]
         def tile(t):
             tx, ty = (t % (w // 8)) * 8, (t // (w // 8)) * 8
             return tuple(rows[ty + y][tx + x] for y in range(8)

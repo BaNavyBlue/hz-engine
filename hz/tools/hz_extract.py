@@ -3,27 +3,21 @@
 
     python3 tools/hz_extract.py ROM [ASSETS]      (ASSETS: default assets)
     python3 tools/hz_extract.py --views [ASSETS]  re-render the views
-    python3 tools/hz_extract.py --map-pictures [ASSETS]
-                             (session 91) the maps' blocks' pictures again,
-                             from tiles.png, blocks.txt and anim.txt: over
-                             whatever was painted in them
 
 The C port loads everything it uses from assets/ at start-up and never
 reads the ROM (src/game/assets.c). What each file holds, and which ROM
 data it came from, is in assets/README.md. The formats follow the PS2
-port's: indexed PNG for pixels (the PNG's palette a copy for viewing, the
-palette strips the source), text for nametable words and for the songs
+port's: full-colour PNG for pictures (assets/art/ and the maps' blocks,
+each with a JSON that holds the colours it was made with), the palettes
+as strips, text for nametable words and for the songs
 and sound effects (docs/sound.md), Tiled .tmx for the map layouts, JSON
-for records. One departure: sprite art is laid out as
-the sprites it makes (a unit's five headings as five 24 x 24 pictures),
-with a JSON beside each sheet saying which tiles each picture holds; the
-PS2 port's sheets are in tile order, which scrambles every sprite bigger
-than a tile.
+for records. (Session 96) The tile sheets the pictures were made from are
+written no more.
 
-Files marked "view" in the README are drawn for looking at (Tiled's
-arrows, the HUD frame) and nothing loads them; --views draws them again
-from the assets after an edit. `make roundtrip` proves the rest: the C
-loaders read every file back into the ROM's bytes.
+The file marked "view" in the README is drawn for looking at (Tiled's
+arrows) and the game doesn't load it; --views draws it again.
+`make roundtrip` proves the rest: the C loaders read every file back, and
+tools/pack_art.c packs the pictures, into the ROM's bytes.
 
 ROM addresses come by name from hz.sym beside the ROM (`make rom` writes
 it), else the tree's own hz.sym, else tools/hz_names.txt, so this reads
@@ -62,55 +56,6 @@ PACK_TABLES = {
 
 # Measured VA4 DAC levels (the PS2 port's, and src/core/cram.c's).
 DAC = [0, 52, 87, 116, 144, 172, 206, 255]
-
-# Sprite sheets: the groups of tiles that make known pictures, as
-# (name, first tile, width, height in tiles, pictures[, order]). A
-# picture's tiles run down each column in turn (VDP sprite order) unless
-# the order is 'rows'. Tiles in no group go in as single tiles.
-MECH_GROUPS = [
-    ('mech frames: $00-$2F robot, $30-$39 jet, $3A-$3F transforming',
-     0x000, 4, 4, 64),
-]
-
-SPRITE_GROUPS = [       # SpriteTiles + RadarBlank: VRAM tiles $240-$4FF
-    ('AMR-51D: headings 0-4', 0x240, 3, 3, 5),
-    ('TAX-52: headings 0-4', 0x26D, 3, 3, 5),
-    ('SAM-42: headings 0-4', 0x29A, 3, 3, 5),
-    ('ST-57U: headings 0-4', 0x2C7, 3, 3, 5),
-    ('SUPPLY: headings 0-4', 0x2F4, 3, 3, 5),
-    ('GRM-34A: headings 0-4', 0x321, 3, 3, 5),
-    ('TAX-52 turret: headings 0-4', 0x34E, 3, 3, 5),
-    ('ST-57U turret: headings 0-4', 0x37B, 3, 3, 5),
-    ('order menu pictures (UnitMenuTiles): INFANTRY, TAX-52, ST-57U, FWA',
-     0x3A8, 3, 3, 4),
-    ('tiles $3CC-$3EB, blank: nothing draws them', 0x3CC, 1, 1, 32),
-    ('FWA: headings 0-4', 0x3EC, 2, 2, 5),
-    ('INFANTRY: headings 0-15', 0x400, 2, 2, 16),
-    ('INFANTRY: headings 0-15, other step', 0x440, 2, 2, 16),
-    ('INFANTRY dying: 15 - HP', 0x480, 2, 2, 16),
-    ('radar, blank (RadarBlank)', 0x4C0, 8, 8, 1, 'rows'),
-]
-
-HUD_GROUPS = [          # HUDTiles: VRAM tiles $500-$5FF
-    ('divider between the views', 0x500, 4, 4, 1),
-    ('explosion (ExplosionFrames)', 0x510, 3, 3, 6),
-    ('jet shadow', 0x570, 4, 4, 1),
-    ('unit out of fuel or ammo', 0x590, 2, 2, 1),
-    ('outpost hold bar, P1', 0x594, 1, 4, 1),
-    ('outpost hold bar, P2', 0x598, 1, 4, 1),
-    ('HQ hit warning', 0x5A3, 3, 3, 1),
-    ('HUD bar cells: HUD_QueueBar, see the README', 0x5B0, 1, 1, 15),
-    ('unit building', 0x5C0, 3, 3, 1),
-    ('unit ready', 0x5C9, 3, 3, 1),
-    ('missile warning arrow', 0x5D2, 2, 2, 1),
-]
-
-ORDER_ICON_GROUPS = [   # HUDIcons: 16 x 4 tiles, the order menu's icons
-    ('order icons (HUDIcons): orders 0-15, by OrderInfo', 0x00, 2, 2, 16),
-]
-
-LOOSE_ACROSS = 16       # single tiles, as a plain tile sheet has them
-SHEET_WIDTH = 256       # pixels: the widest a band of pictures runs
 
 
 class Rom:
@@ -227,93 +172,6 @@ def put_tile(img, tiles, t, x, y, hflip=False, vflip=False):
             sx = 7 - tx if hflip else tx
             sy = 7 - ty if vflip else ty
             img.putpixel((x + tx, y + ty), px[sy * 8 + sx])
-
-
-def write_tile_sheet(path, tiles, count, pal_words, transparent):
-    """A plain tile sheet: count tiles, 16 across, row-major."""
-    rows = (count + 15) // 16
-    img = Image.new('P', (128, rows * 8), 0)
-    img.putpalette(rgb_list(pal_words))
-    for t in range(count):
-        put_tile(img, tiles, t, (t % 16) * 8, (t // 16) * 8)
-    save_indexed(img, path, transparent)
-
-
-def save_indexed(img, path, transparent):
-    if transparent:
-        img.save(path, transparency=0)
-    else:
-        img.save(path)
-
-
-def loose_name(first, last):
-    """A gap between the groups: tiles nothing is known to draw."""
-    if first == last:
-        return 'tile $%X, not identified' % first
-    return 'tiles $%X-$%X, not identified' % (first, last)
-
-
-def sheet_layout(groups, first, count):
-    """The groups in tile order, the gaps between them as single tiles,
-    each group a band of the picture below the last."""
-    items = []
-    t = first
-    for g in sorted(groups, key=lambda g: g[1]):
-        name, tile, w, h, n = g[:5]
-        order = g[5] if len(g) > 5 else 'columns'
-        if tile < t:
-            sys.exit('sheet groups overlap at $%X' % tile)
-        if tile > t:
-            items.append([loose_name(t, tile - 1), t, 1, 1, tile - t,
-                          'rows'])
-        items.append([name, tile, w, h, n, order])
-        t = tile + w * h * n
-    if t > first + count:
-        sys.exit('sheet groups run past the region')
-    if t < first + count:
-        items.append([loose_name(t, first + count - 1), t, 1, 1,
-                      first + count - t, 'rows'])
-    out = []
-    y = 0
-    width = 0
-    for name, tile, w, h, n, order in items:
-        across = LOOSE_ACROSS if w == h == 1 else SHEET_WIDTH // (w * 8)
-        across = min(across, n)
-        rows = (n + across - 1) // across
-        g = {'name': name, 'tile': '$%X' % tile, 'w': w, 'h': h,
-             'count': n, 'across': across, 'x': 0, 'y': y}
-        if order != 'columns' and not (w == 1 or h == 1):
-            g['order'] = order
-        out.append(g)
-        width = max(width, across * w * 8)
-        y += rows * h * 8
-    return out, width, y
-
-
-def picture_tile(g, i, k):
-    """Tile number of tile k of picture i, and its place in the picture."""
-    w, h = g['w'], g['h']
-    t = int(g['tile'][1:], 16) + i * w * h + k
-    if g.get('order', 'columns') == 'rows':
-        return t, k % w, k // w
-    return t, k // h, k % h
-
-
-def write_sprite_sheet(folder, name, tiles, first, count, groups, pal_words):
-    layout, width, height = sheet_layout(groups, first, count)
-    img = Image.new('P', (width, height), 0)
-    img.putpalette(rgb_list(pal_words))
-    for g in layout:
-        for i in range(g['count']):
-            fx = g['x'] + (i % g['across']) * g['w'] * 8
-            fy = g['y'] + (i // g['across']) * g['h'] * 8
-            for k in range(g['w'] * g['h']):
-                t, tx, ty = picture_tile(g, i, k)
-                put_tile(img, tiles, t - first, fx + tx * 8, fy + ty * 8)
-    save_indexed(img, os.path.join(folder, name + '.png'), True)
-    sheet = {'image': name + '.png', 'first_tile': '$%X' % first,
-             'tiles': count, 'groups': layout}
-    write_json(os.path.join(folder, name + '.json'), sheet)
 
 
 # -- text and JSON ----------------------------------------------------------
@@ -502,8 +360,9 @@ def write_blocks_art(folder, tiles, blocks, anim, pal_words):
         desc['anim']['pieces'] = [[shown.index(v) for v in pieces[t]]
                                   for t in moving]
         desc['anim']['blocks'] = places
-    desc['source'] = ("tiles.png's tiles by blocks.txt's words, moved as "
-                      "anim.txt says, in palette.png's colours")
+    desc['source'] = ("pack_map_tiles by blocks.txt's words, moved as the "
+                      "records of pack_map_blocks say (v_anim_tiles), in "
+                      "MapPalettes")
     write_json(os.path.join(folder, 'blocks.json'), desc)
 
 
@@ -591,8 +450,6 @@ def extract_map(rom, n, root):
     pal = palette_words(rom.data[rom.at('MapPalettes') + n * 32:], 1)
 
     write_palette(os.path.join(folder, 'palette.png'), pal)
-    write_tile_sheet(os.path.join(folder, 'tiles.png'), tiles, 512, pal,
-                     False)
     # (Session 88) The radar's picture, as the options screen shows it.
     radar = rom.data[rom.at('RadarImages') + n * 0x800:][:0x800]
     write_art(root, '%d_%s' % (n, name),
@@ -618,26 +475,10 @@ def extract_map(rom, n, root):
 
     anim = [[w16(blocks_b, 0x4400 + r * 32 + i * 2) for i in range(16)]
             for r in range(32)]
-    write_text(os.path.join(folder, 'anim.txt'), [
-        'Map %d, %s: the 32 animated-tile records (v_anim_tiles, $FF4400),'
-        % (n, name.upper()),
-        'one a line, 16 words in hex. Word 0 is the map tile animated (0: the',
-        'record is off); the words from 0 on are the tiles it shows in turn',
-        '(low 9 bits), up to a 0 word or the 16th. Map_AnimTilesUpdate',
-        '($5738) steps them; see assets/README.md.',
-    ], ['%s  # %02d' % (' '.join(hexw(w) for w in anim[r]), r)
-        for r in range(32)])
     write_blocks_art(folder, tiles, blocks, anim, pal)
 
     layout = [w16(layout_b, i * 2) for i in range(4096)]
     write_tmx(os.path.join(folder, 'layout.tmx'), layout, name)
-
-    radar = rom.data[rom.at('RadarImages') + n * 0x800:][:0x800]
-    img = Image.new('P', (64, 64), 0)
-    img.putpalette(rgb_list(pal))
-    for t in range(64):
-        put_tile(img, radar, t, (t % 8) * 8, (t // 8) * 8)
-    save_indexed(img, os.path.join(folder, 'radar.png'), False)
 
 
 # -- the rest -------------------------------------------------------------
@@ -817,28 +658,18 @@ def extract_demos(rom, root):
 
 
 def extract_tiles(rom, root):
-    folder = os.path.join(root, 'tiles')
-    os.makedirs(folder, exist_ok=True)
     game_pal = palette_words(rom.block('GamePalettes', 0x60), 3)
     line1, line2 = game_pal[0:16], game_pal[16:32]
     mech = rom.block('MechFrames', 0x8000)
-    write_sprite_sheet(folder, 'mech', mech, 0, 0x400, MECH_GROUPS, line2)
     sprite_tiles = rom.block('SpriteTiles', 0x5800)
-    write_sprite_sheet(folder, 'sprites', sprite_tiles, 0x240, 0x2C0,
-                       SPRITE_GROUPS, line2)
     hud_tiles = rom.block('HUDTiles', 0x2000)
-    write_sprite_sheet(folder, 'hud', hud_tiles, 0x500, 0x100, HUD_GROUPS,
-                       line1)
     cycles = palette_words(rom.block('ColourCycles', 0x40), 2)
     extract_sprite_art(root, mech, sprite_tiles, hud_tiles, line1, line2,
                        game_pal[32:48], cycles)
     icons = rom.block('HUDIcons', 0x800)
-    write_sprite_sheet(folder, 'order_icons', icons, 0, 0x40,
-                       ORDER_ICON_GROUPS, line1)
     extract_menu_art(root, sprite_tiles, icons, line1, line2,
                      game_pal[32:48])
     font = rom.block('FontTiles', 0x9E0)
-    write_tile_sheet(os.path.join(folder, 'font.png'), font, 79, line1, True)
     extract_window_art(root, sprite_tiles, hud_tiles, font, line1)
     os.makedirs(os.path.join(root, 'palettes'), exist_ok=True)
     write_palette(os.path.join(root, 'palettes', 'game.png'), game_pal)
@@ -849,6 +680,10 @@ def extract_tiles(rom, root):
             for r in range(4)]
     folder = os.path.join(root, 'screens')
     os.makedirs(folder, exist_ok=True)
+    # The network game's id covers this file's text, its header too: it
+    # names tiles/hud.png and tiles/font.png, which are gone (session 96),
+    # until the id next changes for another reason. So do the stories'
+    # headers (extract_ending) story_font.png.
     write_text(os.path.join(folder, 'hud_frame.txt'), [
         'The HUD strip (HUDFrameTiles): window rows 0-3, 40 nametable words',
         'a row, in hex. Screen_InitGame writes them to the window plane. The',
@@ -872,32 +707,6 @@ def extract_tiles(rom, root):
 
 
 # -- the title and the options screen ($53000 module) ---------------------
-
-# The SEGA logo and the copyright line (RLE_MenuGfx entry 1, VRAM
-# tiles $480-$4FF), drawn by the window plane in rows: Title_SegaLogo
-# (12 x 4 from $480) and Title_WaitStart (a row of 16 over a row of 24, an
-# overseas machine's from $4B0, a Japanese one's from $4D8).
-SEGA_GROUPS = [
-    ('SEGA logo (Title_SegaLogo)', 0x480, 12, 4, 1, 'rows'),
-]
-COPYRIGHT_GROUPS = [
-    ('copyright, overseas: top row (window (8, 22))', 0x4B0, 16, 1, 1),
-    ('copyright, overseas: bottom row (window (8, 23))', 0x4C0, 24, 1, 1),
-    ('copyright, Japan: top row', 0x4D8, 16, 1, 1),
-    ('copyright, Japan: bottom row', 0x4E8, 24, 1, 1),
-]
-
-
-def write_picture(path, tiles, across, rows, pal_words):
-    """A picture drawn by a nametable of consecutive tiles: `rows` rows of
-    `across` tiles, in reading order. Its PNG palette is its CRAM line (the
-    source: the loader reads it back)."""
-    img = Image.new('P', (across * 8, rows * 8), 0)
-    img.putpalette(rgb_list(pal_words))
-    for t in range(across * rows):
-        put_tile(img, tiles, t, (t % across) * 8, (t // across) * 8)
-    img.save(path)
-
 
 # -- (session 87) the art as pictures (docs/hackable.md, step 3) -----------
 
@@ -1385,35 +1194,16 @@ def extract_sound(rom, root):
 
 
 def extract_title(rom, root):
-    folder = os.path.join(root, 'title')
-    os.makedirs(folder, exist_ok=True)
     photo_pal = palette_words(rom.block('TankPhotoPalette', 0x20), 1)
-    write_picture(os.path.join(folder, 'tank_photo.png'),
-                  rom.rle('RLE_TankPhotos', 0), 40, 28, photo_pal)
     logo = rom.rle('RLE_MenuGfx', 2)
     if any(logo[318 * 32:319 * 32]):
         sys.exit('the title logo\'s tile 318 isn\'t blank')
-    write_picture(os.path.join(folder, 'title_logo.png'), logo, 29, 11,
-                  [w16(logo, 319 * 32 + i * 2) for i in range(16)])
     title_pal = palette_words(rom.block('SegaLogoPalette', 0x20), 1) \
         + palette_words(rom.block('CopyrightPalette', 0x20), 1)
     gfx = rom.rle('RLE_MenuGfx', 1)
-    write_sprite_sheet(folder, 'sega_logo', gfx[:48 * 32], 0x480, 48,
-                       SEGA_GROUPS, title_pal[:16])
-    write_sprite_sheet(folder, 'copyright', gfx[48 * 32:], 0x4B0, 80,
-                       COPYRIGHT_GROUPS, title_pal[16:])
     menu_pal = palette_words(rom.block('MenuPalette', 0x80), 4)
-    write_tile_sheet(os.path.join(folder, 'menu_font.png'),
-                     rom.rle('RLE_MenuGfx', 0), 256, menu_pal[:16], False)
-
     # The game's end: WINNER and the results (Winner_Show, Results_Show).
     winner_pal = palette_words(rom.block('WinnerPalette', 0x60), 3)
-    write_tile_sheet(os.path.join(folder, 'winner_font.png'),
-                     rom.rle('RLE_WinnerFont', 0), 256, winner_pal[32:],
-                     False)
-    write_picture(os.path.join(folder, 'tank_photo2.png'),
-                  rom.rle('RLE_TankPhotos', 1), 40, 28,
-                  palette_words(rom.block('WinnerPhotoPalette', 0x20), 1))
 
     # (Session 87) The pictures, each as the screen shows its cells.
     write_art(root, 'title_photo',
@@ -1526,18 +1316,6 @@ def extract_ending(rom, root):
     text_pal = palette_words(rom.block('EndingTextPalette', 0x20), 1)
     write_palette(os.path.join(root, 'palettes', 'ending_text.png'), text_pal)
     font = rom.rle('RLE_MenuGfx', 3)
-    write_tile_sheet(os.path.join(folder, 'story_font.png'), font, 80,
-                     text_pal, False)
-    write_picture(os.path.join(folder, 'ende.png'), rom.rle('RLE_MenuGfx', 4),
-                  16, 4, text_pal)
-    for n, name, pal in [(0, 'still_life', 'EndingPaletteStillLife'),
-                         (1, 'grave', 'EndingPaletteGrave')]:
-        write_picture(os.path.join(folder, name + '.png'),
-                      rom.rle('RLE_EndingPictures', n), 40, 28,
-                      palette_words(rom.block(pal, 0x20), 1))
-    write_picture(os.path.join(folder, 'forest.png'),
-                  rom.lzw(rom.at('pack_forest'), 0), 40, 28,
-                  palette_words(rom.block('ForestPalette', 0x20), 1))
 
     write_art(root, 'story', art_canvas(font, in_order(0, 80), 16, 5),
               text_pal,
@@ -1621,124 +1399,15 @@ def extract_ending(rom, root):
 
 # -- views ------------------------------------------------------------------
 
-def read_indexed(path):
-    img = Image.open(path)
-    if img.mode != 'P':
-        sys.exit('%s: not an indexed PNG' % path)
-    return img
-
-
-def sheet_tiles(img, count):
-    """A plain tile sheet back to packed tiles."""
-    across = img.width // 8
-    out = bytearray()
-    px = img.load()
-    for t in range(count):
-        x0, y0 = (t % across) * 8, (t // across) * 8
-        for y in range(8):
-            for x in range(0, 8, 2):
-                out.append((px[x0 + x, y0 + y] << 4) | px[x0 + x + 1, y0 + y])
-    return bytes(out)
-
-
-def sprite_sheet_tiles(folder, name):
-    sheet = json.load(open(os.path.join(folder, name + '.json')))
-    img = read_indexed(os.path.join(folder, sheet['image']))
-    first = int(sheet['first_tile'][1:], 16)
-    out = bytearray(sheet['tiles'] * 32)
-    px = img.load()
-    for g in sheet['groups']:
-        for i in range(g['count']):
-            fx = g['x'] + (i % g['across']) * g['w'] * 8
-            fy = g['y'] + (i // g['across']) * g['h'] * 8
-            for k in range(g['w'] * g['h']):
-                t, tx, ty = picture_tile(g, i, k)
-                o = (t - first) * 32
-                for y in range(8):
-                    for x in range(0, 8, 2):
-                        out[o] = (px[fx + tx * 8 + x, fy + ty * 8 + y] << 4) \
-                            | px[fx + tx * 8 + x + 1, fy + ty * 8 + y]
-                        o += 1
-    return bytes(out)
-
-
-def read_palette(path):
-    img = read_indexed(path)
-    pal = img.getpalette()
-    words = []
-    for i in range(img.width * img.height):
-        rgb = pal[i * 3:i * 3 + 3]
-        w = 0
-        for ch, shift in zip(rgb, (1, 5, 9)):
-            level = min(range(8), key=lambda v: abs(DAC[v] - ch))
-            w |= level << shift
-        words.append(w)
-    return words
-
-
-def read_hex_rows(path, width):
-    rows = []
-    for line in open(path):
-        line = line.split('#')[0].split()
-        if line:
-            rows.append([int(v, 16) for v in line[:width]])
-    return rows
-
-
 def render_views(root):
-    """The pictures nothing loads, drawn from the assets as they are.
-    (Session 91: a map's blocks.png isn't one any more: the game draws
-    it, and render_map_pictures makes it again.)"""
+    """The picture nothing loads: the arrows Tiled shows for the maps'
+    path hints. (A map's blocks.png isn't a view since session 91, and the
+    HUD strip's picture is art/screens/hud_frame/ since session 88.)"""
     write_path_hints(os.path.join(root, 'maps', 'path_hints.png'))
-
-    tiles_dir = os.path.join(root, 'tiles')
-    vram = bytearray(0x10000)
-    vram[0x4800:0xA000] = sprite_sheet_tiles(tiles_dir, 'sprites')
-    vram[0xA000:0xC000] = sprite_sheet_tiles(tiles_dir, 'hud')
-    font = sheet_tiles(read_indexed(os.path.join(tiles_dir, 'font.png')), 79)
-    vram[0xD620:0xD620 + len(font)] = font
-    game_pal = read_palette(os.path.join(root, 'palettes', 'game.png'))
-    rows = read_hex_rows(os.path.join(root, 'screens', 'hud_frame.txt'), 40)
-    img = Image.new('P', (320, 32), 0)
-    img.putpalette(rgb_list([0] * 16 + game_pal))
-    for r, row in enumerate(rows):
-        for c, e in enumerate(row):
-            t = e & 0x7FF
-            line = (e >> 13) & 3
-            view = Image.new('P', (8, 8), 0)
-            put_tile(view, vram[t * 32:t * 32 + 32], 0, 0, 0,
-                     bool(e & 0x800), bool(e & 0x1000))
-            for y in range(8):
-                for x in range(8):
-                    img.putpixel((c * 8 + x, r * 8 + y),
-                                 line * 16 + view.getpixel((x, y)))
-    img.save(os.path.join(root, 'screens', 'hud_frame.png'))
-
-
-def render_map_pictures(root):
-    """(Session 91) Each map's blocks as pictures again, from its files as
-    they are, after an edit of its tiles, blocks.txt or anim.txt."""
-    for n in range(8):
-        folder = os.path.join(root, 'maps', '%d_%s' % (n, MAP_NAMES[n]))
-        for name in ('blocks_over.png', 'blocks_slots.png', 'anim.png',
-                     'anim_slots.png'):
-            path = os.path.join(folder, name)   # an edit may leave none
-            if os.path.exists(path):
-                os.remove(path)
-        write_blocks_art(
-            folder,
-            sheet_tiles(read_indexed(os.path.join(folder, 'tiles.png')), 512),
-            [r[:16] for r in read_hex_rows(
-                os.path.join(folder, 'blocks.txt'), 17)],
-            read_hex_rows(os.path.join(folder, 'anim.txt'), 16),
-            read_palette(os.path.join(folder, 'palette.png')))
 
 
 def main():
     args = sys.argv[1:]
-    if args[:1] == ['--map-pictures']:
-        render_map_pictures(args[1] if len(args) > 1 else 'assets')
-        return
     if args[:1] == ['--views']:
         render_views(args[1] if len(args) > 1 else 'assets')
         return

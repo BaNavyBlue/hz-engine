@@ -32,7 +32,8 @@ register 23's mode $80 makes the next data write a fill: (register 19-20)
 tools/hz_vdp.c), CRAM or VSRAM, then the address steps by register 15.
 VRAM is compared where it holds cells and the scroll (tools/hzlayer.py's
 Cells); (session 95) the tiles the original starts with are the
-cartridge's sheets, which the port hasn't (tools/old_tiles.h).
+cartridge's own, which the port hasn't (tools/old_tiles.h; hz_ordermenu
+reads them from the ROM given here, by HZ_ROM).
 Reading the control port gives 0 (no DMA running). The RAM routine
 v_dma_trigger ($FFF8F2: move.w #v_dma_word,(a6) / rts) is run as what it
 does.
@@ -379,6 +380,7 @@ def main():
         print(__doc__)
         return 2
     rom_path, sym_path, harness, assets = args[:4]
+    os.environ['HZ_ROM'] = rom_path     # its tiles (tools/old_tiles.h)
     opts = args[4:]
     cases, seed, keep, quiet, coverage = 200, 1, None, False, False
     i = 0

@@ -771,8 +771,7 @@ int main(int argc, char **argv)
         return 2;
     }
     static HzAssets assets;
-    if (!hz_assets_load(&assets, argv[1])
-        || !old_tiles_load(&g_old, argv[1])) {
+    if (!hz_assets_load(&assets, argv[1]) || !old_tiles_load(&g_old)) {
         return 1;
     }
     int seed = atoi(argv[2]);
