@@ -3401,3 +3401,102 @@ is lost with it: that costs money, not only time.
 
 Still the same place, mostly: by his HQ it is the nearest block the
 fuel reaches, then the next when that one goes cold.
+
+## Launchers run dry, and tanks put down for nothing (session 97)
+
+The owner's game of 25 December, 01:33 UTC (ABGRUND, TYPE A, every patch
+on, the server's AI of 2285b69 as P1), won by the owner at 1:47:25. The
+recording: 387,319 frames, all 6,456 checks alike. The AI held 2 outposts to
+7 from 8:24 on, spent $75,924 to $150,947, and its HQ went from 322 to 96
+between 1:27 and 1:33.
+
+**Why it fell: empty launchers.** Its 18 SAM-42s round the HQ had 73
+missiles between them at 53:00 and none at 1:30:00; the owner's jet flew
+in untouched after that. Its one SUPPLY had been useless since 53:20:
+
+- until 1:11 it drove at one SAM-42 across a slope that pushed it back;
+- from 1:12 to the end it stood hemmed in on all sides, on a detour that
+  counted down only as it moved, an empty SAM-42 against its side.
+
+It is the SUPPLY patch's own fault (`unit_ai.c`), so it hit both players:
+two of the owner's SUPPLYs stood 21 and 7 minutes the same ways. Now a
+SUPPLY on a detour serves what is in its reach, and one that hasn't got to
+its customer in 15 s (`SUPPLY_GIVE_UP`), or has no route to it, leaves that
+one for 30 s (`SUPPLY_WAIT`). It is a rule of play: `NET_GAME_CODE` 18, and
+a recording of code 17 or less plays the old way
+(`HzGame.supply_stuck_off`). `make repair` has two scenes of it, `boxed` and
+`shut`, each played with the old rule too, where nothing is filled.
+
+**What the AI does with it.** The rule alone changed nothing that counted.
+Two settings with it did: `TRUCK_FREE` 1 (a SUPPLY that gave up a unit in
+its reach is lifted and put by it, as for one out of its reach) and
+`SUPPLY_MORE` 4 (a second SUPPLY, and so on, for every 4 units short, not
+one alone). The game taken over at 1:10:00, the turtle for the owner, a
+TAX-52 put down by the AI's HQ every 75 s and its launchers emptied every 4
+minutes, 20 minutes, 16 starts 90 frames apart:
+
+| | lost | drawn | its HQ left | launchers empty |
+|---|---|---|---|---|
+| 2285b69 | 10 | 6 | 55 | 77% |
+| the rule alone | 12 | 4 | 46 | 62% |
+| `truck_free=1` | 5 | 11 | 83 | 75% |
+| `supply_more=6` | 4 | 12 | 196 | 42% |
+| both, `supply_more=4` | 1 | 15 | 329 | 34% |
+| both, `supply_more=6` | 3 | 13 | 235 | 39% |
+| both, `supply_more=9` | 1 | 15 | 246 | 42% |
+
+(The raids are made up, as regular as a clock; no start was won by any.)
+
+**Tanks put down where no way leads.** 18 of its attack TAX-52s ran dry with
+46 to 60 shells left and stood, 540 tank-minutes in all. 13 of them had gone
+down where no way leads to the owner's HQ, 8 of those round (920,816); the
+other five got near the HQ and ran dry there. The owner's SAM-42s kept the
+jet from every drop the atlas passes, and `atlas_ring` took places the atlas
+had never tried (its corner no plain ground), at the foot of slopes that
+push at 960 where a TAX-52 has 384. PATHS's field knows: over all the maps
+and both sides it has no way from 1 of the 29,637 blocks the atlas passes
+(that one in gun's reach of the HQ), and none from 1,325 of the 1,439
+untried ones on ABGRUND as P1. `REGION` 2 asks it. The same game thought
+along (`--shadow --ahead`), 55:00 to 1:19: with `region=1` it makes for that
+ground 12 times from 1:05 on, with 2 never; the tank goes home as a guard.
+
+**The opening: the near outposts first.** In the same game it went for
+nobody's outposts in the order 1, 5, 4, 2, 7, 5, the ones nearest
+The owner's HQ first, as the score (`e + d / 2`) has it, while 3 and 7, by
+its own HQ, stood empty till 6:33 and 8:14: in the whole game 50 INFANTRY
+bought, 41 lost, 3 outposts taken. `CAPTURE_NOBODY` lets those out of
+`CAPTURE_REACH` in, but didn't say in what order. `CAPTURE_NEAREST` 2: those
+out of reach after the others, the nearest its own bases first (1: all of
+nobody's so).
+
+Played from the start against the owner's own recorded pads (`hz_arena
+--ghost`, new: they don't answer what it does, so only the first minutes say
+anything), its outposts at 4:00 in the 12 recordings on ABGRUND:
+
+| | its outposts at 4:00, a game each |
+|---|---|
+| before | 0 0 0 0 0 2 2 2 1 1 2 1 |
+| `capture_nearest=2` | 3 3 3 3 3 3 3 2 3 3 2 3 |
+
+The other maps' openings are the same to the outpost. ABGRUND from the
+start, 10 seeds a seat, won, lost, drawn, and its HQ's HP left:
+
+| | the turtle, P1 | P2 | the raider, P1 | P2 |
+|---|---|---|---|---|
+| before | 10-0-0 (897) | 8-0-2 (864) | 1-0-9 (771) | 0-3-7 (163) |
+| 1 | 10-0-0 (904) | 8-0-2 (743) | 2-0-8 (818) | 0-0-10 (660) |
+| 2 | 10-0-0 (904) | 8-0-2 (769) | 2-0-8 (818) | 0-0-10 (709) |
+
+On the other seven maps, 3 seeds, 2 did as well as before against the raider
+(24 won of 42 each, one lost before and none with it) and 1 worse (20).
+
+**No harm elsewhere.** All four settings on, from the start, every map, both
+seats, 3 seeds, won, lost, drawn: the turtle 40-0-8 before and 40-1-7 now,
+the raider as it was 26-2-20 and 25-0-23. (The game lost, EISFREI as P2, was
+won with 64 HP left before; ten more seeds of that seat gave 9-0-1 before
+and 7-0-3 with the first three.) 19 of the owner's server games taken over
+at 30:00, the turtle for them, 2 starts, 20 minutes: 3-4-31 before, 3-3-32
+with the first three. So it falls less often late in a game; it wins no more
+often. Against the CPU only the SUPPLY's rule applies: 128-0 at TYPE A; at C
+and D on a human's pad it still loses, as before (96 games a seat: 15 lost
+as P1 and 30 as P2, before 15 and 30).

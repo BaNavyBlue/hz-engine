@@ -63,8 +63,10 @@
  * about (paths_round). 16 (session 84): the CAPTURES patch, the fixes'
  * bit 12. 17 (session 95): no frame changed, but the tile sheets are out of
  * the game (docs/hackable.md, step 3, piece 7), so what both the assets'
- * hash and the display's in a split-screen game are made of did. */
-#define NET_GAME_CODE 17
+ * hash and the display's in a split-screen game are made of did. 18
+ * (session 97): with the SUPPLY patch a SUPPLY boxed in serves what is in
+ * its reach, and gives up a customer it doesn't get to. */
+#define NET_GAME_CODE 18
 
 #define NET_RING       256      /* frames of pads kept a side */
 #define NET_HASH_EVERY 60       /* a state hash a second */

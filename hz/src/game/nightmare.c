@@ -51,11 +51,12 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
       "(session 70) ... against a human, one driving on when DRIVE's " \
       "frames are up followed this many frames more at most: run dry " \
       "before it hits the HQ, it fails (0 not followed)") \
-    X(REGION,        region,        1, \
+    X(REGION,        region,        2, \
       "(session 70) 1: against a human, an attack unit never put down " \
       "where no ground joins it to the enemy HQ: going down so blind, a " \
       "TAX-52 is ordered to stand guard there, anything else is a guard " \
-      "at home") \
+      "at home; (session 97) 2: nor, with PATHS, where its field has no " \
+      "way to the HQ (a slope it can't climb between)") \
     X(BAIL_HP,       bail_hp,       64, \
       "(session 68) carrying, hit and under this much HP: the unit put " \
       "down where the jet is, if it can be (0 never)") \
@@ -508,6 +509,13 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
       "(session 74) against a human, a SUPPLY kept by its HQ once this " \
       "many of its standing units there are under a quarter of their " \
       "ammunition or missiles (0 never)") \
+    X(SUPPLY_MORE,   supply_more,   4, \
+      "(session 97) ... and another for every this many of them short " \
+      "(0: one alone)") \
+    X(TRUCK_FREE,    truck_free,    1, \
+      "(session 97) against a human, 1: a SUPPLY that gave up a unit in " \
+      "its reach (hemmed in, or a slope between) is lifted for it too, " \
+      "as for one out of its reach (0 as before)") \
     X(REPAIR,        repair,        2, \
       "(session 74) ... and, in a game with the REPAIR patch, a repair " \
       "truck once this many of them are under three quarters of their " \
@@ -526,6 +534,11 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
       "before the enemy's, and nobody's out of CAPTURE_REACH too while " \
       "the enemy has no attack unit out (0: the enemy's 100 px sooner, " \
       "as before)") \
+    X(CAPTURE_NEAREST, capture_nearest, 2, \
+      "(session 97) against a human, 1: nobody's outposts taken in the " \
+      "order of their way from its nearest base (0: the nearest the " \
+      "enemy HQ first, as before); 2: only those out of CAPTURE_REACH, " \
+      "after the others") \
     X(CAPTURE_ROBOT, capture_robot, 1, \
       "(session 75) against a human, 1: no INFANTRY sent at an outpost " \
       "not its own that his mech stood by on foot in the last minute, " \
@@ -4375,8 +4388,12 @@ static int pick_capture_of(const Nm *n, bool free_only)
              * enemy's first */
             score = d - (post_theirs(n, i) ? 256 : 0);
         }
-        if (free_only) {
+        if (free_only || (nobody_first && nobodys
+                          && g_param[P_CAPTURE_NEAREST] == 1)) {
             score = d;
+        } else if (nobody_first && nobodys && d > reach
+                   && g_param[P_CAPTURE_NEAREST] == 2) {
+            score = 0x8000 + d;
         } else if (nobody_first && !nobodys) {
             score += 0x10000;   /* (session 75) nobody's first */
         }
@@ -5130,6 +5147,33 @@ static const NmRegion *region_of(const Nm *n, int type)
     return rg;
 }
 
+/* (Session 97, P_REGION 2) Has PATHS's field a way to the enemy HQ from
+ * the unit's (x, y), or is that in its gun's reach already (NM_WATCH_HQ
+ * px)? In the owner's game of 25 December (ABGRUND, the server's AI P1)
+ * P2's SAM-42s kept the jet from every drop the atlas passes, and
+ * atlas_ring took places the atlas hadn't tried, at the foot of slopes
+ * that push at 960 where a TAX-52 has 384: of its 18 tanks that ran dry
+ * with shells left, 13 had gone down where the field has no way. Over all
+ * the maps and both sides it has none from 1 of the 29,637 blocks the
+ * atlas passes (one in reach), and from 1,325 of the 1,439 it didn't try
+ * on ABGRUND as P1. */
+static bool way_ok(const Nm *n, int type, int x, int y)
+{
+    if (!(n->g->fixes & HZ_FIX_PATHS)) {
+        return true;
+    }
+    HzUnit at = { 0 };
+    at.type = (u8)type;
+    at.max_speed = unit_stats_for(n->g, (u8)type)->speed;
+    at.x = (s16)x;
+    at.y = (s16)y;
+    const HzPost *hq = post(n, enemy_hq(n));
+    int size = unit_stats_for(n->g, (u8)type)->size;
+    return chebyshev(x + size / 2 - hq->x, y + size / 2 - hq->y)
+               <= NM_WATCH_HQ
+           || paths_cost(n->g, &at, enemy_hq(n)) != PATHS_NO_WAY;
+}
+
 /* (Session 70, P_REGION) Could a unit of `type` put down with the mech at
  * (gx, gy) get to the enemy HQ by ground at all? It or a place next to it
  * on the region (a unit put down on a tile it can't stand on may still
@@ -5139,8 +5183,11 @@ static bool region_ok(const Nm *n, int type, int gx, int gy)
     if (!g_param[P_REGION] || !vs_human(n)) {
         return true;
     }
-    const NmRegion *rg = region_of(n, type);
     int half = (0x20 - unit_stats_for(n->g, (u8)type)->size) >> 1;
+    if (g_param[P_REGION] >= 2 && !way_ok(n, type, gx + half, gy + half)) {
+        return false;
+    }
+    const NmRegion *rg = region_of(n, type);
     int tx = (gx + half + 4) >> 3, ty = (gy + half + 4) >> 3;
     for (int y = ty - 1; y <= ty + 1; y++) {
         for (int x = tx - 1; x <= tx + 1; x++) {
@@ -5288,7 +5335,9 @@ static bool atlas_ring(Nm *n, int x, int y, int reach, s16 *ox, s16 *oy)
                     int av = atlas_at(a, (px + 16) >> 5, (py + 16) >> 5);
                     if (av == NM_ATLAS_BAD || !landable(n, px, py)
                         || mech_ground_at(n->g, n->m, (s16)px, (s16)py)
-                           != 0) {
+                           != 0
+                        || (g_param[P_REGION] >= 2
+                            && !carried_region_ok(n, px, py))) {
                         continue;
                     }
                     *ox = (s16)px;
@@ -7838,10 +7887,22 @@ static int home_trucks(const Nm *n, int type)
 static bool supply_wanted(const Nm *n)
 {
     const HzUnit *at;
-    return g_param[P_SUPPLY] > 0 && vs_human(n) && g_param[P_STYLE] != 1
-           && (shop_types(n->g) & (1u << UNIT_SUPPLY))
-           && wall_short(n, &at) >= g_param[P_SUPPLY]
-           && home_trucks(n, UNIT_SUPPLY) == 0;
+    if (g_param[P_SUPPLY] <= 0 || !vs_human(n) || g_param[P_STYLE] == 1
+        || !(shop_types(n->g) & (1u << UNIT_SUPPLY))) {
+        return false;
+    }
+    int want = wall_short(n, &at);
+    if (want < g_param[P_SUPPLY]) {
+        return false;
+    }
+    /* (session 97, P_SUPPLY_MORE) the owner's game of 25 December
+     * (ABGRUND): one SUPPLY for a wall of 18 SAM-42s, stuck from 53:20
+     * (unit_ai.c), and from 90:00 not a missile among them */
+    int most = 1;
+    if (g_param[P_SUPPLY_MORE] > 0) {
+        most += want / g_param[P_SUPPLY_MORE];
+    }
+    return home_trucks(n, UNIT_SUPPLY) < most;
 }
 
 /* A repair truck: P_REPAIR of them hurt, and none there (the shop sells
@@ -7900,6 +7961,20 @@ static bool truck_wanted_by(const Nm *n, const HzUnit *u, int type)
                                    : hurt_vehicle(n, u));
 }
 
+/* (Session 97, P_TRUCK_FREE) A SUPPLY 5 s and more on its way to one
+ * customer; and is u one it gave up, or is giving up? */
+static bool truck_stuck(const HzUnit *t)
+{
+    return g_param[P_TRUCK_FREE] && t->ai.stuck >= 25;
+}
+
+static bool truck_gave_up(const HzUnit *t, const HzUnit *u)
+{
+    return g_param[P_TRUCK_FREE]
+           && (u->ai.supply_wait != 0
+               || (truck_stuck(t) && ref_eq(t->ai.customer_id, unit_ref(u))));
+}
+
 static bool truck_lift_next(Nm *n)
 {
     HzNightmare *s = n->s;
@@ -7917,7 +7992,9 @@ static bool truck_lift_next(Nm *n)
             || chebyshev(ucx(t) - hq->x, ucy(t) - hq->y)
                > g_param[P_WALL_R] + 128 + 200
             || (t->type == UNIT_SUPPLY
-                && (t->ai.docked || !ref_is_none(t->ai.customer_id)))) {
+                && (t->ai.docked
+                    || (!ref_is_none(t->ai.customer_id)
+                        && !truck_stuck(t))))) {
             continue;
         }
         /* its search: a SUPPLY's 200 px, a repair truck's 400, less a
@@ -7929,7 +8006,8 @@ static bool truck_lift_next(Nm *n)
             if (u == t || !truck_wanted_by(n, u, t->type)) {
                 continue;
             }
-            if (chebyshev(ucx(u) - ucx(t), ucy(u) - ucy(t)) <= reach) {
+            if (chebyshev(ucx(u) - ucx(t), ucy(u) - ucy(t)) <= reach
+                && !(t->type == UNIT_SUPPLY && truck_gave_up(t, u))) {
                 near = true;
                 continue;
             }

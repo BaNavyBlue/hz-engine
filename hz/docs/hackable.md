@@ -1386,10 +1386,10 @@ full-colour picture, and nothing else is kept of it in `assets/`.
 - *The checks* read the cartridge's tiles from its image (`tools/old_tiles.c`;
   `hz.md`, or the one `HZ_ROM` names, which `make ROM=` passes on), so
   `artcheck` and `loop` need it assembled.
-- *Three texts still name old files* in their headers: `screens/hud_frame.txt`
+- *Three texts named old files* in their headers: `screens/hud_frame.txt`
   and `ending/story_p1.txt`, `story_p2.txt`. The network game's id covers
-  them, so they wait until it next changes for another reason (a note in both
-  extractors).
+  them, so they waited until it changed for another reason: mended in session
+  97, with `NET_GAME_CODE` 18.
 
 *The proof.* The network game's id is what it was, 202F31D68CCEC6D2, and
 `NET_GAME_CODE` stays 17: nothing to install on the server. The game's own

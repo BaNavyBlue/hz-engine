@@ -23,7 +23,7 @@
  *              [--check-crowd] [--check-hits] [--toggle N] [--trucks N]
  *              [--png PREFIX --png-at F[,F...]]
  *              [--delay1 N] [--delay2 N] [--ahead] [--seen S]
- *              [--replay FILE --takeover FRAME [--shadow]]
+ *              [--replay FILE --takeover FRAME [--shadow|--ghost]]
  *              [--put SIDE,TYPE,ORDER,X,Y,EVERY[,SPAN[,FROM]]]
  *              [--drain SIDE,EVERY[,FROM[,HURT]]]
  *     hz_arena ASSETS --info
@@ -105,6 +105,16 @@
  * RNG reseeded there from --seed; --frames counts from its start. With
  * --shadow a bot side thinks before the takeover too, its pad thrown away
  * (the recorded one played): the trace then tells what it would do.
+ * (Session 97) With --ahead and the side's --delay, --shadow thinks as the
+ * server's AI did, ahead on a copy from the recorded pads: the game of 25
+ * December (--delay1 6 --ahead --seen 1) came out with 71 of the 77 counts
+ * of its own N line in the server's log, the others within 1% or one off.
+ * Without --ahead it thinks at the pass the pad is read in and drifts off
+ * (N lines nothing like the server's).
+ * (Session 97) --ghost: with --replay and --takeover past the end, a bot
+ * side plays from the start itself, the other side's pad the recording's
+ * all along: how it does against a person's own opening. The pads don't
+ * answer what it does, so it says something for the first minutes only.
  * (Session 73) --put SIDE,TYPE,ORDER,X,Y,EVERY[,SPAN[,FROM]]: every EVERY
  * frames (from frame FROM on; after a takeover, with --replay) a unit of
  * SIDE's (1 or 2) appears at (X, Y), its x up to SPAN px either side by
@@ -270,6 +280,8 @@ typedef struct {
      * sides then the kinds named */
     HzReplay *rep;
     int   takeover;
+    bool  ghost;                /* --ghost: a bot side plays from the start
+                                   against the recording's other pad */
     bool  shadow;               /* --shadow: a bot side thinks before it */
 
     unsigned long long reseed;  /* the RNG's at the takeover */
@@ -615,6 +627,23 @@ static void trace_line(HzGame *g, Arena *a)
                             u->ai.target_id.kind, u->ai.target_id.side,
                             u->ai.target_id.slot, u->ai.target_dir,
                             u->ai.shot_out, u->fire_delay);
+                    if (u->type == 4) {
+                        /* (session 97) a SUPPLY's customer (its slot, -1
+                         * none), docked, the one it passes over, its hold,
+                         * what blocks it, its state, the detour left, its
+                         * speed */
+                        fprintf(a->trace, "{c%d k%u n%d h%u b%u s%u d%u v%u}",
+                                ref_is_none(u->ai.customer_id)
+                                    ? -1 : (int)u->ai.customer_id.slot,
+                                u->ai.docked,
+                                ref_is_none(u->ai.skip_id)
+                                    ? -1 : (int)u->ai.skip_id.slot,
+                                u->ai.hold, u->blocked, u->ai.state,
+                                u->ai.detour_left, u->speed);
+                    }
+                    if (u->flags & UNIT_HELD) {
+                        fprintf(a->trace, "{held v%u}", u->speed);
+                    }
                 }
             }
         }
@@ -1071,6 +1100,9 @@ static bool replay_frame(HzGame *g, Arena *a)
     }
     if ((int)f == a->takeover) {
         g->rng_seed ^= (u32)(a->reseed * 0x9E3779B9u);
+        g->supply_stuck_off = false;    /* (session 97) today's SUPPLY from
+                                           here, whatever it was recorded
+                                           with */
         return false;
     }
     if (!replay_feed(a->rep, g, f)) {
@@ -1089,12 +1121,14 @@ static void on_mech(HzGame *g, int p, bool after, void *user)
     if (after || !on_pad(a->kind[p])) {
         return;
     }
-    if (a->rep != NULL && a->frames - 1 < a->takeover) {
+    if (a->rep != NULL && !a->ghost && a->frames - 1 < a->takeover) {
         if (a->shadow) {
             /* (session 68) thinking alongside, its pad not used: the
              * trace tells what it would have done */
             u8 pad = g->mech[p].pad;
-            nightmare_think(g, p);
+            if (!a->ahead) {
+                nightmare_think(g, p);
+            }
             g->mech[p].pad = pad;
         }
         return;                 /* the recording's pad */
@@ -1114,6 +1148,32 @@ static void on_mech(HzGame *g, int p, bool after, void *user)
 static void arena_choose(HzGame *g, Arena *a)
 {
     static u8 pads[2][ARENA_QUEUE + 1];
+    if (a->rep != NULL && a->shadow && a->ahead
+        && a->frames - 1 < a->takeover) {
+        /* (session 97) --shadow with --ahead: as the server's AI thought,
+         * on a copy run on by its delay from the recorded pads -- its own
+         * as sent, the rival's as far as --seen -- the pad thrown away */
+        for (int p = 0; p < 2; p++) {
+            if (!a->queued[p]) {
+                continue;
+            }
+            int d = a->delay[p];
+            for (int s = 0; s < 2; s++) {
+                for (int i = 0; i <= d; i++) {
+                    int k = i;
+                    if (s != p && a->seen >= 0 && i >= a->seen) {
+                        k = (a->seen > 0) ? a->seen - 1 : 0;
+                    }
+                    u32 at = (u32)(a->frames - 1 + k);
+                    pads[s][i] = (at < a->rep->frames)
+                                 ? (u8)(a->rep->pads[at] >> (s * 8)) : 0;
+                }
+            }
+            const u8 *const rec[2] = { pads[0], pads[1] };
+            nightmare_think_ahead(g, p, d, rec);
+        }
+        return;
+    }
     for (int p = 0; p < 2; p++) {
         if (!a->queued[p]) {
             continue;
@@ -1400,6 +1460,10 @@ int main(int argc, char **argv)
         }
         if (strcmp(arg, "--check-crowd") == 0) {
             a->check_crowd = true;
+            continue;
+        }
+        if (strcmp(arg, "--ghost") == 0) {
+            a->ghost = true;
             continue;
         }
         if (strcmp(arg, "--shadow") == 0) {

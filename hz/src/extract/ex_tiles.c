@@ -358,21 +358,17 @@ bool ex_tiles(HzEx *x)
         return false;
     }
 
-    /* The network game's id covers this file's text, its header too: it
-     * names tiles/hud.png and tiles/font.png, which are gone (session 96;
-     * they are HUDTiles and FontTiles in art/), until the id next changes
-     * for another reason. */
+    /* The network game's id covers this file's text, its header too. */
     ExBuf b;
     exb_init(&b);
     exb_header(&b, "The HUD strip (HUDFrameTiles): window rows 0-3, 40 "
                    "nametable words");
     exb_header(&b, "a row, in hex. Screen_InitGame writes them to the "
                    "window plane. The");
-    exb_header(&b, "tiles are VRAM tile numbers: $500-$5FF tiles/hud.png, "
-                   "$6B1-$6FF");
-    exb_header(&b, "tiles/font.png. hud_frame.png is a picture of it; "
-                   "editing it");
-    exb_header(&b, "changes nothing.");
+    exb_header(&b, "tiles are VRAM tile numbers: $500-$5FF HUDTiles, "
+                   "$6B1-$6FF FontTiles.");
+    exb_header(&b, "The picture the game draws over them is "
+                   "art/screens/hud_frame/.");
     for (u32 r = 0; r < 4; r++) {
         for (u32 c = 0; c < 40; c++) {
             exb_printf(&b, (c == 0) ? "%04X" : " %04X",

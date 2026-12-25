@@ -680,16 +680,13 @@ def extract_tiles(rom, root):
             for r in range(4)]
     folder = os.path.join(root, 'screens')
     os.makedirs(folder, exist_ok=True)
-    # The network game's id covers this file's text, its header too: it
-    # names tiles/hud.png and tiles/font.png, which are gone (session 96),
-    # until the id next changes for another reason. So do the stories'
-    # headers (extract_ending) story_font.png.
+    # The network game's id covers this file's text, its header too, and
+    # the stories' (extract_ending).
     write_text(os.path.join(folder, 'hud_frame.txt'), [
         'The HUD strip (HUDFrameTiles): window rows 0-3, 40 nametable words',
         'a row, in hex. Screen_InitGame writes them to the window plane. The',
-        'tiles are VRAM tile numbers: $500-$5FF tiles/hud.png, $6B1-$6FF',
-        'tiles/font.png. hud_frame.png is a picture of it; editing it',
-        'changes nothing.',
+        'tiles are VRAM tile numbers: $500-$5FF HUDTiles, $6B1-$6FF FontTiles.',
+        'The picture the game draws over them is art/screens/hud_frame/.',
     ], [' '.join(hexw(w) for w in row) for row in rows])
 
     # (Session 88) Its picture, as the window shows the cells: each a tile
@@ -1362,7 +1359,7 @@ def extract_ending(rom, root):
             'The endings\' story (%s), %s:' % (label, who),
             '22 lines of up to 38 characters, scrolled up over the picture.',
             'Spaces at the end of a line are added back; {XX} is a code of the',
-            'story font (story_font.png) with no character of its own.',
+            'story font (art/fonts/story/) with no character of its own.',
         ], rows)
 
     a = rom.at('StaffText')

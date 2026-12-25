@@ -106,9 +106,7 @@ static bool story(HzEx *x, const char *rel, const char *label, u32 a,
     if (t == NULL) {
         return false;
     }
-    /* (the header names story_font.png, now art/fonts/story/story.png: the
-     * network game's id covers this file's text, so it stays until the id
-     * next changes for another reason; session 96) */
+    /* (the network game's id covers this file's text, its header too) */
     ExBuf b;
     exb_init(&b);
     char line[200];
@@ -118,7 +116,7 @@ static bool story(HzEx *x, const char *rel, const char *label, u32 a,
                    "picture.");
     exb_header(&b, "Spaces at the end of a line are added back; {XX} is a "
                    "code of the");
-    exb_header(&b, "story font (story_font.png) with no character of its "
+    exb_header(&b, "story font (art/fonts/story/) with no character of its "
                    "own.");
     for (int n = 0; n < 22; n++) {
         const u8 *r = t + n * 0x28;

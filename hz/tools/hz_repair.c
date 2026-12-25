@@ -24,6 +24,14 @@
  *           leaves the records): they wait; put down, they come to it
  *   full    (without UNITS) the side's 50 units: no man comes out, and
  *           nothing breaks
+ *   boxed   (session 97; the SUPPLY's, with its own patch) a SUPPLY on a
+ *           detour and hemmed in on all eight sides: an empty SAM-42
+ *           against it is filled; as a recording made before has it,
+ *           never (shown with UNITS only: without it there is room to
+ *           shuffle)
+ *   shut    two empty SAM-42s in the middle of a block, nearest a SUPPLY,
+ *           and a third it can reach: the third is filled (before, it went
+ *           from the one to the other of the two)
  *
  * Every scene (default: all) is played on the map (default 4, STADT) with
  * the PATCHES page's default and REPAIR, then with UNITS too (the grid's
@@ -54,6 +62,8 @@ typedef struct {
     bool    fly;                /* P1's jet to the scene's middle */
     bool    fly_always;         /* (--png: every scene's, to see it) */
     HzPad   pad;                /* P1's buttons, as a scene holds them */
+    bool    old_supply;         /* the SUPPLY's scenes as a recording made
+                                   before session 97 plays them */
     const char *shot;           /* --png: a picture of the next frame, by
                                    this name */
 } Run;
@@ -829,6 +839,99 @@ static bool scene_full(Run *r)
     return true;
 }
 
+/* (Session 97) The SUPPLY boxed in: unit_ai.c, SUPPLY_GIVE_UP. */
+static void boxed_once(Run *r, bool old, int *took)
+{
+    HzGame *g = r->g;
+    int step = units_unlimited(g) ? 25 : 32;
+    g->supply_stuck_off = old;
+    HzUnit *truck = put(r, 0, UNIT_SUPPLY, ORDER_SUPPLY, 200, 100, -1);
+    HzUnit *sam = NULL;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            if (dx == 0 && dy == 0) {
+                continue;
+            }
+            bool is_sam = dx == 1 && dy == 0;
+            HzUnit *u = put(r, 0, is_sam ? UNIT_SAM : UNIT_TAX, ORDER_STAND,
+                            200 + dx * step, 100 + dy * step, -1);
+            if (is_sam) {
+                sam = u;
+            }
+        }
+    }
+    HzUnit *far = put(r, 0, UNIT_SAM, ORDER_STAND, 340, 100, -1);
+    far->missiles = 0;
+    sam->missiles = 0;
+    truck->ai.customer_id = unit_ref(far);
+    truck->ai.hold = 0xFF;
+    truck->ai.detour_left = 4;
+    truck->ai.detour_step = 1;
+    WAIT(r, 1800, sam->missiles == unit_stats_for(g, UNIT_SAM)->missiles,
+         *took);
+}
+
+static bool scene_boxed(Run *r)
+{
+    int took;
+    boxed_once(r, r->old_supply, &took);
+    if (r->old_supply) {
+        if (took >= 0) {
+            FAIL("as recorded before, the SAM-42 against it filled after "
+                 "%.1f s", took / 60.0);
+        }
+        say("ok   %s: as recorded before, 30 s and nothing filled\n",
+            r->scene);
+        return true;
+    }
+    if (took < 0) {
+        FAIL("the SAM-42 against it still empty 30 s on");
+    }
+    say("ok   %s: the SAM-42 against it filled in %.1f s\n", r->scene,
+        took / 60.0);
+    return true;
+}
+
+static bool scene_shut(Run *r)
+{
+    HzGame *g = r->g;
+    int step = units_unlimited(g) ? 25 : 32;
+    HzUnit *in[2] = { NULL, NULL };
+    g->supply_stuck_off = r->old_supply;
+    for (int j = 0; j < 4; j++) {
+        for (int i = 0; i < 4; i++) {
+            bool inner = i == 1 && (j == 1 || j == 2);
+            HzUnit *u = put(r, 0, inner ? UNIT_SAM : UNIT_TAX, ORDER_STAND,
+                            140 + i * step, 60 + j * step, -1);
+            if (inner) {
+                u->missiles = 0;
+                in[j - 1] = u;
+            }
+        }
+    }
+    HzUnit *third = put(r, 0, UNIT_SAM, ORDER_STAND, 80, 200, -1);
+    third->missiles = 0;
+    put(r, 0, UNIT_SUPPLY, ORDER_SUPPLY, 80, 96, -1);
+    int took;
+    WAIT(r, 5400, third->missiles == unit_stats_for(g, UNIT_SAM)->missiles,
+         took);
+    if (r->old_supply) {
+        if (took >= 0) {
+            FAIL("as recorded before, the third filled after %.1f s",
+                 took / 60.0);
+        }
+        say("ok   %s: as recorded before, 90 s and the third still empty\n",
+            r->scene);
+        return true;
+    }
+    if (took < 0) {
+        FAIL("the third still empty 90 s on (the two shut in: %u and %u "
+             "missiles)", in[0]->missiles, in[1]->missiles);
+    }
+    say("ok   %s: the third filled in %.1f s\n", r->scene, took / 60.0);
+    return true;
+}
+
 typedef struct {
     const char *name;
     bool (*play)(Run *r);
@@ -840,7 +943,8 @@ static const Scene SCENES[] = {
     { "self", scene_self },   { "drive", scene_drive },
     { "alarm", scene_alarm }, { "wreck", scene_wreck },
     { "crew", scene_crew },   { "lift", scene_lift },
-    { "full", scene_full }
+    { "full", scene_full },
+    { "boxed", scene_boxed }, { "shut", scene_shut }
 };
 
 int main(int argc, char **argv)
@@ -909,8 +1013,23 @@ int main(int argc, char **argv)
                 return 1;
             }
             played++;
+            r->old_supply = false;
             if (!SCENES[k].play(r)) {
                 failed++;
+            }
+            /* (without UNITS the units stand 32 px apart, and a SUPPLY has
+             * room to shuffle between them till its detour runs out: boxed
+             * can't show the old fault there) */
+            if ((SCENES[k].play == scene_boxed && (fixes & HZ_FIX_UNITS))
+                || SCENES[k].play == scene_shut) {
+                r->old_supply = true;
+                if (!start(r, &game, &video, &assets, map, fixes)) {
+                    return 1;
+                }
+                played++;
+                if (!SCENES[k].play(r)) {
+                    failed++;
+                }
             }
         }
     }

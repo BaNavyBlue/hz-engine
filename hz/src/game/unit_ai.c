@@ -2129,12 +2129,26 @@ static void find_customer(Ai *a)
  *    (units.c);
  *  - the customer's home is left alone.
  * The original's evade and the detour (when stuck facing its way) are
- * kept. */
+ * kept.
+ * (Session 97) Two ways it stopped for good, both in the owner's game of
+ * 25 December (ABGRUND): a detour counts down only as it moves, so one it
+ * began and then stood hemmed in on all sides never ended, and on a detour
+ * it looked at nothing -- the AI's stood 35 minutes so, an empty SAM-42
+ * against its side, the owner's fourth 21; and with a route the
+ * ground didn't let it drive (a slope pushing it back) it tried the one
+ * customer for 18. Now it serves what is in its reach on a detour too, and
+ * a customer it hasn't got to in SUPPLY_GIVE_UP updates, or has no route
+ * to, is left for SUPPLY_WAIT (before, one alone was passed over: between
+ * two shut in it went from the one to the other). */
 
 #define SUPPLY_REACH  0x10      /* px between the two boxes: the
                                    original's bumper ($C) and a few px */
 #define SUPPLY_SEARCH 0xC8      /* px (the larger axis): the original's
                                    give-up distance */
+#define SUPPLY_GIVE_UP 75       /* (session 97) updates on its way to one
+                                   customer (15 s: its search is 13 of
+                                   straight driving), */
+#define SUPPLY_WAIT   150       /* and updates that one is then left (30 s) */
 
 /* The gap between two units' boxes on one axis (negative: overlapping). */
 static int box_gap(s16 a, u8 a_size, s16 b, u8 b_size)
@@ -2644,6 +2658,7 @@ static void supply_dock_fixed(Ai *a, HzUnit *c)
     u->ai.hold = 0xFF;
     u->ai.docked = true;
     u->ai.skip_id = ref_none();
+    u->ai.stuck = 0;
     u->ai.route_going = false;
     u->ai.customer_speed = (u8)c->speed;
     c->speed = 0;
@@ -2681,6 +2696,24 @@ static void supply_serve_fixed(Ai *a)
     stop(u);
 }
 
+/* (Session 97) Its customer given up: left for a while, by every SUPPLY of
+ * its side. */
+static void supply_give_up(Ai *a)
+{
+    HzUnitAI *ai = &a->u->ai;
+    HzUnit *c = ref_unit_ptr(a->g, ai->customer_id);
+    if (c != NULL) {
+        c->ai.supply_wait = SUPPLY_WAIT;
+    }
+    ai->customer_id = ref_none();
+    ai->stuck = 0;
+    ai->hold = 0;
+    ai->detour_left = 0;
+    ai->detour_step = 0;
+    ai->route_going = false;
+    stop(a->u);
+}
+
 /* On the way to the customer: dock with it, or with any needy unit, as
  * soon as one is in reach; drop it once it no longer wants serving (full,
  * gone, carried, another SUPPLY's). Else head for it; stopped against
@@ -2701,7 +2734,12 @@ static void supply_approach_fixed(Ai *a)
         supply_dock_fixed(a, here);
         return;
     }
-    if (!route_find(a, cu)) {
+    if (!a->g->supply_stuck_off
+        && (++ai->stuck >= SUPPLY_GIVE_UP || !route_find(a, cu))) {
+        supply_give_up(a);              /* (session 97) */
+        return;
+    }
+    if (a->g->supply_stuck_off && !route_find(a, cu)) {
         ai->skip_id = ai->customer_id;  /* no way there: another */
         ai->customer_id = ref_none();
         ai->hold = 0;
@@ -2793,6 +2831,20 @@ static void order_supply_fixed(Ai *a)
             }
             return;
         }
+        if (!a->g->supply_stuck_off) {
+            /* (session 97) it isn't getting on: what is in its reach */
+            HzUnit *by = needy_in_reach(a);
+            if (by != NULL) {
+                ai->detour_left = 0;
+                ai->detour_step = 0;
+                supply_dock_fixed(a, by);
+                return;
+            }
+            if (++ai->stuck >= SUPPLY_GIVE_UP) {
+                supply_give_up(a);
+                return;
+            }
+        }
         u8 h = dir_step(u->dir, ai->detour_step);
         u->turn_to = h;
         u->aim_dir = h;
@@ -2831,7 +2883,8 @@ static void find_customer_fixed(Ai *a)
     u32 slots = side_slots(a->g, a->team);
     for (u32 i = 0; i < slots; i++) {
         const HzUnit *c = unit_at(a->g, a->team, i);
-        if (!wants_supply(a, c) || ref_eq(unit_ref(c), ai->skip_id)) {
+        if (!wants_supply(a, c) || ref_eq(unit_ref(c), ai->skip_id)
+            || c->ai.supply_wait != 0) {
             continue;
         }
         u16 d;
@@ -2840,6 +2893,9 @@ static void find_customer_fixed(Ai *a)
             best = c;
             best_d = d;
         }
+    }
+    if (best != NULL && !ref_eq(unit_ref(best), ai->customer_id)) {
+        ai->stuck = 0;
     }
     ai->customer_id = (best != NULL) ? unit_ref(best) : ref_none();
 }
@@ -3767,6 +3823,9 @@ static void update_group(HzGame *g, int group)
             }
             if (u->ai.mend_wait != 0) {
                 u->ai.mend_wait--;      /* (session 72) REPAIR */
+            }
+            if (u->ai.supply_wait != 0) {
+                u->ai.supply_wait--;    /* (session 97) */
             }
             unit_think(&a);
             if (!(u->flags & UNIT_ACTIVE)) {

@@ -593,6 +593,10 @@ enum {
  * units go round them: a recording made before plays without
  * (HzGame.paths_round_off). */
 #define HZ_ROUND_CODE 15
+/* (Session 97) ... and of the first whose SUPPLY, with the SUPPLY patch,
+ * serves what is in its reach while it is boxed in and gives up a
+ * customer it doesn't get to (HzGame.supply_stuck_off). */
+#define HZ_SUPPLY_CODE 18
 
 /* What the unit AI (unit_ai.c) keeps for a unit. On the 68k these are
  * the record's bytes +$38-$4F, where several orders reuse the same bytes
@@ -657,12 +661,16 @@ typedef struct {
                                hit), counted down while none is near */
     u8    stuck;            /* updates on its way: a mechanic's to a
                                vehicle or back to his truck, a truck's to
-                               a vehicle */
+                               a vehicle, (session 97) a SUPPLY's to its
+                               customer */
     bool  working;          /* a mechanic's: mending this update (his
                                sprite steps on the spot) */
     u8    mend_wait;        /* any unit's: updates left in which no
                                mechanic or truck comes for it (one found
                                no way to it) */
+    u8    supply_wait;      /* (session 97) any unit's: updates left in
+                               which no SUPPLY sets off for it (one gave
+                               it up); one in reach serves it still */
     /* (Session 83) PATHS: a way round the units standing in its way
      * (paths_round), the places (tiles) it drives at in turn, for goal
      * round_post; and how long it has stood. */
@@ -1101,6 +1109,9 @@ struct HzGame {
      * (paths_round), so it plays as it was played. replay_apply_start sets
      * it; game_init clears it. */
     bool         paths_round_off;
+    /* (Session 97) Likewise one made before a SUPPLY got out of being
+     * boxed in (NET_GAME_CODE 17 or less): it doesn't. */
+    bool         supply_stuck_off;
     /* (Session 57) Which AI plays a CPU side (HZ_BRAIN_*): the
      * original's (mech_ai.c) or the nightmare AI (nightmare.c). The host
      * sets it per side; game_init leaves both the original's. */

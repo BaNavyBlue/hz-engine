@@ -201,8 +201,8 @@ jobs:
              Drop it onto its window. It makes the game's files from it (a second or two) and the game starts.
              Nothing else is needed.
 
-          Updating from an earlier version: unpack it into a new folder. Put over v0.1.9's it works as it is.
-          Put over an older one than that, it keeps the files that version made: it can't load them, or it plays
+          Updating from an earlier version: unpack it into a new folder.
+          Put over an older version's, it keeps the files that version made: it can't load them, or it plays
           but finds nobody in network games. Delete
           `hz/assets/data/units.json` and start it again, and it makes them anew from your image.
 

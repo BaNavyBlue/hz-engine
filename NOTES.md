@@ -649,6 +649,53 @@ v0.1.9's:
 * **Identity:** as before; none of the owner's words in the changed files.
 * **The release:** `v0.1.10`.
 
+### The sync of 2026-12-25 (v0.1.11)
+
+From the private tree's commit "A SUPPLY works loose, and the nightmare AI
+keeps its launchers filled ...", the one after v0.1.10's:
+
+* **With the SUPPLY patch, a SUPPLY that is hemmed in works loose:** it
+  serves what is in its reach, and leaves a customer it doesn't get to in
+  15 s alone for 30 s. A recording of an earlier version plays as it was
+  played.
+* **The nightmare AI** keeps its launchers filled, puts no attack unit down
+  where no way leads to the enemy HQ, and takes the outposts near its own
+  bases first (`hz/docs/nightmare.md`).
+* **`NET_GAME_CODE` 18, and another network id:** it plays only with its
+  own kind, and meets the server's AI once the server has the AI built from
+  the same private commit.
+
+* **The sync:** 293 files, the author's name put as "the owner" 242 times,
+  and nothing left for its checks to refuse; 16 files changed under `hz/`.
+* **The files:** `hz_assets IMAGE` made 719; with the port's own five, 724.
+  Four differ from v0.1.10's, all text: the two endings' stories and
+  `screens/hud_frame.txt`, whose headers named old files, and `README.md`.
+  `tools/assets.sha256` written again from them: the private commit's assets
+  are 724 of 724 as it. The network id is `CBD88A3AD14BDBDD`, the private
+  commit's. Four headless runs (the title, ABGRUND, LOCH, VULKAN against the
+  nightmare AI; 1,500 to 2,400 frames, the colour check on, no difference
+  and no pixel undrawn) end on the private build's picture, byte for byte.
+* **Over an older version's folder:** with the files v0.1.10 made it plays,
+  but its network id is another (`BF57A8765EC35F53`: the network id covers
+  the three texts' headers), so it would meet nobody. With
+  `assets/data/units.json` deleted, the packaged game made the files anew
+  over them, and the id is right. The release's notes say so now; they said
+  an update over v0.1.9's works as it is.
+* **The build:** `hz`, `hz_headless`, `hz_assets`, `hz_gameid` and the
+  release's `HerzogZwei.exe` build with no warnings (MSYS2 UCRT64, Q
+  v1.5.4), the exe needing only Windows's own DLLs. This tree's
+  `hz_headless`, `hz_assets`, `hz_gameid`, `hz_server` and `sdl-syntax` with
+  gcc on Ubuntu: none either.
+* **The package:** unzipped into an empty folder and started from another
+  one with a zipped image on its command line, it made the 719 files in its
+  own folder (724 of 724 as proved, no `.part` left) and went on; started
+  again, it didn't make them again. SDL's dummy display, so no window was
+  looked at.
+* **The leak check:** the changed files: only the port's own `README.md`,
+  the same as the private tree's, as it should be.
+* **Identity:** as before; none of the owner's words in the changed files.
+* **The release:** `v0.1.11`.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -673,7 +720,8 @@ v0.1.9's:
    pictures), `v0.1.8` after it (still 16: the lettering and the windows as
    pictures), `v0.1.9` on 2026-12-23 (`NET_GAME_CODE` 17: the old tile sheets
    out of the game), `v0.1.10` on 2026-12-24 (still 17: the old sheets no
-   longer made).
+   longer made), `v0.1.11` on 2026-12-25 (`NET_GAME_CODE` 18: a SUPPLY works
+   loose).
 
 ## Open
 

@@ -381,10 +381,7 @@ side on it.
 nametable words a row (tile in bits 0-10, $800 h-flip, $1000 v-flip,
 $6000 palette line, $8000 priority). `Screen_InitGame` writes it. The tiles
 are `HUDTiles` from $500 up; the picture the game draws over those cells is
-`art/screens/hud_frame/` (session 88). (Its header still names the old
-sheets `tiles/hud.png` and `tiles/font.png`, as the stories' name
-`story_font.png`: the network game's id covers these files' text, so it is
-mended when the id next changes for another reason.)
+`art/screens/hud_frame/` (session 88).
 
 ## data/
 

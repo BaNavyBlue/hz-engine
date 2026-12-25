@@ -205,7 +205,8 @@ in the units built (the results').
 `make repair` (`tools/hz_repair.c`, no ROM): scenes on open ground, each
 with the PATCHES page's default and REPAIR, then with UNITS too (the
 grid's lists checked every frame, no two units overlapping), then with
-PATHS too -- 31 scenes with the shop's without the patch, all pass:
+PATHS too -- 42 scenes with the shop's without the patch and the SUPPLY's
+two (session 97, each played with the rule before it too), all pass:
 
 | Scene | What must happen | Measured (STADT) |
 |---|---|---|
@@ -219,6 +220,8 @@ PATHS too -- 31 scenes with the shop's without the patch, all pass:
 | crew | a man killed | a man short at once, the other in, home, two again 8.9 s later |
 | lift | the truck carried off, its men out | they wait; put down 250 px off, they walk to it and it drives back |
 | full | (without UNITS) the side's 50 units | no man out, nothing breaks |
+| boxed | (the SUPPLY patch) a SUPPLY on a detour, hemmed in on all sides, an empty SAM-42 against it | filled in 0.4 s; by the rule before, never |
+| shut | two empty SAM-42s in the middle of a block, a third the SUPPLY can reach | the third filled in 3.9 s; by the rule before, never |
 
 Whole games (`hz_arena --trucks N`: no AI buys a truck, so every N frames
 each side gets one put down beside one of its vehicles): 12 games of up
