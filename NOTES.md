@@ -725,6 +725,35 @@ a game's start ...", the one after v0.1.11's:
 * **The leak check** and the owner's words: nothing in the changed files.
 * **The release:** `v0.1.12`.
 
+### The sync of 2026-12-26 (v0.1.13)
+
+From the private tree's commit "The nightmare AI attacks sooner on STRAND
+...", the one after v0.1.12's:
+
+* **The nightmare AI** on a human's pad against the CPU at TYPE C and D, on
+  STRAND only: two TAX-52s at home first and attack units from 8 at home on,
+  not 40. Its games against people are what they were.
+* **`NET_GAME_CODE` 18 and the same network id** (`CBD88A3AD14BDBDD`): it
+  plays with v0.1.11, v0.1.12 and the server's AI as it is.
+
+* **The sync:** 293 files, the author's name put as "the owner" 242 times;
+  two files changed under `hz/`: `src/game/nightmare.c`, `docs/nightmare.md`.
+* **The files:** `hz_assets IMAGE` made 719; with the port's own five, 724
+  of 724 as proved (`tools/assets.sha256` unchanged). Four headless runs
+  (the title, ABGRUND, LOCH, VULKAN against the nightmare AI; 1,500 to
+  2,400 frames, the colour check on, no pixel undrawn) end on the private
+  build's picture, byte for byte.
+* **The build:** `hz`, `hz_headless`, `hz_assets`, `hz_gameid` and the
+  release's `HerzogZwei.exe` with no warnings (MSYS2 UCRT64, Q v1.5.4);
+  `hz_headless`, `hz_assets`, `hz_gameid`, `hz_server` and `sdl-syntax` with
+  gcc on Ubuntu: none either.
+* **The package:** unzipped into an empty folder and started from another
+  one with a zipped image on its command line, it made the files in its own
+  folder (724, the proved ones, no `.part` left) and went on; started again,
+  it didn't make them again. SDL's dummy display, so no window was looked at.
+* **The leak check** and the owner's words: nothing in the changed files.
+* **The release:** `v0.1.13`.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -750,7 +779,8 @@ a game's start ...", the one after v0.1.11's:
    pictures), `v0.1.9` on 2026-12-23 (`NET_GAME_CODE` 17: the old tile sheets
    out of the game), `v0.1.10` on 2026-12-24 (still 17: the old sheets no
    longer made), `v0.1.11` on 2026-12-25 (`NET_GAME_CODE` 18: a SUPPLY works
-   loose), `v0.1.12` on 2026-12-26 (still 18: the AI's drive tests).
+   loose), `v0.1.12` on 2026-12-26 (still 18: the AI's drive tests),
+   `v0.1.13` the same day (still 18: the AI on STRAND).
 
 ## Open
 

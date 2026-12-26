@@ -3540,3 +3540,49 @@ A first look at 30 minutes and seeds 1-4 had `HOME_EARLY` halving the
 losses (15 to 7 of 64): cut games and few seeds mislead here. Not tried:
 the mech breaking off a delivery for a boat the moment it opens fire;
 fewer INFANTRY at the start on STRAND, where every base is an island.
+
+## STRAND on TYPE C and D: attacks sooner (session 99)
+
+On a human's pad against the CPU, STRAND only; every other game is as it
+was, the server's AI against people too. `NET_GAME_CODE` stays 18.
+
+**The boat wasn't it.** Session 98's next idea, the mech breaking off a
+delivery the moment a boat fires on its HQ, does nothing: `HQ_ALARM`
+already breaks one off for a boat within 256 px, and 44 of 48 games came
+out the same to the frame, 41 lost with and without. In 14 of the 16 lost
+games with a boat's hit (of 19 lost, seeds 31-42) it had given that boat up
+before the hit (`nofight`: no land by it to fight from, asked when it was
+still out at sea), and it leaves one alone for 30 s wherever it goes. At 86
+of the 236 hits by such a boat there was land by it then. Asked again once
+it has moved 64 px: 41 lost of 48 for 41.
+
+**What took the HQ** in those 19 games was mostly TAX-52s (the worst threat
+for 64% of the HP lost), and 47% went while the mech was on a fight
+already, 59% with it within 200 px of its HQ. Quicker at home changed nothing either: a fight before the guard
+is fetched, repairs cut short, a fight not left for repair or fuel (41 to
+42 lost of 48, each and together).
+
+**What helped.** On TYPE C and D it wants 40 standing at home before an
+attack unit gets its turn (`GARRISON_CPU`); on STRAND it never has them,
+and in the game followed it sent 16 INFANTRY and no attack unit. There
+(`isle_home`: no ground from its HQ to the enemy's, and the map sells
+boats) it now stands two TAX-52s first (`ISLE_EARLY`) and attacks from 8 at
+home on (`ISLE_GARRISON`).
+
+| STRAND, whole hours, both seats | games | lost | won |
+|---|---|---|---|
+| seeds 101-124, C (where it was found) | 48 | 41 to 33 | 5 to 15 |
+| seeds 201-224, C and D | 96 | 64 to 50 | 25 to 46 |
+| seeds 401-440, C and D | 160 | 108 to 88 | 45 to 72 |
+
+The last two are seeds it wasn't found on (p 0.04 and 0.03, avoided
+against new losses). On the other seven maps the same did harm, 16 lost of
+84 to 30, so it is STRAND's alone. ABGRUND's HQs are apart by ground
+nothing drives on; it sells no boats and is left as it was.
+
+**Still open.** STRAND is still lost more often than not on C (57 of 80;
+D 31 of 80), and the other maps' losses are untouched: on session 98's 192
+games, seeds 1-6, 43 lost for 45. Tried on STRAND, C, 48 games, and not
+kept (lost, for 41): `CAPTURE_MIN` 1 43, 2 42; `HOME_EARLY` 2 alone 36, 4
+37; `GARRISON_CPU` 0 33, 8 alone 40; `DEFEND_FIRST` 0 38, 1 40; the
+turtle's style 47.

@@ -156,6 +156,11 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
     X(HOME_EARLY,    home_early,    0, \
       "(session 68) on a human's pad against the CPU on TYPE C and D: " \
       "this many TAX-52s standing at its HQ before any other buy") \
+    X(ISLE_EARLY,    isle_early,    2, \
+      "(session 99) ... and on a sea map (isle_home: STRAND) this many " \
+      "instead") \
+    X(ISLE_GARRISON, isle_garrison, 8, \
+      "(session 99) ... and there this instead of GARRISON_CPU") \
     X(SPOT_COUNT,    spot_count,    0, \
       "... 1: counting only its guards at the spots (a wall's TAX-52s " \
       "not), 0 all round the HQ") \
@@ -7206,11 +7211,40 @@ static bool futile(const Nm *n)
     return true;
 }
 
+/* (Session 99, P_ISLE_GARRISON, P_ISLE_EARLY) No ground a TAX-52 stands
+ * on within NM_ISLE_R of its HQ is joined to the enemy HQ's, and the map
+ * sells boats: STRAND (ABGRUND's HQs are apart too, by ground nothing
+ * drives on; it sells none, and did worse so). On a human's pad against
+ * the CPU on TYPE C and D it lost there with its 40 at home never up, no
+ * attack unit bought: two TAX-52s first, and attacks from 8 at home on,
+ * 88 lost and 72 won of 160 for 108 and 45. On the other maps the same
+ * lost 30 of 84 for 16. */
+#define NM_ISLE_R 160
+
+static bool isle_home(const Nm *n)
+{
+    if (!(shop_types(n->g) & (1u << UNIT_ST))) {
+        return false;
+    }
+    const NmRegion *rg = region_of(n, UNIT_TAX);
+    const HzPost *hq = post(n, own_hq(n));
+    int tx = hq->x >> 3, ty = hq->y >> 3, r = NM_ISLE_R >> 3;
+    for (int y = imax(ty - r, 0); y <= imin(ty + r, 255); y++) {
+        for (int x = imax(tx - r, 0); x <= imin(tx + r, 255); x++) {
+            if (rg->bits[y][x >> 3] & (1 << (x & 7))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 static int garrison_size(const Nm *n)
 {
     int size = g_param[P_GARRISON];
     if (cpu_hard(n)) {
-        size = imax(size, g_param[P_GARRISON_CPU]);
+        size = imax(size, g_param[isle_home(n) ? P_ISLE_GARRISON
+                                               : P_GARRISON_CPU]);
     }
     if (vs_human(n)
         && (!g_param[P_GARRISON_SHOT] || n->s->hq_hit_at != 0)) {
@@ -8097,13 +8131,15 @@ static bool choose_buy(Nm *n)
     if (defend_wanted(n)) {
         return guard_buy(n);
     }
-    if (g_param[P_HOME_EARLY] > 0 && cpu_hard(n) && g_param[P_STYLE] != 1) {
+    int early = !cpu_hard(n) || g_param[P_STYLE] == 1 ? 0
+                : g_param[isle_home(n) ? P_ISLE_EARLY : P_HOME_EARLY];
+    if (early > 0) {
         /* (session 68) TAX-52s standing at its HQ before INFANTRY goes
          * out: on STRAND (TYPE D, as P1) its first nine buys were
          * INFANTRY, and one TAX-52 the CPU put down 140 px from its HQ at
          * three minutes took it in 18 seconds */
         int sams;
-        if (wall_count(n, &sams) < g_param[P_HOME_EARLY]) {
+        if (wall_count(n, &sams) < early) {
             return wall_unit(n, UNIT_TAX);
         }
     }
