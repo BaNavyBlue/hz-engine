@@ -1710,8 +1710,9 @@ STRAND as P2 0-8 from 1-7), so not on C. Both worse on EISFREI as P1 (D
 the lake 224 to 288 px from its HQ too. Boats always, as session 68 (13)
 had them: D 19-23-86, C 33-42-53.
 
-The drive tests' answers are kept across games (`g_drives`), so in
-`hz_arena` a game's play depends on the games before it in the same
+The drive tests' answers were kept across games (`g_drives`; till session
+98, which forgets them at a game's start), so in `hz_arena` a game's play
+depended on the games before it in the same
 process: EISFREI seed 4 alone is lost at 9 minutes, after seed 3 drawn.
 Sets compared are run the same way (`ab2.sh`, 4 processes). Single games
 turn on any change: STADT as P2 seed 7 on TYPE B is won with
@@ -3500,3 +3501,42 @@ with the first three. So it falls less often late in a game; it wins no more
 often. Against the CPU only the SUPPLY's rule applies: 128-0 at TYPE A; at C
 and D on a human's pad it still loses, as before (96 games a seat: 15 lost
 as P1 and 30 as P2, before 15 and 30).
+
+## The CPU on TYPE C and D again: three things tried, none kept (session 98)
+
+On a human's pad with the default patches, seeds 1-6, every map, both
+seats: 26-15-55 as P1, 17-30-49 as P2 (won, lost, drawn of 96), as in
+session 97. **Still open.** Nothing of its play was changed.
+
+**A game no longer hangs on the one before it.** `hz_arena --games 6`
+gave another game for some seeds than the seed alone: the drive tests'
+answers outlived the game. `drives_forget` empties them at a side's first
+think. The second game of a run against the same one alone, eight maps,
+three pairings: 20 of 24 alike before, 24 of 24 now, 24 of 24 with PATHS
+too; games played alone are what they were, 24 of 24. NIGHTMARE as the
+CPU's brain never showed it (24 of 24 before too), so no recording of an
+offline game was at risk. No rule of play: `NET_GAME_CODE` stays 18.
+
+**What the losses are.** The bot isn't short of money (1,500 to 3,900 in
+the trace's units, 3 to 8 units standing) but of trips: one buy every 19
+to 40 s, its first dozen INFANTRY. STRAND is the worst: at TYPE C 36 of 40
+lost (seeds 11-30). In 7 of 8 games there a CPU boat (ST-57U) shelled the
+HQ from the water 5 to 8 blocks east of it, first at 2 to 5 minutes, the
+mech 7 to 11 blocks off carrying; boats took 29% of the HQ's HP, TAX-52s
+27%, unseen shooters 27%. (The trace's `service` between two INFANTRY is
+the flight back to the base for the next one, not a needless refuelling.)
+
+Tried, whole hours, seeds the idea wasn't found on:
+
+| | games | lost before | lost with it |
+|---|---|---|---|
+| `HOME_EARLY` 2, all maps, C and D | 128 | 35 | 28 (16 avoided, 9 new) |
+| `BOAT_TYPE` 2 (boats at home on C too), all maps, C | 64 | 20 | 22 |
+| a home boat before INFANTRY once one was seen, STRAND, C | 40 | 36 | 28 (11 avoided, 3 new) |
+| ... EISFREI, C | 20 | 8 | 11 |
+| ... STRAND, D | 20 | 13 | 15 |
+
+A first look at 30 minutes and seeds 1-4 had `HOME_EARLY` halving the
+losses (15 to 7 of 64): cut games and few seeds mislead here. Not tried:
+the mech breaking off a delivery for a boat the moment it opens fire;
+fewer INFANTRY at the start on STRAND, where every base is an island.

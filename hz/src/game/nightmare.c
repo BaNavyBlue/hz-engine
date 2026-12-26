@@ -4665,7 +4665,7 @@ static void ground_build(Nm *n)
  * passes when its shots take HP off the enemy HQ within P_DRIVE frames,
  * or it is still driving on then; it fails when it runs dry or dies.
  * The answer is the map's, the HQ's, the side's, the unit's and the
- * patches' alone, so a place's is kept (across games, as g_ground's).
+ * patches' alone, so a place's is kept, the game long (drives_forget).
  *
  * The nest test (P_NEST): the same with the enemy's SAM-42s and GRM-34As
  * left where they stand: it passes when its shots take HP off one (or
@@ -4707,6 +4707,21 @@ static bool nest_unit(const HzUnit *u)
 static int drive_gain(const Nm *n)
 {
     return n->cpu ? 0 : g_param[P_DRIVE_GAIN];
+}
+
+/* (Session 98) A game's first think forgets the side's tries. Kept from
+ * the game before, they changed its choices on a human's pad (a place
+ * tried is answered at once, one not tried only P_DRIVE_NEW a think), so
+ * a game in hz_arena hung on the games before it in the same run. */
+static void drives_forget(const Nm *n)
+{
+    NmDrives *of[2] = { g_drives, g_nests };
+    for (int i = 0; i < 2; i++) {
+        NmDrives *dr = &of[i][thrown_away(n) ? 1 : 0];
+        memset(dr->key[n->team], 0xFF, sizeof dr->key[n->team]);
+        dr->think[n->team] = 0;
+        dr->fresh[n->team] = 0;
+    }
 }
 
 /* The side's tries (nest: the nest test's), their key checked: another
@@ -9153,6 +9168,7 @@ void nightmare_think(HzGame *g, int p)
     if (s->frames == 0) {
         s->capture_post = 0xFF;
         s->rng = (g->rng_seed ^ (0x9E3779B9u * (u32)(p + 1))) | 1u;
+        drives_forget(&n);
     }
     s->frames++;
     s->age++;
