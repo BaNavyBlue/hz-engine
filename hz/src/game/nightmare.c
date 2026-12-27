@@ -161,6 +161,37 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
       "instead") \
     X(ISLE_GARRISON, isle_garrison, 8, \
       "(session 99) ... and there this instead of GARRISON_CPU") \
+    X(FRONT_WALL,    front_wall,    20, \
+      "(session 100) on a human's pad against the CPU on TYPE C and D: " \
+      "no outpost past CAPTURE_MIN taken for its drops till this many " \
+      "stand at its HQ (0: at once)") \
+    X(FRONT_ISLE,    front_isle,    72000, \
+      "(session 101) ... FRONT_WALL no more than its garrison from this " \
+      "many frames of the game on (0 never)") \
+    X(STEP_OFF,      step_off,      45, \
+      "(session 101) on a human's pad against the CPU, on foot and kept " \
+      "from taking off by its mech this many frames: out from under it " \
+      "first (0 never)") \
+    X(NO_ROOM,       no_room,       1, \
+      "(session 101) on a human's pad against the CPU, a unit for its " \
+      "home with no place left there sent at the enemy HQ (0: it hovers " \
+      "with it for good)") \
+    X(SPOT_CAP,      spot_cap,      4, \
+      "(session 101) ... with SPOT_HARD, no guard for a spot none reaches " \
+      "once this many more than its garrison stand at home (0: no end)") \
+    X(NOBODY_HARD,   nobody_hard,   3, \
+      "(session 101) on a human's pad against the CPU on TYPE C and D: " \
+      "with fewer outposts than this, nobody's taken out of " \
+      "CAPTURE_REACH too (0 never) ...") \
+    X(NOBODY_FROM,   nobody_from,   36000, \
+      "(session 101) ... from this many frames of the game on") \
+    X(GRM_HARD,      grm_hard,      4, \
+      "(session 100) ... there, this many GRM-34As close round its HQ, " \
+      "each as soon as its price is there (0 none)") \
+    X(RING_HARD,     ring_hard,     1, \
+      "(session 100) ... there, 1: WALL_RING too") \
+    X(SPOT_HARD,     spot_hard,     1, \
+      "(session 100) ... there, 1: SPOT_HUMAN and SPOT_MORE too") \
     X(SPOT_COUNT,    spot_count,    0, \
       "... 1: counting only its guards at the spots (a wall's TAX-52s " \
       "not), 0 all round the HQ") \
@@ -188,6 +219,9 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
       "the enemy jet carrying a unit this near is chased, px") \
     X(DOG_PAD,       dog_pad,       0, \
       "... on a human's pad (the server's AI), px (0 never)") \
+    X(DOG_HARD,      dog_hard,      700, \
+      "(session 100) ... there against the CPU on TYPE C and D, px (0: " \
+      "DOG_PAD)") \
     X(DOG_GUARD,     dog_guard,     400, \
       "(session 69) ... and against a human, one this near its HQ or an " \
       "outpost of its own chased within DOG_RANGE, till it puts the unit " \
@@ -1732,6 +1766,39 @@ static void task_buy(Nm *n)
 
 static bool take_off_spot(Nm *n, s16 *ox, s16 *oy);
 
+/* (Session 101, P_STEP_OFF) A mech doesn't take off while the other one is
+ * over it (mechs_overlap). Kept so for P_STEP_OFF frames by the CPU's, the
+ * robot walks out from under it: away from it, then a turn to either side
+ * every 90 frames. On STADT (TYPE C, as P2) the CPU's jet, a unit aboard,
+ * waited for the ground the robot stood on, the robot for the air over it:
+ * from minute 9 neither moved again, to the end of a game of four hours.
+ * True while it walks. */
+#define NM_STEP_CLEAR 40
+#define NM_STEP_TURN  90
+
+static bool step_off(Nm *n)
+{
+    static const int TURN[8] = { 0, 2, 14, 4, 12, 6, 10, 8 };
+    HzNightmare *s = n->s;
+    const HzMech *m = n->m;
+    const HzMech *e = n->rival;
+    if (g_param[P_STEP_OFF] <= 0 || n->cpu || !(e->flags & MECH_CPU)) {
+        return false;
+    }
+    if (s->frames - s->toff_held_seen > 4) {
+        s->toff_held_from = s->frames;
+    }
+    s->toff_held_seen = s->frames;
+    int held = (int)(s->frames - s->toff_held_from) - g_param[P_STEP_OFF];
+    if (held < 0 || (e->flags & MECH_DESTROYED)
+        || chebyshev(e->x - m->x, e->y - m->y) >= NM_STEP_CLEAR) {
+        return false;
+    }
+    int away = (bearing16(e->x, e->y, m->x, m->y) + 1) & 14;
+    n->pad |= dir_pad((away + TURN[(held / NM_STEP_TURN) & 7]) & 15);
+    return true;
+}
+
 /* The robot up again: (session 68) off low ground first, to the plain
  * land take_off_spot finds, kept 3 s. On LOCH a robot in a dip by the
  * map's edge was given one of two places by turns as it stepped a pixel
@@ -1743,6 +1810,9 @@ static void take_off(Nm *n)
     HzNightmare *s = n->s;
     if (mech_ground_at(n->g, m, m->x, m->y) != NM_GROUND_LOW) {
         s->toff_at = 0;
+        if (step_off(n)) {
+            return;
+        }
         press(n, HZ_PAD_A);
         return;
     }
@@ -1828,6 +1898,7 @@ static bool drop_hot(const Nm *n, int x, int y);
 static bool drop_inside(const Nm *n);
 static bool droppable(Nm *n, int x, int y);
 static bool cpu_hard(const Nm *n);
+static bool hard_rule(const Nm *n, int param);
 static bool water_near(Nm *n, int x, int y, int reach, s16 *ox, s16 *oy);
 
 /* The landable place nearest (x, y) (mech coordinates) from `inner` to
@@ -2321,6 +2392,29 @@ static void make_guard(Nm *n)
     set_task(n, NM_TASK_DECIDE);
 }
 
+/* (Session 101, P_NO_ROOM) A unit carried for its home (the wall, a guard)
+ * and nowhere within 320 px of the mech to put it down: ordered to attack
+ * the enemy HQ instead, if its type can be. On STRAND the island its HQ is
+ * on held 43 TAX-52s; with the next aboard it hovered over its HQ from
+ * minute 28 to the end of a game of four hours, $50,000 unspent, the CPU's
+ * jet as stuck with one of its own. True when sent. */
+static bool send_out(Nm *n)
+{
+    HzNightmare *s = n->s;
+    if (!g_param[P_NO_ROOM] || n->cpu || !(n->rival->flags & MECH_CPU)
+        || (s->cargo != NM_CARGO_WALL && s->cargo != NM_CARGO_GUARD)) {
+        return false;
+    }
+    int type = carried_unit(n->g, n->m)->type;
+    if (type != UNIT_TAX && type != UNIT_SAM) {
+        return false;
+    }
+    s->cargo = NM_CARGO_ATTACK;
+    s->buy_order = ORDER_ATTACK_HQ;
+    set_task(n, NM_TASK_BUY);
+    return true;
+}
+
 /* (Session 70, P_REGION) The attack unit carried, going down at (x, y)
  * where no ground joins it to the enemy HQ: a TAX-52 ordered to stand
  * guard and put down there all the same, anything else a guard at home.
@@ -2811,6 +2905,9 @@ static void task_deliver(Nm *n)
         } else if (!drop_ring(n, m->x, m->y, 8, 96, &s->goal_x, &s->goal_y)
                    && !drop_ring(n, m->x, m->y, 104, 320, &s->goal_x,
                                  &s->goal_y)) {
+            if (send_out(n)) {
+                return;
+            }
             /* (session 67) nowhere near to put it down: to a base and
              * plan again (it went 32 px on at a time, over water, till
              * the tank ran dry) */
@@ -3673,6 +3770,12 @@ static bool dogfight_worth(const Nm *n)
          * there for little (against the turtle 97 games won to 138 lost,
          * not chasing 135 to 93) */
         int range = n->cpu ? g_param[P_DOG_RANGE] : g_param[P_DOG_PAD];
+        if (hard_rule(n, P_DOG_HARD)) {
+            /* (session 100) the CPU's jet on TYPE C and D: it doesn't
+             * shoot back while it carries, and one TAX-52 it puts down
+             * by the HQ takes all of it in 40 s */
+            range = g_param[P_DOG_HARD];
+        }
         return d < range && m->hp >= 128;
     }
     return (d < g_param[P_AIR_GUARD] && m->hp >= 112 && jet_attacking(n))
@@ -4193,6 +4296,21 @@ static bool cpu_hard(const Nm *n)
     return !n->cpu && (n->rival->flags & MECH_CPU) && n->g->options[1] >= 2;
 }
 
+/* (Session 100) A rule of its own there, on (not the turtle's: style 1). */
+static bool hard_rule(const Nm *n, int param)
+{
+    return g_param[param] > 0 && g_param[P_STYLE] != 1 && cpu_hard(n);
+}
+
+/* (Session 101) Is the game past the frame this parameter gives (0
+ * never)? What sends the mech away from home costs openings: one TAX-52
+ * of the CPU's takes a bare HQ in 40 s. */
+static bool late_on(const Nm *n, int param)
+{
+    return g_param[param] > 0
+           && n->g->frame_counter >= (u32)g_param[param];
+}
+
 /* (Session 68) The enemy's armed units within 128 px of outpost i. On
  * EISFREI (TYPE C, as P2) three of the CPU's TAX-52s guarding one shot
  * the 9 INFANTRY it sent there one at a time, its money piling up; on a
@@ -4324,6 +4442,14 @@ static int pick_capture_of(const Nm *n, bool free_only)
     bool nobody_first = !free_only && g_param[P_CAPTURE_NOBODY]
                         && vs_human(n);
     bool nobody_far = nobody_first && !enemy_attacking(n);
+    /* (session 101, P_NOBODY_HARD) and against the CPU on TYPE C and D,
+     * whatever it has out: on ABGRUND (TYPE D, as P1) four outposts of its
+     * own half stood empty two hours, out of CAPTURE_REACH, it on one of
+     * its own to the CPU's four and $240 a minute. From minute 10 on: 16
+     * games, 12 won and 1 lost for 8 and 1 (from the start 10 and 3) */
+    bool hard_far = !free_only && hard_rule(n, P_NOBODY_HARD)
+                    && late_on(n, P_NOBODY_FROM)
+                    && own_outposts(n) < g_param[P_NOBODY_HARD];
     if (g_param[P_CAPTURE_AHEAD] && g_param[P_STYLE] != 1
         && own_outposts(n) >= capture_min(n)) {
         /* (session 68) VULKAN: the outpost it wanted not taken, it took
@@ -4369,7 +4495,7 @@ static int pick_capture_of(const Nm *n, bool free_only)
         int d = base_dist(n, b, pp->x, pp->y);
         bool nobodys = !(pp->flags & POST_OWNED);
         if (d > reach && (!free_only || far_off)
-            && !(nobody_far && nobodys)) {
+            && !((nobody_far || hard_far) && nobodys)) {
             continue;
         }
         bool even = g_param[P_CAPTURE_EVEN] > 0 && vs_human(n)
@@ -4396,8 +4522,9 @@ static int pick_capture_of(const Nm *n, bool free_only)
         if (free_only || (nobody_first && nobodys
                           && g_param[P_CAPTURE_NEAREST] == 1)) {
             score = d;
-        } else if (nobody_first && nobodys && d > reach
-                   && g_param[P_CAPTURE_NEAREST] == 2) {
+        } else if (nobodys && d > reach
+                   && (hard_far || (nobody_first
+                                    && g_param[P_CAPTURE_NEAREST] == 2))) {
             score = 0x8000 + d;
         } else if (nobody_first && !nobodys) {
             score += 0x10000;   /* (session 75) nobody's first */
@@ -6192,6 +6319,19 @@ static bool yard_drop(Nm *n, int x, int y, s16 *ox, s16 *oy)
     return true;
 }
 
+#define NM_GRM_RING 96          /* (session 100) the GRM-34As P_GRM_HARD buys
+                                   stand this far out, px */
+
+/* How far out from its HQ the wall unit it carries goes. */
+static int wall_r(const Nm *n)
+{
+    if (hard_rule(n, P_GRM_HARD) && (n->m->flags & MECH_CARRYING)
+        && carried_unit(n->g, n->m)->type == UNIT_GRM) {
+        return NM_GRM_RING;
+    }
+    return g_param[P_WALL_R];
+}
+
 /* (Session 68, P_WALL_RING) Against a human, where the next wall unit goes
  * down (the mech's x, y): on the rings P_WALL_R and 64 px in, every side,
  * where its own units standing within 128 px are fewest for what the
@@ -6208,8 +6348,8 @@ static bool ring_drop(Nm *n, s16 *ox, s16 *oy)
     int vx = e->x - hq->x, vy = e->y - hq->y;
     int len = imax(chebyshev(vx, vy), 1);
     long best = 0x7FFFFFFFL;
-    for (int r = g_param[P_WALL_R]; r >= imax(96, g_param[P_WALL_R] - 64);
-         r -= 64) {
+    int out = wall_r(n);
+    for (int r = out; r >= imax(96, out - 64); r -= 64) {
         for (int dy = -r; dy <= r; dy += 16) {
             for (int dx = -r; dx <= r; dx += 16) {
                 if (imax(iabs(dx), iabs(dy)) != r) {
@@ -6275,11 +6415,11 @@ static void wall_drop(Nm *n, s16 *ox, s16 *oy)
     if (lanes_on(n) && lane_ring_drop(n, ox, oy)) {
         return;                     /* (session 75) on a block place */
     }
-    if (g_param[P_WALL_RING] && vs_human(n) && !spots
-        && ring_drop(n, ox, oy)) {
+    if (((g_param[P_WALL_RING] && vs_human(n)) || hard_rule(n, P_RING_HARD))
+        && !spots && ring_drop(n, ox, oy)) {
         return;
     }
-    for (int r = g_param[P_WALL_R]; r >= 96 && (!found || spots); r -= 64) {
+    for (int r = wall_r(n); r >= 96 && (!found || spots); r -= 64) {
         for (int dy = -r; dy <= r; dy += 16) {
             for (int dx = -r; dx <= r; dx += 16) {
                 if (imax(iabs(dx), iabs(dy)) != r) {
@@ -6688,7 +6828,8 @@ static int spot_guards(const Nm *n, int k)
  * the strip north of P2's HQ on ABGRUND, none). */
 static int spot_want(const Nm *n, int k)
 {
-    if (g_param[P_SPOT_MORE] <= 0 || !vs_human(n) || spot_wet(n, k)) {
+    if (g_param[P_SPOT_MORE] <= 0
+        || !(vs_human(n) || hard_rule(n, P_SPOT_HARD)) || spot_wet(n, k)) {
         return 1;
     }
     return imin(1 + n->s->spot_hits[k] / g_param[P_SPOT_MORE], NM_SPOT_MOST);
@@ -6806,8 +6947,14 @@ static bool defend_wanted(const Nm *n)
      * October, 21:56 UTC (ABGRUND, TYPE A), its garrison of 40 stood on
      * the side facing his HQ while his TAX-52s, put down 96 to 156 px
      * behind its HQ by the map's edge, shot it from 716 HP to 36: of the
-     * four spots it learnt, one was guarded */
-    if (spot_over(n, k) < 0 && g_param[P_SPOT_HUMAN] && vs_human(n)) {
+     * four spots it learnt, one was guarded. (Session 101, P_SPOT_CAP)
+     * Against the CPU not without end: on STRAND spots in the water are
+     * out of reach of every one of them, and 43 TAX-52s filled its island */
+    if (spot_over(n, k) < 0
+        && ((g_param[P_SPOT_HUMAN] && vs_human(n))
+            || (hard_rule(n, P_SPOT_HARD)
+                && (g_param[P_SPOT_CAP] <= 0
+                    || all < garrison_size(n) + g_param[P_SPOT_CAP])))) {
         return true;        /* (session 73) spot_want: more for one hit
                                again and again */
     }
@@ -7264,6 +7411,28 @@ static int garrison_size(const Nm *n)
                                / 100));
     }
     return size;
+}
+
+/* (Session 100, P_FRONT_WALL) Is an outpost for its drops one for later?
+ * Against the CPU on TYPE C and D no attack unit goes before
+ * GARRISON_CPU stand at its HQ, yet it took a forward outpost first: on
+ * EISFREI (TYPE C, as P2) eight INFANTRY in the first 8 minutes for five
+ * wall units, where as P1, a base in reach already, it stood 14.
+ * (Session 101, P_FRONT_ISLE) On STRAND its garrison is 8 (isle_home), so
+ * 20 never stood there and the outpost was never taken: as P1 on TYPE D no
+ * drop was in reach in four hours, its tanks put down on its own island
+ * till they ran dry and all its 50 units were in use. From minute 20 on
+ * the garrison is enough: 48 unused games, 33 won and 15 lost for 21, 14
+ * and 13 with no end; there as P1 on TYPE D 12 won for 12 with no end. At
+ * once, 2 of 20 games won without it were lost. */
+static bool front_later(const Nm *n)
+{
+    int sams;
+    return hard_rule(n, P_FRONT_WALL)
+           && wall_count(n, &sams)
+              < (late_on(n, P_FRONT_ISLE) ? imin(g_param[P_FRONT_WALL],
+                                              garrison_size(n))
+                                       : g_param[P_FRONT_WALL]);
 }
 
 /* A guard for the spot guard_spot gives (one known). */
@@ -8131,6 +8300,16 @@ static bool choose_buy(Nm *n)
     if (defend_wanted(n)) {
         return guard_buy(n);
     }
+    if (hard_rule(n, P_GRM_HARD) && (shop_types(n->g) & (1u << UNIT_GRM))
+        && wall_grms(n) < g_param[P_GRM_HARD]
+        && n->m->money >= cost_of(n, UNIT_GRM, ORDER_STAND)) {
+        /* (session 100) a GRM-34A sees 128 px, a TAX-52 64: one unit
+         * carried guards a side. On EISFREI (TYPE C, as P2) $2,000 to
+         * $4,700 lay unspent as its HQ fell at 3 to 7 minutes: what it is
+         * short of is the mech's trips. Bought when the price is there,
+         * INFANTRY and the wall going on till then */
+        return wall_unit(n, UNIT_GRM);
+    }
     int early = !cpu_hard(n) || g_param[P_STYLE] == 1 ? 0
                 : g_param[isle_home(n) ? P_ISLE_EARLY : P_HOME_EARLY];
     if (early > 0) {
@@ -8204,7 +8383,8 @@ static bool choose_buy(Nm *n)
         && (g_param[P_CAPTURE_ALL] != 1 || s->frames >= s->cap_rest_all)
         && own_outposts(n) < g_param[P_CAPTURE_MAX]
         && (own_outposts(n) < capture_min(n)
-            || (!finish && g_param[P_DROP_GD] >= 0 && front_needed(n)))) {
+            || (!finish && g_param[P_DROP_GD] >= 0 && !front_later(n)
+                && front_needed(n)))) {
         int cap = pick_capture(n);
         if (cap >= 0) {
             s->capture_post = (u8)cap;

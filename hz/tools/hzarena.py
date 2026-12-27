@@ -15,11 +15,12 @@ human's handicaps), turtle (session 67: the bot playing as the owner
 beat the nightmare AI, a wall of standing units round its HQ and then
 attack units by the enemy's) or idle. --games is per map and difficulty, seeds S,
 S+1 ... (the same seeds give the same games). The table: each map and
-difficulty's wins for each side, draws (no HQ down in --frames, an hour
-by default), the frames a game took and the HQs' HP at the end; then the
-totals, and a nightmare side's averages (hz_arena's N lines: frames in
-each task, deaths, kills, units sent). --fixes (session 71) is hz_arena's:
-the patches (game.h's HZ_FIX_*, hex), hz_arena's own default without it.
+difficulty's wins for each side, draws (no HQ down in --frames, four hours
+by default; an hour before session 101), the frames a game took and the
+HQs' HP at the end; then the totals, and a nightmare side's averages
+(hz_arena's N lines: frames in each task, deaths, kills, units sent).
+--fixes (session 71) is hz_arena's: the patches (game.h's HZ_FIX_*, hex),
+hz_arena's own default without it.
 
 --check-wins and --check-losses make it a check: the --check-side's wins
 (P1's by default) at least that % of the games, its losses at most that
@@ -78,7 +79,7 @@ def main():
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--maps', default='0-7')
     ap.add_argument('--diffs', default='0-3')
-    ap.add_argument('--frames', type=int, default=216000)
+    ap.add_argument('--frames', type=int, default=864000)
     ap.add_argument('--param', action='append', default=[])
     ap.add_argument('--param1', action='append', default=[])
     ap.add_argument('--param2', action='append', default=[])

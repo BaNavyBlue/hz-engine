@@ -35,11 +35,15 @@
  * as the options screen sets it for the difficulty (the CPU's style), the
  * random seed from S (game n of --games: S + n), and the fixes the
  * PATCHES page's default unless --fixes. It runs to an HQ's fall or
- * --frames (default 216000, an hour of play: a draw). One line a game on
- * stdout:
+ * --frames (default 864000, four hours of play: a draw). One line a game
+ * on stdout:
  *   R map diff p1 p2 seed winner frames hq1 hq2 posts1 posts2 units1
  *     units2 built1 built2 deaths1 deaths2 money1 money2
- * winner 1 or 2, 0 a draw; (session 68) then P avg1 avg2, each side's
+ * winner 1 or 2, 0 a draw. (Session 101) Until then it was an hour, and
+ * most games on TYPE C and D were called draws there: The owner, "can
+ * you extend the play time? I've gone over 2 hours with the AI". Of 32
+ * let run to twelve hours, 22 were still on at one, 10 at two, 5 at four
+ * and 3 at twelve. (Session 68) Then P avg1 avg2, each side's
  * outposts held, the game's average. --param sets the nightmare AI's tuning
  * (nightmare.c's PARAM_NAME) for both its sides, --param1/--param2 for
  * one; --trace writes a line every
@@ -288,6 +292,9 @@ typedef struct {
 } Arena;
 
 static Arena g_arena;
+
+/* (Session 101) A game's length unless --frames: four hours of play. */
+#define ARENA_FRAMES (4 * 216000)
 
 /* (session 68) HZ_ARENA_MECHHITS: a line for each hit on a mech: MH frame
  * side(1/2) form damage what (missile, gun or other) the shooter (a unit
@@ -1417,7 +1424,7 @@ int main(int argc, char **argv)
     u32 fixes = HZ_FIX_DEFAULT;
     a->kind[0] = KIND_BOT;
     a->kind[1] = KIND_CPU;
-    a->limit = 216000;
+    a->limit = ARENA_FRAMES;
     a->every = 600;
     a->seen = -1;
     const char *trace = NULL;

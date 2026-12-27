@@ -134,6 +134,9 @@ typedef struct {
     u32 toff_at;            /* the frame it chose it (0 none) */
     s16 toff_bad_x, toff_bad_y;     /* one it didn't get nearer */
     u32 toff_bad_at;        /* the frame it gave that up (0 none) */
+    u32 toff_held_from;     /* (session 101) on plain land and not up: since
+                               this frame ... */
+    u32 toff_held_seen;     /* ... and still at this one */
     /* (Session 68) attack units gathered, then sent in together */
     s16 rally_x, rally_y;   /* where they stand (the mech's x, y) */
     bool rally_set;

@@ -17,7 +17,8 @@ little: both sides think the same thoughts until the game's own random
 numbers come into it (some seeds played the very same game). --spread N
 takes each seed over N frames later than the last (seed 1 at F), which
 makes them different games: use it. --frames: each game's length from
-its takeover (hz_arena's hour from the recording's start without it).
+its takeover (hz_arena's four hours from the recording's start without
+it).
 --shadow: hz_arena's, the AI thinking along before the takeover -- only
 for the AI as it was when the game was recorded: a changed one thinks
 other thoughts than the pads played, and takes over believing them

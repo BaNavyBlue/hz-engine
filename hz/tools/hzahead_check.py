@@ -52,7 +52,9 @@ def main():
     ap.add_argument('assets')
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
     a = ap.parse_args()
-    base = [a.arena, a.assets]
+    # (session 101) an hour a game, as when its limits were set: hz_arena's
+    # own is four now, and two nightmare AIs often play all of it
+    base = [a.arena, a.assets, '--frames', '216000']
     ok = True
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
         # foresight

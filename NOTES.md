@@ -754,6 +754,41 @@ From the private tree's commit "The nightmare AI attacks sooner on STRAND
 * **The leak check** and the owner's words: nothing in the changed files.
 * **The release:** `v0.1.13`.
 
+### The sync of 2026-12-27 (v0.1.14)
+
+From the private tree's commit "The arena's games run four hours, not one
+...", two after v0.1.13's:
+
+* **The nightmare AI**, on a human's pad against the CPU at TYPE C and D: it
+  chases the CPU's jet while that carries a unit, holds its home, no longer
+  freezes under the CPU's jet or with its island full, and takes outposts
+  left empty. Its games against people are what they were.
+* **`hz_arena`** and `hzarena.py` call a game a draw at four hours, not one.
+* **`NET_GAME_CODE` 18 and the same network id** (`CBD88A3AD14BDBDD`): it
+  plays with v0.1.11 to v0.1.13 and the server's AI as it is.
+
+* **The sync:** 293 files, the author's name put as "the owner" 244 times;
+  seven files changed under `hz/`: `src/game/nightmare.c` and `.h`,
+  `docs/nightmare.md`, `tools/hz_arena.c`, `hzarena.py`,
+  `hzahead_check.py`, `hztakeover.py`.
+* **The files:** `hz_assets IMAGE` made 719; with the port's own five, 724
+  of 724 as proved (`tools/assets.sha256` unchanged). Four headless runs
+  (the title, ABGRUND, STRAND, VULKAN against the nightmare AI; 1,500 to
+  2,400 frames, the colour check on, no pixel undrawn) end on the private
+  build's picture, byte for byte. Five games of `hz_arena`, the AI on a
+  human's pad against the CPU at TYPE C or D (STRAND twice, EISFREI, LOCH,
+  ABGRUND; up to 200,000 frames), end as the private build's.
+* **The build:** `hz`, `hz_headless`, `hz_assets`, `hz_gameid`, `hz_arena`
+  and the release's `HerzogZwei.exe` with no warnings (MSYS2 UCRT64, Q
+  v1.5.4); `hz_headless`, `hz_assets`, `hz_gameid`, `hz_server` and
+  `sdl-syntax` with gcc on Ubuntu, from the private commit: none either.
+* **The package:** unzipped into an empty folder and started from another
+  one with a zipped image on its command line, it made the files in its own
+  folder (724, the proved ones, no `.part` left) and went on; started again,
+  it didn't make them again. SDL's dummy display, so no window was looked at.
+* **The leak check** and the owner's words: nothing in the changed files.
+* **The release:** `v0.1.14`.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -780,7 +815,8 @@ From the private tree's commit "The nightmare AI attacks sooner on STRAND
    out of the game), `v0.1.10` on 2026-12-24 (still 17: the old sheets no
    longer made), `v0.1.11` on 2026-12-25 (`NET_GAME_CODE` 18: a SUPPLY works
    loose), `v0.1.12` on 2026-12-26 (still 18: the AI's drive tests),
-   `v0.1.13` the same day (still 18: the AI on STRAND).
+   `v0.1.13` the same day (still 18: the AI on STRAND), `v0.1.14` on
+   2026-12-27 (still 18: the AI at TYPE C and D).
 
 ## Open
 

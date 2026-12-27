@@ -3586,3 +3586,134 @@ games, seeds 1-6, 43 lost for 45. Tried on STRAND, C, 48 games, and not
 kept (lost, for 41): `CAPTURE_MIN` 1 43, 2 42; `HOME_EARLY` 2 alone 36, 4
 37; `GARRISON_CPU` 0 33, 8 alone 40; `DEFEND_FIRST` 0 38, 1 40; the
 turtle's style 47.
+
+## The CPU's jet chased, and a home that holds, on TYPE C and D (session 100)
+
+On a human's pad against the CPU on TYPE C and D only; every other game is
+as it was, the server's AI against people too. `NET_GAME_CODE` stays 18.
+
+**EISFREI, measured.** At TYPE C the bot lost 24 of 30 games as P2 and 7 of
+30 as P1. In 24 lost games as P2, 26 sieges took 300 HP or more of its HQ,
+most of them at 3 to 7 minutes with none to three of its own standing there:
+one or two of the CPU's units near, a TAX-52 mostly, all 1,024 HP gone in 37
+to 54 s at the worst, $2,000 to $4,700 unspent. It isn't short of money but
+of the mech's trips: 17 units carried in the first 8 minutes, one ready and
+waiting 55% of the time. As P2 eight of the 17 were INFANTRY, most for one
+far outpost to bring its drops in reach, though no attack unit goes before
+40 stand at home; as P1, a base in reach already, it stood 14 at home. Later
+its wall stood on the side facing the enemy HQ, and the CPU's units shot from
+the south and east, where none of it did.
+
+**What is kept** (`hard_rule`, nightmare.c):
+
+- `DOG_HARD` 700: the CPU's jet is chased while it carries a unit. It doesn't
+  shoot back then. `DOG_PAD` 0 came of games against the turtle and the
+  nightmare AI itself (session 68), and held here too.
+- `GRM_HARD` 4: GRM-34As 96 px round its HQ, each bought when its price is
+  there, INFANTRY and the wall going on till then. One sees 128 px, a TAX-52
+  64. (Session 68's ring of four came before everything else.)
+- `RING_HARD`, `SPOT_HARD`: the wall all round, and guards at every spot its
+  HQ is shot from, as against a human.
+- `FRONT_WALL` 20: no outpost taken for the drops till 20 stand at home.
+
+| whole hours, both seats | games | lost | won |
+|---|---|---|---|
+| all maps, C and D, seeds 1001-1008 | 256 | 57 to 33 | 61 to 47 |
+| all maps, C, seeds 1101-1108 | 128 | 31 to 12 | 33 to 48 |
+| all maps, C and D, seeds 1-6 (sessions 98 and 99's) | 192 | 43 to 18 | 49 to 44 |
+| EISFREI, C and D, seeds 2101-2120 | 80 | 33 to 11 | 8 to 18 |
+
+None of these were seeds it was found on; on the first, 41 losses avoided for
+17 new (p 0.002). EISFREI at C as P2, of the last: 18 lost of 20 to 2. The
+rest became draws at the hour more than wins, on D above all.
+
+**Which part does it.** EISFREI, C, P2, 40 games: 29 lost as it was, 25 with
+the chase alone, 23 of another 40 (28 as it was) with the home alone, 2 with
+both. On C, all maps, 128 games: 12 lost with all of it, 23 the chase alone,
+25 without `SPOT_HARD`, 16 without the GRM-34As, 15 without `RING_HARD`, 12
+without `FRONT_WALL` (no proof that one is needed).
+
+Tried and not kept, EISFREI, C, P2, 40 games (28 lost as it was): two to four
+TAX-52s first, 64 or 96 px out, 25 to 32 (on the 30 games before, 16 for 24:
+chance); one to four GRM-34As alone 27 to 30, the HQ falling later; attacks
+from 0 to 8 at home on with them 27 to 28, with the whole home defence 36 to
+37; the chase within 400 px only, as good on EISFREI, but VULKAN at C as P1
+lost 4 of 4 for 0. A finer measure than won and lost, from the same games:
+each HQ's HP lost a minute (31.9 to 18.1 with the home alone, 7.5 with both).
+
+**Still open.** STRAND at C (8 lost of 16 on seeds 1101-1108), EISFREI at D
+(9 of 40 for 10: no better), and the draws: 130 of the 192 games end at the
+hour, the CPU's HQ hardly hurt on D.
+
+## Games of four hours, two that froze, and outposts left empty (session 101)
+
+The owner: "can you extend the play time? I've gone over 2 hours with the
+AI". `hz_arena` called a game a draw at an hour. It is four hours now
+(`ARENA_FRAMES`; `hzarena.py --frames` too, but `make ahead`
+keeps its hour). The server's own limit has been twelve hours since session 75
+(`GAME_MAX_HOURS`), and is as it was. The rules of play below are for a
+human's pad against the CPU only; `NET_GAME_CODE` stays 18.
+
+**What the hour hid.** Session 100's AI, seeds 1-6, all maps, C and D, both
+seats, 192 games:
+
+| stopped at | won | lost | undecided |
+|---|---|---|---|
+| 1 hour (as session 100 counted) | 44 | 18 | 130 |
+| 2 hours | 106 | 34 | 52 |
+| 3 hours | 117 | 37 | 38 |
+| 4 hours | 122 | 42 | 28 |
+
+Most of the "draws" were games being won. Four hours and not more: of 32 left
+to run to twelve, 22 were still on at one hour, 10 at two, 5 at four, 3 at
+twelve. A count of losses from an hour's games is too low, session 100's
+too: its 43 to 18 is the first hour's.
+
+**Two games that froze**, both sides with nothing to do to the end:
+
+- STADT, C, as P2, from minute 9: its robot stood under the CPU's jet, which
+  waited, a unit aboard, for the ground the robot was on. A mech doesn't take
+  off under another. `STEP_OFF` 45: held that many frames, it walks away. The
+  game is won at 2:18.
+- STRAND, C, from minute 28: 43 TAX-52s filled its island and it hovered with
+  the next, $50,000 unspent. `SPOT_HARD` bought a guard for a spot none of
+  them reaches, a boat's spot in the water, without end: `SPOT_CAP` 4 stops
+  that at 4 past the garrison. `NO_ROOM`: a TAX-52 or SAM-42 for the home with
+  no place within 320 px goes at the enemy HQ. Of three such games two are
+  won, one lost.
+
+**Outposts.**
+
+- `FRONT_ISLE` 72000: `FRONT_WALL` waits for 20 at home, but on STRAND the
+  garrison is 8, so the outpost its drops need was never taken, and as P1 at D
+  no drop was in reach in four hours. From minute 20 the garrison is enough.
+  STRAND, seeds 11-22, 48 games of two hours: 33 won, 15 lost, none on, for
+  21, 14 and 13; as P1 at D all 12 won, for none. On
+  seeds 1-5, 20 games: 12 won from minute 20, 11 from minute 10, 10 at once (2
+  of them lost that are won without it), 8 without it.
+- `NOBODY_HARD` 3 from `NOBODY_FROM` 36000: with fewer than three outposts,
+  nobody's are taken out of `CAPTURE_REACH` too. On ABGRUND at D as P1 four of
+  its own half stood empty for two hours, it on one, about $240 a minute.
+  ABGRUND, seeds 1-4, 16 games of four hours: 12 won and 1 lost for 8 and 1.
+  From the start of the game 10 and 3, from minute 20 10 and 2.
+
+**All of it together**, seeds 3001-3004, on which nothing was tried, all maps,
+both seats, four hours:
+
+| 128 games | won | lost | undecided |
+|---|---|---|---|
+| session 100's AI | 77 | 29 | 22 |
+| this one | 84 | 27 | 17 |
+
+7 wins new and none gone (p 0.016); 4 losses avoided for 2 new, which proves
+nothing about the losses. The gain is on ABGRUND and STRAND; 11 of the 16 rows
+of map and TYPE are as they were.
+
+Tried and taken out again, on STRAND, 40 games: no attack unit bought till a
+drop is in reach (the wall instead, to 20 or 30) with the outpost taken though
+its HQ was just shot: 0 won, 29 to 37 lost, for 18 and 11.
+
+**Still open**, of the 27 lost: STRAND at C as P1 (4 of 4, and 12 of 12 on
+seeds 11-22), EISFREI at D as P1 (4 of 4), LOCH at C as P1 (3 of 4),
+STADT, VULKAN and WALDUNG at D (2 each). EISFREI at D is won from neither
+seat (0 of 8).
