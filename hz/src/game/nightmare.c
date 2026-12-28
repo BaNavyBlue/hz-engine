@@ -161,6 +161,20 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
       "instead") \
     X(ISLE_GARRISON, isle_garrison, 8, \
       "(session 99) ... and there this instead of GARRISON_CPU") \
+    X(ISLE_ONE_WAY,  isle_one_way,  1, \
+      "(session 102) ... and there 1: an attack unit carried to its drop " \
+      "on the fuel one way") \
+    X(ISLE_DROP_RANGE, isle_drop_range, 200, \
+      "(session 102) ... and there DROP_RANGE this, px (0 as it)") \
+    X(RICH_HARD,     rich_hard,     8000, \
+      "(session 102) on a human's pad against the CPU on TYPE C and D, " \
+      "with this much money ... (0 never)") \
+    X(RICH_BUY,      rich_buy,      1, \
+      "... 1: a unit bought and picked up before a fight, as against a " \
+      "human (BUY_FIRST, BUY_HOME)") \
+    X(RICH_GARRISON, rich_garrison, 12, \
+      "... attacks, and an outpost for them, from this many at home on " \
+      "(0 as it)") \
     X(FRONT_WALL,    front_wall,    20, \
       "(session 100) on a human's pad against the CPU on TYPE C and D: " \
       "no outpost past CAPTURE_MIN taken for its drops till this many " \
@@ -1899,6 +1913,7 @@ static bool drop_inside(const Nm *n);
 static bool droppable(Nm *n, int x, int y);
 static bool cpu_hard(const Nm *n);
 static bool hard_rule(const Nm *n, int param);
+static bool isle_home(const Nm *n);
 static bool water_near(Nm *n, int x, int y, int reach, s16 *ox, s16 *oy);
 
 /* The landable place nearest (x, y) (mech coordinates) from `inner` to
@@ -1988,6 +2003,14 @@ static bool drop_inside(const Nm *n)
  * "loss of mech/jet only loses time." */
 static int drop_range_of(const Nm *n)
 {
+    if (hard_rule(n, P_ISLE_DROP_RANGE) && isle_home(n)) {
+        /* (session 102) at 150 px its TAX-52s all went down north of P2's
+         * HQ, before the three that guard it; at 200 most go down west,
+         * behind it, and it loses 81 HP a minute for 31. 175 did no
+         * better than 150; 225 to 300 are as good for wins, slower at 300.
+         * On the other maps none of 200, 250 and 300 won more. */
+        return g_param[P_ISLE_DROP_RANGE];
+    }
     return vs_human(n) && g_param[P_DROP_RANGE_HUMAN] > 0
            ? g_param[P_DROP_RANGE_HUMAN] : g_param[P_DROP_RANGE];
 }
@@ -2070,11 +2093,40 @@ static bool leg_fuel_ok(const Nm *n, int there, int fuel, int gx, int gy,
                    + margin;
 }
 
+/* (Session 102, P_ISLE_ONE_WAY) On a sea map (isle_home: STRAND), against
+ * the CPU on TYPE C and D: can an attack unit be carried from (fx, fy) to
+ * (gx, gy) on `fuel` one way? The jet flies for home after and, run dry,
+ * is built again at its HQ in 6 s (The owner: "There is no cost in
+ * losing a plane other than the time to regenerate"). As P1 on TYPE C no
+ * drop was ever in reach: the enemy's island is 1,100 px from its nearest
+ * outpost, and trip_fuel, which takes every flight for a slanting one, has
+ * a full tank good for 1,080. Its attack TAX-52s were put down on that
+ * outpost's own island, 24 of them in one game, and the enemy HQ lost
+ * nothing in 24 games of 24. Counted as flown (a slant 22 x speed / 256 px
+ * a frame on each axis, the rest straight, 32), it is there on 1,120 of
+ * its 1,556. With ISLE_DROP_RANGE, 160 games on seeds not used before, both
+ * types and seats: 153 won and 6 lost for 106 and 54; as P1 on TYPE C 38
+ * of 40 won for 1. */
+static bool isle_leg(const Nm *n, int fx, int fy, int fuel, int gx, int gy)
+{
+    if (!hard_rule(n, P_ISLE_ONE_WAY)
+        || ((n->m->flags & MECH_CARRYING)
+            && n->s->cargo != NM_CARGO_ATTACK)
+        || !isle_home(n)) {
+        return false;
+    }
+    int dx = iabs(gx - fx), dy = iabs(gy - fy);
+    int slant = imin(dx, dy), rest = imax(dx, dy) - slant;
+    int use = kidou(n)->fuel_use[HZ_FORM_CARRYING] + 1;
+    return fuel >= (slant * 256 / 22 + rest * 8) * use / 0x50 + 40;
+}
+
 /* ... from (fx, fy) on `fuel`, the straight line */
 static bool leg_ok_from(const Nm *n, int fx, int fy, int fuel, int gx,
                         int gy, int margin)
 {
-    return leg_fuel_ok(n, chebyshev(gx - fx, gy - fy), fuel, gx, gy, margin);
+    return leg_fuel_ok(n, chebyshev(gx - fx, gy - fy), fuel, gx, gy, margin)
+           || isle_leg(n, fx, fy, fuel, gx, gy);
 }
 
 /* (Session 68) The flights from the mech's block, in blocks (a diagonal
@@ -2190,7 +2242,9 @@ static int route_dist(const Nm *n, int gx, int gy)
 static bool leg_ok(const Nm *n, int gx, int gy, int margin)
 {
     int there = route_dist(n, gx, gy);
-    if (leg_fuel_ok(n, there, n->m->fuel, gx, gy, margin)) {
+    if (leg_fuel_ok(n, there, n->m->fuel, gx, gy, margin)
+        || (there == chebyshev(gx - n->m->x, gy - n->m->y)
+            && isle_leg(n, n->m->x, n->m->y, n->m->fuel, gx, gy))) {
         return true;
     }
     /* (session 74, P_ONE_WAY) against a human, INFANTRY for an outpost
@@ -7386,12 +7440,31 @@ static bool isle_home(const Nm *n)
     return true;
 }
 
+/* (Session 102, P_RICH_HARD) Has it more money than it finds the time to
+ * spend, against the CPU on TYPE C and D? On LOCH (TYPE C, as P1) it sat on
+ * up to $50,000 for hours: a fight comes before any buy there, one of the
+ * CPU's units was always about, and of the 40 it wants at home before it
+ * attacks (GARRISON_CPU) it never had 26. Then a unit is bought and
+ * fetched before a fight that isn't by its HQ (P_RICH_BUY), and it attacks
+ * from P_RICH_GARRISON at home on. The other seven maps, 168 games on
+ * seeds not used before: 116 won and 43 lost for 108 and 42, LOCH there 5
+ * of 6 won for none; nothing proved elsewhere. From $2,000, which it has
+ * before its wall stands too, 46 lost for 28. */
+static bool rich(const Nm *n)
+{
+    return hard_rule(n, P_RICH_HARD)
+           && n->m->money >= g_param[P_RICH_HARD];
+}
+
 static int garrison_size(const Nm *n)
 {
     int size = g_param[P_GARRISON];
     if (cpu_hard(n)) {
-        size = imax(size, g_param[isle_home(n) ? P_ISLE_GARRISON
-                                               : P_GARRISON_CPU]);
+        int home = g_param[isle_home(n) ? P_ISLE_GARRISON : P_GARRISON_CPU];
+        if (rich(n) && g_param[P_RICH_GARRISON] > 0) {
+            home = imin(home, g_param[P_RICH_GARRISON]);
+        }
+        size = imax(size, home);
     }
     if (vs_human(n)
         && (!g_param[P_GARRISON_SHOT] || n->s->hq_hit_at != 0)) {
@@ -7430,9 +7503,9 @@ static bool front_later(const Nm *n)
     int sams;
     return hard_rule(n, P_FRONT_WALL)
            && wall_count(n, &sams)
-              < (late_on(n, P_FRONT_ISLE) ? imin(g_param[P_FRONT_WALL],
-                                              garrison_size(n))
-                                       : g_param[P_FRONT_WALL]);
+              < (late_on(n, P_FRONT_ISLE) || rich(n)
+                 ? imin(g_param[P_FRONT_WALL], garrison_size(n))
+                 : g_param[P_FRONT_WALL]);
 }
 
 /* A guard for the spot guard_spot gives (one known). */
@@ -8969,7 +9042,9 @@ static void decide(Nm *n)
     HzRef threat = pick_threat(n, &score);
     bool home = !ref_is_none(threat) && threat_home(n, threat);
     bool not_yet = false;
-    if (home && g_param[P_BUY_HOME] && vs_human(n) && threat.kind != REF_MECH
+    /* (session 102, P_RICH_BUY) rich, against the CPU too */
+    bool buys = vs_human(n) || (rich(n) && g_param[P_RICH_BUY]);
+    if (home && g_param[P_BUY_HOME] && buys && threat.kind != REF_MECH
         && !hq_pressed(n) && score < g_param[P_HQ_ALARM]) {
         /* (session 77) the owner's game of 19 November (EISFREI, the
          * server's AI P1): from minute 17 to 31 it had $7,000 to
@@ -8980,7 +9055,7 @@ static void decide(Nm *n)
         const HzUnit *tu = ref_unit_ptr_c(n->g, threat);
         not_yet = tu != NULL && !hq_soon(n, tu);
     }
-    if (g_param[P_BUY_FIRST] && vs_human(n) && !ref_is_none(threat)
+    if (g_param[P_BUY_FIRST] && buys && !ref_is_none(threat)
         && (!home || not_yet) && !(m->flags & MECH_CARRYING)
         && (s8)m->prod_state <= 0 && choose_buy(n)) {
         /* (session 68) the unit on its way first: a fight from home
@@ -8992,7 +9067,7 @@ static void decide(Nm *n)
         set_task(n, NM_TASK_BUY);
         return;
     }
-    if (g_param[P_BUY_HOME] >= 2 && vs_human(n) && !ref_is_none(threat)
+    if (g_param[P_BUY_HOME] >= 2 && buys && !ref_is_none(threat)
         && (!home || not_yet) && !(m->flags & MECH_CARRYING)
         && m->prod_state == PROD_READY && !hq_pressed(n)
         && score < g_param[P_HQ_ALARM]

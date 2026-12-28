@@ -3717,3 +3717,76 @@ its HQ was just shot: 0 won, 29 to 37 lost, for 18 and 11.
 seeds 11-22), EISFREI at D as P1 (4 of 4), LOCH at C as P1 (3 of 4),
 STADT, VULKAN and WALDUNG at D (2 each). EISFREI at D is won from neither
 seat (0 of 8).
+
+## STRAND won: tanks carried one way, and money that lay unspent (session 102)
+
+On a human's pad against the CPU on TYPE C and D only; every other game is as
+it was, the server's AI against people too. `NET_GAME_CODE` stays 18.
+
+**STRAND, C, as P1: it never attacked.** All 24 games of seeds 11-34 were
+lost with the CPU's HQ on its full 1,024 HP. It did buy attack TAX-52s, 24
+standing at once in one game, and put them down on the island of its own outpost 3, from which
+no ground leads anywhere. No drop was in reach: the CPU's island is 1,100 px
+off, a full tank 1,080 px by `trip_fuel`, which takes every flight for a
+slanting one, and it wanted the fuel for the way back too. A TAX-52 a minute
+put down by the CPU's HQ for nothing (`hz_arena --put`) won 9 of 12 of the
+games it lost, so getting there was all it lacked.
+
+- `ISLE_ONE_WAY` 1: an attack unit is carried on the fuel one way, counted as
+  the jet flies (0.9 of fuel a pixel straight, 1.3 slanting). It is there on
+  1,120 of its 1,556; run dry on the way home it is built again in 6 s.
+- `ISLE_DROP_RANGE` 200, for 150: at 150 px every TAX-52 went down north of
+  P2's HQ, before its three guards; at 200 half of them go down at (960,
+  1984), behind it, straight south of the outpost.
+
+| STRAND, seeds 6101-6140, four hours | games | won | lost |
+|---|---|---|---|
+| C as P1 | 40 | 1 to 38 | 39 to 2 |
+| C as P2 | 40 | 37 to 39 | 3 to 1 |
+| D as P1 | 40 | 33 to 39 | 7 to 1 |
+| D as P2 | 40 | 35 to 37 | 5 to 2 |
+| all (one undecided) | 160 | 106 to 153 | 54 to 6 |
+
+None of these seeds was used before; 48 wins are new and one is gone. A game
+takes 9 to 31 minutes by type and seat, on average.
+
+Tried on STRAND, C, as P1 and not kept (24 games, 16 won with the flights
+alone at 150 px): `CAPTURE_MIN` 4 and 5, 9 and 8 won; `FRONT_WALL` 0 13;
+`ISLE_GARRISON` 12 and 16 looked better on 24 games and were not on 64 others.
+`DROP_RANGE` 200, 250 and 300 on the other seven maps: 33, 33 and 31 won of 56
+for 36, after 56 games before had 250 at 40 for 34. Chance again.
+
+**LOCH, C, as P1: up to $50,000 unspent.** The bot held 3 outposts and 13 to
+25 units at home for four hours and never attacked: against the CPU a fight
+comes before any buy, one of the CPU's units was always about, and it wanted
+40 standing at home first (`GARRISON_CPU`). `RICH_HARD` 8000: with that much
+money a unit is bought and fetched before a fight that isn't by its HQ
+(`RICH_BUY`, as against a human since sessions 68 and 77), and it attacks, and
+takes an outpost for its drops, from 12 at home on (`RICH_GARRISON`).
+
+| the seven maps but STRAND, C and D, both seats, four hours | games | won | lost | undecided |
+|---|---|---|---|---|
+| from $2,000, seeds 8001-8006 | 168 | 118 to 114 | 28 to 46 | 22 to 8 |
+| from $8,000 (kept), seeds 9001-9006 | 168 | 108 to 116 | 42 to 43 | 18 to 9 |
+
+At $8,000 11 wins are new and 3 gone (p 0.057), 4 losses avoided for 5 new. The
+gain is LOCH's: C as P1 5 won of 6 for none (6 of 6 for none on 8001-8006, where
+the limit was chosen). Elsewhere nothing is proved either way. **$2,000 looked
+as good on a first 40 games** (31 won and 8 lost for 28 and 9, LOCH 7 of 8 for
+2) and lost more on 168 (p 0.004): it has $2,000 before its wall stands. From
+minute 30 only, $2,000 did the same harm. On six seats, 36 games: $15,000 won 17
+as $8,000 did, for 11; a garrison of 20 for 12 won 16.
+
+**All of it** on C and D: on STRAND 153 of 160 won, on the other maps 116 of 168.
+
+**Still open.** Of those 43 losses, of 6 games each: EISFREI at D as P1, WALDUNG
+at C as P2 and OASE at D as P2 5, VULKAN, EISFREI and WALDUNG at D as P2 4,
+STADT at D as P1 and EISFREI at C as P2 3. And on a human's pad at TYPE A and B,
+which nothing here touches (seeds 9101-9104, 64 games each): 4 lost at A, 8 at
+B, **ABGRUND at B as P1 all 4**, the CPU's HQ losing 0.1 HP a minute as STRAND's
+did: look first at whether its drops are in reach; EISFREI at B as P2 3 of 4.
+
+**The runs made quicker.** `hz_arena` built with `-O3 -march=native -flto`
+plays the same games (48 of 48 to every count) in three quarters of the time,
+and a cache of results by the build's checksum, settings and seed keeps the old
+side of a comparison from being played again.

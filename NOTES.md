@@ -789,6 +789,40 @@ From the private tree's commit "The arena's games run four hours, not one
 * **The leak check** and the owner's words: nothing in the changed files.
 * **The release:** `v0.1.14`.
 
+### The sync of 2026-12-27 (v0.1.15)
+
+From the private tree's commit "The nightmare AI wins STRAND against the CPU
+at TYPE C and D ...", the next after v0.1.14's:
+
+* **The nightmare AI**, on a human's pad against the CPU at TYPE C and D: on
+  STRAND it carries its attack units on the fuel one way and puts them down
+  behind the CPU's HQ (153 of 160 games won, for 106); on every map, with
+  $8,000 unspent, it buys before it fights and attacks sooner. Its games
+  against people are what they were.
+* **`NET_GAME_CODE` 18 and the same network id** (`CBD88A3AD14BDBDD`): it
+  plays with v0.1.11 to v0.1.14 and the server's AI as it is.
+
+* **The sync:** 293 files, the author's name put as "the owner" 245 times;
+  two files changed under `hz/`: `src/game/nightmare.c`, `docs/nightmare.md`.
+* **The files:** `hz_assets IMAGE` made 719; with the port's own five, 724
+  of 724 as proved (`tools/assets.sha256` unchanged). Four headless runs
+  (the title, ABGRUND, STRAND, VULKAN against the nightmare AI; 1,500 to
+  2,400 frames, the colour check on) end on the private build's picture,
+  byte for byte. Seven whole games of `hz_arena`, the AI on a human's pad
+  against the CPU at TYPE C or D (STRAND three times, LOCH, EISFREI,
+  ABGRUND, OASE), are the private build's to every count.
+* **The build:** `hz`, `hz_headless`, `hz_assets`, `hz_gameid`, `hz_arena`
+  and the release's `HerzogZwei.exe` with no warnings (MSYS2 UCRT64, Q
+  v1.5.4); `hz_headless`, `hz_assets`, `hz_gameid`, `hz_server` and
+  `sdl-syntax` with gcc on Ubuntu, from the private commit: none either.
+* **The package:** unzipped into an empty folder and started from another
+  one with a zipped image on its command line, it made the files in its own
+  folder (724, the proved ones, no `.part` left) and went on; started again,
+  it didn't make them again. SDL's dummy display, so no window was looked at.
+* **The leak check** and the owner's words: nothing in the changed files; in
+  the whole tree the 8 files kept before, and no other.
+* **The release:** `v0.1.15`.
+
 ## Not yet run or seen
 
 * The windowed game on Linux (a display, the drop and the file dialog)
@@ -816,7 +850,8 @@ From the private tree's commit "The arena's games run four hours, not one
    longer made), `v0.1.11` on 2026-12-25 (`NET_GAME_CODE` 18: a SUPPLY works
    loose), `v0.1.12` on 2026-12-26 (still 18: the AI's drive tests),
    `v0.1.13` the same day (still 18: the AI on STRAND), `v0.1.14` on
-   2026-12-27 (still 18: the AI at TYPE C and D).
+   2026-12-27 (still 18: the AI at TYPE C and D), `v0.1.15` the same day
+   (still 18: the AI wins STRAND).
 
 ## Open
 
