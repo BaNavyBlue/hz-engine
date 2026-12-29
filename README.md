@@ -82,8 +82,8 @@ release (macOS is not released yet). The Linux one is built on Ubuntu
 | Path | What |
 |---|---|
 | `hz/` | the port: source (`src/`, with the extractor in `src/extract/`), tools and checks (`tools/`), compiled shaders, docs, the network server (`server/`) |
-| `tools/` | the release packager, the list of proved files, the leak check, the sync from the private tree |
-| `overlay/hz/` | the engine's own versions of files laid over the port: the icon (the private tree draws its own from the game) and the Windows resource file |
+| `tools/` | the release packager, the list of proved files, the leak check |
+| `overlay/hz/` | the engine's own versions of files laid over the port: the icon and the Windows resource file |
 
 ## Licence
 

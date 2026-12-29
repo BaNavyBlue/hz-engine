@@ -13,11 +13,11 @@ Four checks, each file of each TREE (.git skipped):
            packed art, a ROM renamed
   hex      the ROM's bytes written as two-digit hex in a text file
            ($0C, 0x0C or bare 0C, in order): hex dumps, dc.b blocks
-  asset    a file identical to one under an --assets DIR (the private
-           tree's assets: PNGs, JSON and maps the extractors made, which the
+  asset    a file identical to one under an --assets DIR (the
+           game's assets: PNGs, JSON and maps the extractors made, which the
            raw check cannot see because they are converted)
   text     a line of the game's text from --known-text files or folders
-           (the private tree's script files: `{...}` codes split a line,
+           (the game's script files: `{...}` codes split a line,
            fragments of at least --min-text characters, default 20)
 
 Exit 1 when anything is found. --allow GLOB passes files that are meant to

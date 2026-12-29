@@ -1,7 +1,6 @@
 /* The Windows build's resources (make hz, and the release's exe,
  * build/dist/HerzogZwei.exe): the game's icon, the engine's own drawing (a
- * delta wing over two bars; overlay/hz/ in the engine, laid over the port
- * by tools/sync_private.py). Explorer shows the first icon; SDL's window
+ * delta wing over two bars; overlay/hz/, laid over the port). Explorer shows the first icon; SDL's window
  * takes icon 1 by its hint (platform_sdl3.c).
  *
  * The release's exe also says what it is: its name, maker and version,
