@@ -1478,6 +1478,7 @@ void mech_update(HzGame *g, int p);         /* Mech_Update */
  * SPECIAL 1, BLOCKED 2, LOW 3, WATER 4) and Mech_CheckLandBlocked as they
  * would be with the mech at (x, y). */
 int  mech_ground_at(const HzGame *g, const HzMech *m, s16 x, s16 y);
+bool mech_ground_burns(const HzGame *g, s16 x, s16 y);
 bool mech_land_blocked_at(HzGame *g, const HzMech *m, s16 x, s16 y);
 void grid_mark_mech(HzGame *g, HzMech *m, HzRef id);   /* Grid_MarkMech */
 s16  obj_accelerate_axis(s16 vel, s16 target, s16 step);

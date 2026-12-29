@@ -306,6 +306,10 @@ typedef struct {
     u16 yard_drops;              /* ... trucks in the ring round it */
     u16 truck_lifts;             /* ... trucks lifted to be put there */
     u32 truck_lift_at;           /* ... the frame of the last */
+    bool sending;                /* (session 103) NM_TASK_LIFT lifts one to
+                                    attack (P_FULL_SEND) */
+    u8   hold_row;               /* ... INFANTRY for holds in a row */
+    HzRef far_threat;            /* ... to fight but for the fuel */
     bool retrucking;             /* ... NM_TASK_LIFT lifts one */
     /* (Session 77) */
     u16 home_buys;               /* (P_BUY_HOME) units bought before a fight

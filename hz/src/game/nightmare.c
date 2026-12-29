@@ -175,7 +175,7 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
     X(RICH_GARRISON, rich_garrison, 12, \
       "... attacks, and an outpost for them, from this many at home on " \
       "(0 as it)") \
-    X(FRONT_WALL,    front_wall,    20, \
+    X(FRONT_WALL,    front_wall,    8, \
       "(session 100) on a human's pad against the CPU on TYPE C and D: " \
       "no outpost past CAPTURE_MIN taken for its drops till this many " \
       "stand at its HQ (0: at once)") \
@@ -381,9 +381,46 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
       "try against)") \
     X(GARRISON,      garrison,      0, \
       "(style 0) standing units it keeps round its HQ (0 none)") \
-    X(GARRISON_CPU,  garrison_cpu,  40, \
+    X(PAD_CPU,       pad_cpu,       1, \
+      "(session 103) 1: against the CPU on a human's pad, the rules of the " \
+      "games against people that beat it too: attack units carried one " \
+      "way and put down flying, in its missiles' reach; fights fought to " \
+      "the end; holds put back; outposts raided guarded; HOME_LANES, " \
+      "FLY_STRAIGHT, PATH_FUEL, CAPTURE_EVEN, FIGHT_COVER, FIGHT_GRAVE") \
+    X(HARD_FROM,     hard_from,     0, \
+      "(session 103) the TYPE from which the rules against the CPU on a " \
+      "human's pad hold (0 A; till then 2, C)") \
+    X(CAPTURE_MIN_CPU, capture_min_cpu, 5, \
+      "(session 103) ... CAPTURE_MIN there (0 as it)") \
+    X(SIEGE_CPU,     siege_cpu,     0, \
+      "(session 103) ... SIEGE there") \
+    X(FIGHT_REACH,   fight_reach,   1, \
+      "(session 103) ... 1: with FIGHT_ON, no fight the fuel doesn't reach " \
+      "one way: refuelled at the base nearest it first, or left a while") \
+    X(SEND_FIRST,    send_first,    1, \
+      "(session 103) ... with RICH_HARD unspent, FULL_SEND's unit before a " \
+      "fight away from home") \
+    X(MEN_CAP,       men_cap,       8, \
+      "(session 103) ... no INFANTRY bought with this many of its own out " \
+      "for outposts (0 no end)") \
+    X(BASE_WAY,      base_way,      1, \
+      "(session 103) ... 1: an attack unit carried from base to base to one " \
+      "its drop is in reach of, any way round") \
+    X(NO_BURN,       no_burn,       1, \
+      "(session 103) ... 1: nothing put down on VULKAN's ground that burns") \
+    X(MENU_STILL,    menu_still,    1, \
+      "(session 103) ... 1: the order menu's presses not turned aside to " \
+      "keep clear of its jet") \
+    X(FULL_SEND,     full_send,     1, \
+      "(session 103) 1: against the CPU on a human's pad, all its 50 units " \
+      "in use: a TAX-52 of its wall sent at the enemy HQ, and attack units " \
+      "run dry lifted again") \
+    X(HOLD_RUN,      hold_run,      2, \
+      "(session 103) ... INFANTRY for holds bought in a row before " \
+      "something else is (0 no end)") \
+    X(GARRISON_CPU,  garrison_cpu,  28, \
       "(session 68) ... on a human's pad against the CPU on TYPE C and " \
-      "D, if more (40: no attack unit till then)") \
+      "D, if more (no attack unit till then; 40 till session 103)") \
     X(GARRISON_HUMAN, garrison_human, 40, \
       "(session 68) ... on a human's pad against a human, if more") \
     X(GARRISON_SHOT, garrison_shot, 1, \
@@ -1483,6 +1520,10 @@ static void plan_path(Nm *n, int gx, int gy)
 }
 
 static bool vs_human(const Nm *n);
+static bool on_pad(const Nm *n);
+static bool hq_pressed(const Nm *n);
+static bool rich(const Nm *n);
+static bool cpu_rule(const Nm *n, int param);
 static int trip_fuel(const Nm *n, int dist, bool loaded);
 
 /* Fly to (gx, gy) round the missiles and stop there; the distance left.
@@ -1497,7 +1538,7 @@ static int fly_to(Nm *n, int gx, int gy, int tol)
         s->path_len = 0;
         return steer_to(n, gx, gy, tol);
     }
-    if (g_param[P_FLY_STRAIGHT] && vs_human(n)
+    if (g_param[P_FLY_STRAIGHT] && on_pad(n)
         && (!(n->m->flags & MECH_CARRYING)
             || (g_param[P_FLY_STRAIGHT] >= 2
                 && n->s->cargo == NM_CARGO_ATTACK))) {
@@ -1518,7 +1559,7 @@ static int fly_to(Nm *n, int gx, int gy, int tol)
         || ++s->path_age > 90) {
         plan_path(n, gx, gy);
         s->path_straight = false;
-        if (s->path_len > 0 && g_param[P_PATH_FUEL] && vs_human(n)) {
+        if (s->path_len > 0 && g_param[P_PATH_FUEL] && on_pad(n)) {
             /* (session 68, P_PATH_FUEL) in the owner's game of 31
              * October, 18:31 (VULKAN, the server's AI P1) the mech, by
              * his SAM-42s 400 px north of its HQ on a quarter of its tank,
@@ -1662,6 +1703,7 @@ static void set_task(Nm *n, int task)
     n->s->hover_n = 0;
     n->s->fly_near = false;
     n->s->fly_misses = 0;
+    n->s->sending = false;
 }
 
 static void task_buy(Nm *n)
@@ -1742,6 +1784,9 @@ static void task_buy(Nm *n)
                 const HzPost *pp = post(n, s->prod_post);
                 if (hold_lost(n, s->prod_post) > 0) {
                     s->hold_buys++;
+                    if (s->hold_row < 0xFF) {
+                        s->hold_row++;
+                    }
                     hold_bought(n, s->prod_post);
                 } else if (!(pp->flags & POST_OWNED)
                            && base_dist(n, nearest_base(n, pp->x, pp->y),
@@ -1755,6 +1800,9 @@ static void task_buy(Nm *n)
                 } else if (post_theirs(n, s->prod_post)) {
                     s->their_buys++;
                 }
+            }
+            if (s->buy_type != UNIT_INFANTRY) {
+                s->hold_row = 0;
             }
             s->stage = 2;           /* bought */
             s->bought[s->buy_type & 15]++;
@@ -1904,6 +1952,13 @@ static bool landable(Nm *n, int x, int y)
     if (!on_map(x, y)) {
         return false;
     }
+    if (cpu_rule(n, P_NO_BURN) && mech_ground_burns(n->g, (s16)x, (s16)y)) {
+        /* (session 103) VULKAN's ground that takes 48 HP a step off a unit:
+         * a TAX-52 put down on it is gone in a second. By its HQ (TYPE C,
+         * as P1) the best place for its wall, always free again: 695 went
+         * down there in a game of four hours, not one attack unit, a draw */
+        return false;
+    }
     return mech_ground_at(n->g, n->m, (s16)x, (s16)y) <= (n->cpu ? 0 : 1)
            && !mech_land_blocked_at(n->g, n->m, (s16)x, (s16)y);
 }
@@ -1992,7 +2047,7 @@ static bool grm_reach(const Nm *n, int x, int y)
 static bool drop_inside(const Nm *n)
 {
     return g_param[P_DROP_INSIDE] > 0 && g_param[P_DROP_FLY] > 0
-           && (g_param[P_FLY_KINDS] & 1) && vs_human(n);
+           && (g_param[P_FLY_KINDS] & 1) && on_pad(n);
 }
 
 /* (Session 83) Against a human, P_DROP_RANGE_HUMAN, P_SAFE_DROP_HUMAN and
@@ -2017,7 +2072,7 @@ static int drop_range_of(const Nm *n)
 
 static int safe_drop_of(const Nm *n)
 {
-    return vs_human(n) && g_param[P_SAFE_DROP_HUMAN] >= 0
+    return on_pad(n) && g_param[P_SAFE_DROP_HUMAN] >= 0
            ? g_param[P_SAFE_DROP_HUMAN] : g_param[P_SAFE_DROP];
 }
 
@@ -2081,7 +2136,7 @@ static bool leg_fuel_ok(const Nm *n, int there, int fuel, int gx, int gy,
 {
     /* (session 83, P_ONE_WAY 2) an attack unit carried there on the fuel
      * one way */
-    if ((g_param[P_ONE_WAY] & 2) && vs_human(n)
+    if ((g_param[P_ONE_WAY] & 2) && on_pad(n)
         && (!(n->m->flags & MECH_CARRYING)
             || n->s->cargo == NM_CARGO_ATTACK)
         && fuel >= trip_fuel(n, there, true) + 40) {
@@ -2364,6 +2419,11 @@ static void watch_units(Nm *n)
         }
     }
     s->stuck = ref_none();
+    if (cpu_rule(n, P_FULL_SEND) && !side_has_room(n->g, n->team)) {
+        /* (session 103) all its units in use, ten of them attack TAX-52s
+         * run dry (EISFREI, TYPE D, as P2): lifted again, not only once */
+        s->watch_lifted = 0;
+    }
     int best = 0x7FFFFFFF;
     u32 slots = side_slots(n->g, n->team);
     for (u32 i = 0; i < slots && i < NM_WATCHED; i++) {
@@ -2535,7 +2595,7 @@ static bool fly_drop(Nm *n, bool tried)
     HzNightmare *s = n->s;
     int r = g_param[P_DROP_FLY];
     int kinds = g_param[P_FLY_KINDS];
-    if (r <= 0 || !vs_human(n) || s->fly_misses >= 2
+    if (r <= 0 || !on_pad(n) || s->fly_misses >= 2
         || !((s->cargo == NM_CARGO_ATTACK && (kinds & 1))
              || (s->cargo == NM_CARGO_CAPTURE && (kinds & 2))
              || (s->cargo == NM_CARGO_HUNT && (kinds & 4)))
@@ -2580,6 +2640,60 @@ static bool fly_drop(Nm *n, bool tried)
     }
     fly_through(n, s->goal_x, s->goal_y);
     return true;
+}
+
+/* (Session 103, P_BASE_WAY) The next base on the shortest way, base to base
+ * on a full tank each time, to one the drop at (fx, fy) is in reach of; -1
+ * if none (or already there). A base on the way was only one nearer the drop
+ * in a straight line: on LOCH, from its HQ in the south-east corner to the
+ * CPU's in the north-west, the outpost west of it is not, and with a unit
+ * picked up there it had no way to the two past it. */
+static int base_way(const Nm *n, int fx, int fy)
+{
+    if (!cpu_rule(n, P_BASE_WAY) || n->s->cargo != NM_CARGO_ATTACK) {
+        return -1;
+    }
+    int full = kidou(n)->stats.fuel - 40;
+    int dist[HZ_POST_CLEARED];
+    bool done[HZ_POST_CLEARED] = { false };
+    for (int i = 0; i < HZ_POST_CLEARED; i++) {
+        /* from the drop back: how far a base is from it, base to base */
+        dist[i] = 0x7FFFFFF;
+        if (is_base(n, i) && !base_hot(n, i)
+            && leg_ok_from(n, post(n, i)->x - 16, post(n, i)->y - 16, full,
+                           fx, fy, g_param[P_FUEL_MARGIN])) {
+            dist[i] = base_dist(n, i, fx + 16, fy + 16);
+        }
+    }
+    for (;;) {
+        int k = -1;
+        for (int i = 0; i < HZ_POST_CLEARED; i++) {
+            if (!done[i] && dist[i] < 0x7FFFFFF
+                && (k < 0 || dist[i] < dist[k])) {
+                k = i;
+            }
+        }
+        if (k < 0) {
+            return -1;
+        }
+        done[k] = true;
+        int here = base_dist(n, k, mx(n), my(n));
+        if (here < 24) {
+            return -1;
+        }
+        if (trip_fuel(n, here, true) + 40 <= n->m->fuel) {
+            return k;       /* the nearest the drop it can fly to now */
+        }
+        for (int i = 0; i < HZ_POST_CLEARED; i++) {
+            if (done[i] || !is_base(n, i) || base_hot(n, i)) {
+                continue;
+            }
+            int d = base_dist(n, i, post(n, k)->x, post(n, k)->y);
+            if (trip_fuel(n, d, true) + 40 <= full && dist[k] + d < dist[i]) {
+                dist[i] = dist[k] + d;
+            }
+        }
+    }
 }
 
 static void task_deliver(Nm *n)
@@ -2754,6 +2868,12 @@ static void task_deliver(Nm *n)
             if (d < best_d) {
                 best_d = d;
                 best = i;
+            }
+        }
+        if (cpu_rule(n, P_BASE_WAY) && s->cargo == NM_CARGO_ATTACK) {
+            int way = base_way(n, fx, fy);
+            if (way >= 0) {
+                best = way;
             }
         }
         if (best >= 0) {
@@ -3466,7 +3586,7 @@ static bool hq_soon(const Nm *n, const HzUnit *u);
 
 static bool cover_on(const Nm *n)
 {
-    return g_param[P_FIGHT_COVER] > 0 && vs_human(n);
+    return g_param[P_FIGHT_COVER] > 0 && on_pad(n);
 }
 
 /* The enemy launchers whose missiles reach the mech landed at (x, y). */
@@ -3675,7 +3795,7 @@ static void task_fight(Nm *n)
     }
     /* on foot */
     int leave = s->sieging ? g_param[P_SIEGE_LEAVE] : 72;
-    if (g_param[P_FIGHT_ON] && vs_human(n)
+    if (g_param[P_FIGHT_ON] && on_pad(n)
         && (danger_at(n, m->x, m->y) & DANGER_MISSILE)) {
         leave = 0;      /* (session 74) in their missiles' reach: to the end */
     }
@@ -4129,10 +4249,28 @@ static bool hq_soon(const Nm *n, const HzUnit *u)
     return d <= gun_reach(u) + 64 + (u->order == ORDER_ATTACK_HQ ? 128 : 0);
 }
 
+/* (Session 103, P_FIGHT_REACH) A fight it fights on (fights_on) isn't left
+ * for the fuel: is unit u out of what the tank reaches one way? On EISFREI
+ * (TYPE D, as P2) its mech set out for one AMR-51D by its outpost, 1,100 px
+ * off, ran dry on the way and was built again at its HQ 827 times in a game
+ * of four hours, $50,000 unspent. */
+static bool fight_far(const Nm *n, const HzUnit *u)
+{
+    return cpu_rule(n, P_FIGHT_REACH) && g_param[P_FIGHT_ON] && on_pad(n)
+           && !(n->m->flags & MECH_CARRYING)
+           && n->m->form != HZ_FORM_ROBOT
+           && n->m->fuel < trip_fuel(n, chebyshev(ucx(u) - mx(n),
+                                                  ucy(u) - my(n)), false)
+                           + 60;
+}
+
 /* The enemy unit (or mech) most worth fighting near the HQ (or, less,
- * near an own outpost), or none; its score in *score_out. */
+ * near an own outpost), or none; its score in *score_out. (Session
+ * 103) s->far_threat: one it would be but for the fuel (fight_far). */
 static HzRef pick_threat(const Nm *n, long *score_out)
 {
+    long far_score = 0;
+    n->s->far_threat = ref_none();
     const HzPost *hq = post(n, own_hq(n));
     HzRef best = ref_none();
     long best_score = 0;
@@ -4226,6 +4364,13 @@ static HzRef pick_threat(const Nm *n, long *score_out)
             score /= 4;
         }
         if (score > best_score && !too_covered(n, u)) {
+            if (fight_far(n, u)) {
+                if (score > far_score) {
+                    far_score = score;
+                    n->s->far_threat = unit_ref(u);
+                }
+                continue;
+            }
             best_score = score;
             best = unit_ref(u);
         }
@@ -4333,6 +4478,7 @@ static bool front_needed(Nm *n)
 
 static int own_outposts(const Nm *n);
 static int capture_min(const Nm *n);
+static int capture_least(const Nm *n);
 static bool hq_calm(const Nm *n);
 static int wall_count(const Nm *n, int *sams);
 static int garrison_size(const Nm *n);
@@ -4344,16 +4490,28 @@ static int garrison_size(const Nm *n);
  * nearest the enemy HQ (the enemy's own a little sooner, the trip there
  * counted half). -1 none. */
 /* (Session 68) On a human's pad against the CPU on TYPE C or D, where
- * the CPU's shots hit x 1.5 and x 2 and its HQ takes less. */
+ * the CPU's shots hit x 1.5 and x 2 and its HQ takes less. (Session 103)
+ * From P_HARD_FROM on, now every TYPE: at A and B the rules made for C and
+ * D lost it 1 game of 96 for 10 (the turtle's, style 1: C and D). */
 static bool cpu_hard(const Nm *n)
 {
-    return !n->cpu && (n->rival->flags & MECH_CPU) && n->g->options[1] >= 2;
+    int from = g_param[P_STYLE] == 1 ? 2 : g_param[P_HARD_FROM];
+    return !n->cpu && (n->rival->flags & MECH_CPU)
+           && n->g->options[1] >= from;
 }
 
 /* (Session 100) A rule of its own there, on (not the turtle's: style 1). */
 static bool hard_rule(const Nm *n, int param)
 {
     return g_param[param] > 0 && g_param[P_STYLE] != 1 && cpu_hard(n);
+}
+
+/* (Session 103) P_CAPTURE_MIN, or against the CPU on a human's pad
+ * P_CAPTURE_MIN_CPU. */
+static int capture_least(const Nm *n)
+{
+    return g_param[cpu_rule(n, P_CAPTURE_MIN_CPU) ? P_CAPTURE_MIN_CPU
+                                                  : P_CAPTURE_MIN];
 }
 
 /* (Session 101) Is the game past the frame this parameter gives (0
@@ -4552,8 +4710,8 @@ static int pick_capture_of(const Nm *n, bool free_only)
             && !((nobody_far || hard_far) && nobodys)) {
             continue;
         }
-        bool even = g_param[P_CAPTURE_EVEN] > 0 && vs_human(n)
-                    && own_outposts(n) >= g_param[P_CAPTURE_MIN];
+        bool even = g_param[P_CAPTURE_EVEN] > 0 && on_pad(n)
+                    && own_outposts(n) >= capture_least(n);
         if (g_param[P_CAPTURE_GUARDS] > 0
             && (cpu_hard(n) || (g_param[P_GUARDS_HUMAN] && vs_human(n))
                 || even)
@@ -4620,9 +4778,9 @@ static int own_outposts(const Nm *n)
  * minutes: 3-5 from 7-1. */
 static int capture_min(const Nm *n)
 {
-    int want = imax(g_param[P_CAPTURE_MIN], g_param[P_RAID]);
+    int want = imax(capture_least(n), g_param[P_RAID]);
     int sams;
-    if (g_param[P_CAPTURE_EVEN] > 0 && vs_human(n) && hq_calm(n)
+    if (g_param[P_CAPTURE_EVEN] > 0 && on_pad(n) && hq_calm(n)
         && wall_count(n, &sams) >= garrison_size(n)) {
         int theirs = 0;
         for (int i = 0; i < HZ_POST_OUTPOSTS; i++) {
@@ -6138,7 +6296,7 @@ static int holders_near(const Nm *n, int x, int y, int reach)
 
 static bool lanes_on(const Nm *n)
 {
-    return g_param[P_HOME_LANES] && vs_human(n);
+    return g_param[P_HOME_LANES] && on_pad(n);
 }
 
 /* An offset from the HQ's middle on one axis, past the lane before it. */
@@ -7296,12 +7454,63 @@ static bool launch_next(Nm *n)
     return true;
 }
 
+/* (Session 103, P_FULL_SEND) All its units in use and money for an order: a
+ * TAX-52 standing by its HQ, the nearest, lifted and ordered to attack, if
+ * NM_SEND_WALL stand there; else one standing or on guard anywhere else. */
+#define NM_SEND_WALL 12
+
+static bool send_next(Nm *n)
+{
+    HzNightmare *s = n->s;
+    int sams;
+    if (!cpu_rule(n, P_FULL_SEND) || side_has_room(n->g, n->team)
+        || (n->m->flags & MECH_CARRYING) || hq_pressed(n)
+        || n->m->money < n->g->assets->orders[ORDER_ATTACK_HQ].fee) {
+        return false;
+    }
+    const HzPost *hq = post(n, own_hq(n));
+    bool home = wall_count(n, &sams) >= NM_SEND_WALL;
+    const HzUnit *best = NULL;
+    int best_d = 0x7FFF;
+    u32 on = side_slots(n->g, n->team);
+    for (u32 i = 0; i < on; i++) {
+        const HzUnit *u = unit_at_c(n->g, n->team, i);
+        if (!unit_alive(u) || u->type != UNIT_TAX
+            || (u->order != ORDER_STAND && u->order != ORDER_GUARD_NEAR)
+            || (!home && chebyshev(ucx(u) - hq->x, ucy(u) - hq->y)
+                         <= g_param[P_WALL_R] + 128)) {
+            continue;
+        }
+        int d = chebyshev(ucx(u) - mx(n), ucy(u) - my(n));
+        if (d < best_d) {
+            best_d = d;
+            best = u;
+        }
+    }
+    if (best == NULL) {
+        return false;
+    }
+    s->lift = unit_ref(best);
+    set_task(n, NM_TASK_LIFT);
+    s->sending = true;
+    return true;
+}
+
 /* To the gathered unit `lift`, A over it (the jet lifts the own unit
  * whose x + 8, y + 8 is in [mech, mech + $30 - its size) both ways). */
 static void task_lift(Nm *n)
 {
     HzMech *m = n->m;
     HzNightmare *s = n->s;
+    if ((m->flags & MECH_CARRYING) && s->sending) {
+        /* (session 103) its new order, then the attack's way */
+        s->cargo = NM_CARGO_ATTACK;
+        s->cargo_post = 0xFF;
+        s->buy_type = UNIT_TAX;
+        s->buy_order = ORDER_ATTACK_HQ;
+        set_task(n, NM_TASK_BUY);
+        return;
+    }
     if (m->flags & MECH_CARRYING) {
         s->cargo = s->rescuing ? NM_CARGO_ATTACK
                    : s->rehunting ? NM_CARGO_HUNT
@@ -7320,7 +7529,8 @@ static void task_lift(Nm *n)
         return;
     }
     const HzUnit *u = ref_unit_ptr_c(n->g, s->lift);
-    if (s->age > 900 && !s->rescuing && !s->rehunting && !s->retrucking) {
+    if (s->age > 900 && !s->rescuing && !s->rehunting && !s->retrucking
+        && !s->sending) {
         /* it can't: the rest stand where they are */
         s->launching = false;
         s->rally_set = false;
@@ -7330,6 +7540,9 @@ static void task_lift(Nm *n)
     if (s->retrucking && u != NULL) {
         /* (session 75) a truck keeps its own */
         order = (u->type == UNIT_SUPPLY) ? ORDER_SUPPLY : ORDER_REPAIR;
+    }
+    if (s->sending && u != NULL) {
+        order = u->order;           /* (session 103) whichever it has */
     }
     if (u == NULL || !unit_alive(u) || u->order != order || s->age > 900) {
         s->rescuing = false;
@@ -7364,6 +7577,21 @@ static void task_lift(Nm *n)
 static bool vs_human(const Nm *n)
 {
     return !n->cpu && !(n->rival->flags & MECH_CPU);
+}
+
+/* (Session 103) On a human's pad against the CPU (not the turtle's: style
+ * 1), with a rule of its own there on. */
+static bool cpu_rule(const Nm *n, int param)
+{
+    return g_param[param] > 0 && g_param[P_STYLE] != 1 && !n->cpu
+           && (n->rival->flags & MECH_CPU);
+}
+
+/* (Session 103, P_PAD_CPU) On a human's pad, whoever the rival is: the
+ * rules found in the owner's games that beat the CPU too. */
+static bool on_pad(const Nm *n)
+{
+    return vs_human(n) || cpu_rule(n, P_PAD_CPU);
 }
 
 /* (Session 68) The enemy's standing armed units within 400 px of its
@@ -7908,7 +8136,7 @@ static int raid_from(const Nm *n, int i)
 static void raid_watch(Nm *n)
 {
     HzNightmare *s = n->s;
-    if (!vs_human(n) || g_param[P_POST_RAID] <= 0 || s->frames % 30 != 0) {
+    if (!on_pad(n) || g_param[P_POST_RAID] <= 0 || s->frames % 30 != 0) {
         return;
     }
     int es = 1 - n->team;
@@ -7937,7 +8165,7 @@ static void raid_watch(Nm *n)
 static int raid_guard_post(const Nm *n)
 {
     const HzNightmare *s = n->s;
-    if (!vs_human(n) || g_param[P_POST_RAID] <= 0
+    if (!on_pad(n) || g_param[P_POST_RAID] <= 0
         || !(shop_types(n->g) & (1u << UNIT_TAX))) {
         return -1;
     }
@@ -8032,7 +8260,7 @@ static int wait_base(Nm *n)
 static int hold_post(const Nm *n)
 {
     const HzNightmare *s = n->s;
-    if (!g_param[P_HOLD_BACK] || !vs_human(n) || g_param[P_STYLE] == 1
+    if (!g_param[P_HOLD_BACK] || !on_pad(n) || g_param[P_STYLE] == 1
         || !(shop_types(n->g) & (1u << UNIT_INFANTRY))) {
         return -1;
     }
@@ -8326,6 +8554,25 @@ static bool truck_lift_next(Nm *n)
     return false;
 }
 
+/* (Session 103, P_MEN_CAP) Has it as many INFANTRY out for outposts as it
+ * may? On EISFREI (TYPE D, as P1) 22 stood where they could walk no further,
+ * its 50 units in use, no attack unit bought for 70 minutes with $50,000
+ * unspent and the CPU's HQ on 176 HP: a draw. */
+static bool men_out(const Nm *n)
+{
+    if (!cpu_rule(n, P_MEN_CAP)) {
+        return false;
+    }
+    int count = 0;
+    u32 on = side_slots(n->g, n->team);
+    for (u32 i = 0; i < on; i++) {
+        const HzUnit *u = unit_at_c(n->g, n->team, i);
+        count += unit_alive(u) && u->type == UNIT_INFANTRY
+                 && (u->order == ORDER_OUTPOST || u->order == ORDER_CAPTURE);
+    }
+    return count >= g_param[P_MEN_CAP];
+}
+
 /* What to buy next: (session 68) guards where the enemy shot its HQ from,
  * then INFANTRY to take an outpost while it has few, else the attack
  * unit (style 1: the wall first). False if it can't pay yet. (Session 74)
@@ -8335,7 +8582,21 @@ static bool choose_buy(Nm *n)
 {
     HzNightmare *s = n->s;
     s->buy_mix = false;
+    bool no_men = men_out(n);
+    if (cpu_rule(n, P_FULL_SEND) && !side_has_room(n->g, n->team)) {
+        /* (session 103) all its 50 units in use, the shop refuses: it
+         * ordered again every 5 s, the menu open, for the rest of the game
+         * (EISFREI, TYPE C, as P1: from minute 39 to four hours) */
+        return false;
+    }
     int hold = hq_pressed(n) ? -1 : hold_post(n);
+    if (no_men
+        || (cpu_rule(n, P_HOLD_RUN) && s->hold_row >= g_param[P_HOLD_RUN])) {
+        /* (session 103) VULKAN (TYPE C, as P1): the CPU sent a man at its
+         * outposts as often as it could pay one, it bought one for each:
+         * 786 units in four hours, not one attack unit, a draw */
+        hold = -1;
+    }
     if (hold >= 0) {
         /* (session 74, P_HOLD_BACK) a hold lost in an outpost of its own:
          * INFANTRY for it before anything, the money kept for it */
@@ -8516,6 +8777,9 @@ static bool choose_buy(Nm *n)
             s->capture_post = (u8)cap;
             s->capture_sent = 0;
         }
+    }
+    if (no_men) {
+        s->capture_post = 0xFF;
     }
     int raided = raid_guard_post(n);
     if (raided >= 0) {
@@ -8701,7 +8965,7 @@ static int service_base(const Nm *n)
  * s each either way, and the shots not fired. */
 static bool fights_on(const Nm *n)
 {
-    return g_param[P_FIGHT_ON] && vs_human(n)
+    return g_param[P_FIGHT_ON] && on_pad(n)
            && n->s->task == NM_TASK_FIGHT
            && !(n->m->flags & MECH_CARRYING);
 }
@@ -9040,6 +9304,19 @@ static void decide(Nm *n)
     }
     long score;
     HzRef threat = pick_threat(n, &score);
+    if (ref_is_none(threat) && !ref_is_none(s->far_threat)) {
+        /* (session 103, P_FIGHT_REACH) out of the fuel's reach: filled at
+         * the base nearest it first; full there, it is left a while */
+        const HzUnit *far = ref_unit_ptr_c(n->g, s->far_threat);
+        int b = pickup_base(n, ucx(far), ucy(far));
+        if (m->fuel < kidou(n)->stats.fuel * 9 / 10
+            || base_dist(n, b, mx(n), my(n)) > 24) {
+            s->goal_post = (u8)b;
+            set_task(n, NM_TASK_SERVICE);
+            return;
+        }
+        nofight_add(n, s->far_threat);
+    }
     bool home = !ref_is_none(threat) && threat_home(n, threat);
     bool not_yet = false;
     /* (session 102, P_RICH_BUY) rich, against the CPU too */
@@ -9066,6 +9343,10 @@ static void decide(Nm *n)
         }
         set_task(n, NM_TASK_BUY);
         return;
+    }
+    if (cpu_rule(n, P_SEND_FIRST) && rich(n) && !ref_is_none(threat)
+        && (!home || not_yet) && (s8)m->prod_state <= 0 && send_next(n)) {
+        return;                     /* (session 103) */
     }
     if (g_param[P_BUY_HOME] >= 2 && buys && !ref_is_none(threat)
         && (!home || not_yet) && !(m->flags & MECH_CARRYING)
@@ -9121,7 +9402,7 @@ static void decide(Nm *n)
         /* (session 74, P_HOLD_BACK) an outpost of its own with a hold of
          * the enemy's in it is one to go to */
         bool held = s->cargo == NM_CARGO_CAPTURE
-                    && g_param[P_HOLD_BACK] && vs_human(n)
+                    && g_param[P_HOLD_BACK] && on_pad(n)
                     && hold_lost(n, s->cargo_post) > 0;
         if (s->cargo == NM_CARGO_CAPTURE && s->cargo_post < HZ_POST_OUTPOSTS
             && !held
@@ -9211,12 +9492,17 @@ static void decide(Nm *n)
     if (truck_lift_next(n)) {
         return;                     /* (session 75) */
     }
+    if (send_next(n)) {
+        return;                     /* (session 103) */
+    }
     if ((s8)m->prod_state <= 0 && choose_buy(n)) {
         set_task(n, NM_TASK_BUY);
         return;
     }
     const HzUnit *guard = NULL;
-    int guards = g_param[P_SIEGE] ? siege_guards(n, &guard) : 0;
+    bool siege = g_param[!n->cpu && (n->rival->flags & MECH_CPU)
+                         && g_param[P_STYLE] != 1 ? P_SIEGE_CPU : P_SIEGE];
+    int guards = siege ? siege_guards(n, &guard) : 0;
     if (m->prod_state != PROD_READY) {
         s->ready_at = 0;
     } else if (s->ready_at == 0) {
@@ -9227,7 +9513,7 @@ static void decide(Nm *n)
     bool held_long = attack_ready
                      && s->frames - s->ready_at > (u32)g_param[P_SIEGE_HOLD];
     bool other_ready = m->prod_state == PROD_READY && !attack_ready;
-    if (g_param[P_SIEGE] && guard != NULL && guards > g_param[P_SIEGE_CLEAR]
+    if (siege && guard != NULL && guards > g_param[P_SIEGE_CLEAR]
         && m->ammo >= 32 && !held_long && !other_ready) {
         const HzUnit *gu = guard;
         if (!fight_fuel_ok(n, gu)) {
@@ -9353,7 +9639,13 @@ static void avoid_jet(Nm *n)
     const HzMech *e = n->rival;
     const HzMech *m = n->m;
     if (n->s->task == NM_TASK_DOGFIGHT || m->form == HZ_FORM_ROBOT
-        || (e->flags & MECH_DESTROYED) || e->form == HZ_FORM_ROBOT) {
+        || (e->flags & MECH_DESTROYED) || e->form == HZ_FORM_ROBOT
+        || (menu_open(m) && cpu_rule(n, P_MENU_STILL))) {
+        /* (session 103) with the order menu open the pad moves its cursor,
+         * not the jet: turned aside, every press down was one right, and
+         * with the CPU's jet hovering 17 px off it (STADT, TYPE D, as P1)
+         * it was in the menu from minute 23 to the end of a game of four
+         * hours */
         return;
     }
     int dx = e->x - m->x, dy = e->y - m->y;
@@ -9502,7 +9794,7 @@ void nightmare_think(HzGame *g, int p)
             }
             const HzUnit *fu = s->task == NM_TASK_FIGHT && !s->sieging
                                ? ref_unit_ptr_c(n.g, s->target) : NULL;
-            if (fu != NULL && g_param[P_FIGHT_GRAVE] && vs_human(&n)
+            if (fu != NULL && g_param[P_FIGHT_GRAVE] && on_pad(&n)
                 && unit_alive(fu) && !hq_bound(&n, fu)) {
                 /* (session 81) not again straight away: on the ring
                  * round its outpost (P_FIGHT_COVER) it went for the same

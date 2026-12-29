@@ -516,6 +516,23 @@ static int mech_get_terrain(const HzGame *g, const HzMech *m)
     return GROUND_BLOCKED;
 }
 
+/* (Session 103) Does the ground under a mech's place at (x, y) hurt a unit
+ * put down there (TerrainEv_Damage, type 8, on one of its 4 x 4 tiles)? */
+bool mech_ground_burns(const HzGame *g, s16 x, s16 y)
+{
+    for (int r = 0; r < 4; r++) {
+        for (int c = 0; c < 4; c++) {
+            u16 lw;
+            (void)map_tile(g, (u16)(((u16)(x + 4) >> 3) + c),
+                           (u16)(((u16)(y + 4) >> 3) + r), &lw);
+            if ((g->block_terrain[lw & 0x1FF] & 0x0F) == 0x8) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /* (Session 57) The two above for the nightmare AI, at another place. */
 int mech_ground_at(const HzGame *g, const HzMech *m, s16 x, s16 y)
 {

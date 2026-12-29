@@ -3790,3 +3790,84 @@ did: look first at whether its drops are in reach; EISFREI at B as P2 3 of 4.
 plays the same games (48 of 48 to every count) in three quarters of the time,
 and a cache of results by the build's checksum, settings and seed keeps the old
 side of a comparison from being played again.
+
+## Every seat: the rules against people, against the CPU too (session 103)
+
+On a human's pad against the CPU, TYPE A to D. Games against people, the
+turtle's, and the AI as the CPU's own are as they were; `NET_GAME_CODE` stays 18.
+
+The owner: "I think you need the AI to get better at all seats."
+
+| all eight maps, both seats, seeds 30001-30004, four hours | games | won | lost | undecided |
+|---|---|---|---|---|
+| TYPE A | 64 | 60 to 64 | 4 to 0 | 0 |
+| TYPE B | 64 | 54 to 63 | 9 to 1 | 1 to 0 |
+| TYPE C | 64 | 56 to 63 | 8 to 1 | 0 |
+| TYPE D | 64 | 43 to 60 | 14 to 1 | 7 to 3 |
+| all | 256 | 213 to 250 | 35 to 3 | 8 to 3 |
+
+No choice below was made on these seeds; 40 wins are new and 3 gone. ABGRUND,
+VULKAN, LOCH and STADT won all 32 each; ABGRUND at B as P1 and EISFREI at B as
+P2, 4 of 4 lost before, all won. STRAND by itself, C and D, seeds 34001-34015:
+58 of 60 won and 2 lost for 55 and 2. A win at TYPE A takes longer, 37 minutes
+for 20: it stands its wall first.
+
+**Why it lost.** 61 places in nightmare.c asked `vs_human`: what sessions 68 to
+83 found in the owner's games was never on against the CPU, the drops flown one
+way and put down in its missiles' reach among it. In the seats it lost, the CPU's
+HQ lost 0.1 to 7 HP a minute.
+
+**Which of them help.** Each got a switch in a scratch copy, and 1,645 games
+were played with a random half of them on (510, 595, and 540 round the best so
+far); a regression over them gave each one's worth, and four sets were played
+against each other on 128 unused games of C and D (119 to 123 won).
+
+- `PAD_CPU` 1 (`on_pad` for `vs_human`): attack units one way, put down flying
+  and in missile reach, `SAFE_DROP_HUMAN`, `FIGHT_ON`, `HOLD_BACK`, `POST_RAID`,
+  `HOME_LANES`, `FLY_STRAIGHT`, `PATH_FUEL`, `CAPTURE_EVEN`, `FIGHT_COVER`,
+  `FIGHT_GRAVE`.
+- `HARD_FROM` 0: the strong home of TYPE C and D (sessions 68, 100-102) at A and
+  B too. Without it the drops lost more at A (5 of 32 for 1); with it 1 of 96.
+- `CAPTURE_MIN_CPU` 5, `SIEGE_CPU` 0, `GARRISON_CPU` 28 for 40, `FRONT_WALL` 8
+  for 20.
+- They hurt, and stay people's alone: `READY_FIRST`, the graves by its HQ, buying
+  before every fight, `GARRISON_HUMAN`, the cold drops, `DROP_RANGE_HUMAN`,
+  `ATLAS_LINE`, `FUTILE`. `GROUP` 4 lost far more than anything else.
+
+**Then the games it did not win, one by one.** Most were faults, not weak play:
+
+- `MENU_STILL`: STADT, D, P1, in the order menu from minute 23 to the end with
+  $50,000. The CPU's jet hovered 17 px off, and the rule that turns the jet aside
+  turned the menu's every "down" into "right".
+- `NO_BURN`: VULKAN, C, P1, 695 guards put down on one place by its HQ, on ground
+  that takes 48 HP a step off a unit: a jet may land there, so it counted as free
+  land, and was always empty again. Undecided at four hours, now won in 31 minutes.
+- `FIGHT_REACH`: EISFREI, D, P2, 827 jets run dry on the way to one AMR-51D 1,100
+  px off: a fight it fights to the end was not asked about its fuel.
+- `FULL_SEND`, `SEND_FIRST`, `MEN_CAP`: all 50 units in use, so nothing bought for
+  the rest of the game, 22 of them INFANTRY that could walk no further. Now a
+  guard is sent at the enemy HQ, dry attack units are lifted again, and no more
+  than 8 INFANTRY are out. `HOLD_RUN`: two INFANTRY for holds in a row, then
+  something else.
+- `BASE_WAY`: LOCH, D, P1, tanks let go halfway: a base on the way had to be
+  nearer the drop in a straight line, and the way there from its HQ goes round.
+  The shortest way from base to base now. LOCH there, 7 games: 61 minutes for 86.
+
+**Tried and not kept.** With $8,000 unspent: outposts at any distance, seven of
+them, dry tanks lifted again (56 to 59 of 64 won for 58). A tank aboard put down
+before turning home for an alarm: better on EISFREI, worse on LOCH, 37 of 40 for
+40. `RICH_HARD` 5000 and 3000: 91 and 92 of 96 for 88, then 3000 61 of 64 for 62.
+Flying round missiles after three tanks lost with the jet: the same games to
+the frame, for the jet in question was carrying guards home.
+
+**Still open**, one game each of 4 but for the first: EISFREI at D as P2 (2 of 4
+undecided) and at B as P1; OASE at D as P2 (lost at 42 minutes, no attack sent,
+$8,800 unspent); WALDUNG at D as P1 (undecided: launchers reach its HQ, so units
+are fetched at an outpost and carried home through them, 175 shot down); STRAND
+at C as P1, lost early: a boat 90 px off the shore shoots the HQ while its own
+boat misses it from 89 px and its INFANTRY stands on the one place to land.
+
+**The same faults are in the games against people**, left alone so that the
+server's AI is what it was: the burning ground, the menu, the fuel of a fight, the
+50 units. To put them right there: `cpu_rule` off those four, tried against the
+turtle, and an install on the server.
