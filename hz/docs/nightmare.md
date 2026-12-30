@@ -3793,8 +3793,9 @@ side of a comparison from being played again.
 
 ## Every seat: the rules against people, against the CPU too (session 103)
 
-On a human's pad against the CPU, TYPE A to D. Games against people, the
-turtle's, and the AI as the CPU's own are as they were; `NET_GAME_CODE` stays 18.
+On a human's pad against the CPU, TYPE A to D. Games against people (but for
+the next section), the turtle's, and the AI as the CPU's own are as they were;
+`NET_GAME_CODE` stays 18.
 
 The owner: "I think you need the AI to get better at all seats."
 
@@ -3867,7 +3868,57 @@ are fetched at an outpost and carried home through them, 175 shot down); STRAND
 at C as P1, lost early: a boat 90 px off the shore shoots the HQ while its own
 boat misses it from 89 px and its INFANTRY stands on the one place to land.
 
-**The same faults are in the games against people**, left alone so that the
-server's AI is what it was: the burning ground, the menu, the fuel of a fight, the
-50 units. To put them right there: `cpu_rule` off those four, tried against the
-turtle, and an install on the server.
+**The same faults in the games against people** were left alone at first: the
+next section.
+
+## The same against people: little of it helps (session 103)
+
+The owner, told that these were for the CPU alone: best if it betters how the
+AI plays, not only against the computer.
+
+**What is on now** (`PAD_ALL` 1, on a human's pad against a human): `NO_BURN`,
+`MENU_STILL`, `FIGHT_REACH`, `STEP_OFF` and `GRM_HARD` (four GRM-34As close round
+its HQ), and `GARRISON_HUMAN` 28 for 40. Rules of the AI's, not of play:
+`NET_GAME_CODE` stays 18, and only the server's `hz_netai` changes. The turtle
+keeps 40 (`TURTLE_PARAMS`); every game against the CPU is as it was.
+
+**What it is worth: a little, and not in wins for certain.** Each version from
+the same places, an hour from there; two games of three from a position 10 to 45
+minutes into one of 21 recordings of games against people (the turtle or the
+raider for them), the third from the start against the raider or itself:
+
+| | games | won | lost | undecided |
+|---|---|---|---|---|
+| as it was | 750 | 123 | 96 | 531 |
+| now | 750 | 138 | 90 | 522 |
+
+52 wins are new and 37 gone (p 0.14). By the HQs' HP too (a win 1, a loss 0, an
+undecided game between) it is better by 0.02 a game in both halves of it, 330
+and 420 games, t 1.8 and 1.7. In the first half `CAPTURE_ESCORT` 1 was on as
+well, which `CAPTURE_ROBOT` leaves next to nothing to do. 28 at home alone, 420
+games: nothing (72 won and 58 lost for 70 and 55). 20 at home did as 28 did.
+
+**The rules that beat the CPU don't beat people.** 960 games of an hour against
+the turtle, the raider and itself, a random half of twenty rules on in each:
+chasing the jet that carries (`DOG_HARD`) -0.10 a game (t -7), five outposts for
+three -0.07 (t -4.6), `RICH_HARD`, `FRONT_WALL`, `RING_HARD`, `SPOT_HARD` nothing.
+
+**Nor did anything else of twenty tried so**, 900 games, two of three from the
+recordings: outposts at 1,400 px (`CAPTURE_HUMAN`) -0.10 from the recordings (t
+-5), a TAX-52 of its wall sent to attack when it has no money for more -0.06 (t
+-3), `WAIT_NEAR`, `HUNT` 4 worse, `CAPTURE_MIN` 4, `CAPTURE_REACH` 1,200, `SIEGE`
+0, `FUTILE` 0, `POST_GUARD` 1, `ATTACK_MIX` 2 and the rest nothing.
+
+**What does beat it: outposts.** In nearly every long recording it holds 2 to 5
+at most and the person 6 to 9, with up to four times the money to spend. From
+those positions it stands at 2.3 to 6.7 and stays there, whatever was tried; the
+raider in the person's place wins 38 of 141 and loses 1. The recordings are all
+older than session 97's opening (three outposts at 4:00 for none to two), so
+what it does now is not known: a game against the server's AI as it is would say.
+
+**Two traps in the testing.** The server plays with patches `1FF7` at TYPE A.
+With `7F7`, which these runs used before, the same fixes looked like a great gain
+over the raider in four hours (22 won and 3 lost of 44, for 9 and 12); with the
+server's patches, 96 games, 40 and 27 for 43 and 20. And no stand-in grabs
+outposts as people do, a bot told to take nine included (4.2 held): the positions
+of the recordings are the only test of it.

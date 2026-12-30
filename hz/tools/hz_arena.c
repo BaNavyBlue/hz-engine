@@ -200,7 +200,8 @@ static const char *const TURTLE_PARAMS[] = { "style=1", "siege=0",
                                              "safe_drop_human=-1",
                                              "cold_human=0",
                                              "drop_inside=0",
-                                             "drop_inside_sam=1" };
+                                             "drop_inside_sam=1",
+                                             "garrison_human=40" };
 
 #ifdef HZ_ARENA_OLD_BRAIN
 /* (make hz_arena_ab) Another nightmare.c, built with its names renamed

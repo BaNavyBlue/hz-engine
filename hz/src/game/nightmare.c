@@ -387,6 +387,10 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
       "way and put down flying, in its missiles' reach; fights fought to " \
       "the end; holds put back; outposts raided guarded; HOME_LANES, " \
       "FLY_STRAIGHT, PATH_FUEL, CAPTURE_EVEN, FIGHT_COVER, FIGHT_GRAVE") \
+    X(PAD_ALL,       pad_all,       1, \
+      "(session 103) 1: against a human too, what was found against the " \
+      "CPU and does no harm there: FIGHT_REACH, NO_BURN, MENU_STILL, " \
+      "STEP_OFF, GRM_HARD") \
     X(HARD_FROM,     hard_from,     0, \
       "(session 103) the TYPE from which the rules against the CPU on a " \
       "human's pad hold (0 A; till then 2, C)") \
@@ -421,8 +425,9 @@ _Static_assert(NM_OUTPOSTS == HZ_POST_OUTPOSTS,
     X(GARRISON_CPU,  garrison_cpu,  28, \
       "(session 68) ... on a human's pad against the CPU on TYPE C and " \
       "D, if more (no attack unit till then; 40 till session 103)") \
-    X(GARRISON_HUMAN, garrison_human, 40, \
-      "(session 68) ... on a human's pad against a human, if more") \
+    X(GARRISON_HUMAN, garrison_human, 28, \
+      "(session 68) ... on a human's pad against a human, if more (40 " \
+      "till session 103)") \
     X(GARRISON_SHOT, garrison_shot, 1, \
       "(session 68) 1: ... only once its HQ has been shot") \
     X(FUTILE,        futile,        8, \
@@ -1524,6 +1529,8 @@ static bool on_pad(const Nm *n);
 static bool hq_pressed(const Nm *n);
 static bool rich(const Nm *n);
 static bool cpu_rule(const Nm *n, int param);
+static bool people_too(const Nm *n, int param);
+static bool pad_rule(const Nm *n, int param);
 static int trip_fuel(const Nm *n, int dist, bool loaded);
 
 /* Fly to (gx, gy) round the missiles and stop there; the distance left.
@@ -1844,7 +1851,8 @@ static bool step_off(Nm *n)
     HzNightmare *s = n->s;
     const HzMech *m = n->m;
     const HzMech *e = n->rival;
-    if (g_param[P_STEP_OFF] <= 0 || n->cpu || !(e->flags & MECH_CPU)) {
+    if (g_param[P_STEP_OFF] <= 0 || n->cpu
+        || (!(e->flags & MECH_CPU) && !people_too(n, P_STEP_OFF))) {
         return false;
     }
     if (s->frames - s->toff_held_seen > 4) {
@@ -1952,7 +1960,7 @@ static bool landable(Nm *n, int x, int y)
     if (!on_map(x, y)) {
         return false;
     }
-    if (cpu_rule(n, P_NO_BURN) && mech_ground_burns(n->g, (s16)x, (s16)y)) {
+    if (pad_rule(n, P_NO_BURN) && mech_ground_burns(n->g, (s16)x, (s16)y)) {
         /* (session 103) VULKAN's ground that takes 48 HP a step off a unit:
          * a TAX-52 put down on it is gone in a second. By its HQ (TYPE C,
          * as P1) the best place for its wall, always free again: 695 went
@@ -4256,7 +4264,7 @@ static bool hq_soon(const Nm *n, const HzUnit *u)
  * of four hours, $50,000 unspent. */
 static bool fight_far(const Nm *n, const HzUnit *u)
 {
-    return cpu_rule(n, P_FIGHT_REACH) && g_param[P_FIGHT_ON] && on_pad(n)
+    return pad_rule(n, P_FIGHT_REACH) && g_param[P_FIGHT_ON] && on_pad(n)
            && !(n->m->flags & MECH_CARRYING)
            && n->m->form != HZ_FORM_ROBOT
            && n->m->fuel < trip_fuel(n, chebyshev(ucx(u) - mx(n),
@@ -6537,7 +6545,8 @@ static bool yard_drop(Nm *n, int x, int y, s16 *ox, s16 *oy)
 /* How far out from its HQ the wall unit it carries goes. */
 static int wall_r(const Nm *n)
 {
-    if (hard_rule(n, P_GRM_HARD) && (n->m->flags & MECH_CARRYING)
+    if ((hard_rule(n, P_GRM_HARD) || people_too(n, P_GRM_HARD))
+        && (n->m->flags & MECH_CARRYING)
         && carried_unit(n->g, n->m)->type == UNIT_GRM) {
         return NM_GRM_RING;
     }
@@ -7579,12 +7588,30 @@ static bool vs_human(const Nm *n)
     return !n->cpu && !(n->rival->flags & MECH_CPU);
 }
 
+/* (Session 103, P_PAD_ALL) Against a human (not the turtle's: style 1), a
+ * rule found against the CPU that is on there too. 750 games, most of them
+ * from positions of the owner's own, a stand-in for them, with
+ * GARRISON_HUMAN 28 for 40: 138 won and 90 lost for 123 and 96. Chasing his
+ * jet as the CPU's (DOG_HARD), five outposts for three and an outpost at any
+ * distance lost more, so those are not. */
+static bool people_too(const Nm *n, int param)
+{
+    return g_param[P_PAD_ALL] && g_param[param] > 0 && g_param[P_STYLE] != 1
+           && vs_human(n);
+}
+
 /* (Session 103) On a human's pad against the CPU (not the turtle's: style
  * 1), with a rule of its own there on. */
 static bool cpu_rule(const Nm *n, int param)
 {
     return g_param[param] > 0 && g_param[P_STYLE] != 1 && !n->cpu
            && (n->rival->flags & MECH_CPU);
+}
+
+/* (Session 103) A rule of cpu_rule's that is on against a human too. */
+static bool pad_rule(const Nm *n, int param)
+{
+    return cpu_rule(n, param) || people_too(n, param);
 }
 
 /* (Session 103, P_PAD_CPU) On a human's pad, whoever the rival is: the
@@ -8634,7 +8661,8 @@ static bool choose_buy(Nm *n)
     if (defend_wanted(n)) {
         return guard_buy(n);
     }
-    if (hard_rule(n, P_GRM_HARD) && (shop_types(n->g) & (1u << UNIT_GRM))
+    if ((hard_rule(n, P_GRM_HARD) || people_too(n, P_GRM_HARD))
+        && (shop_types(n->g) & (1u << UNIT_GRM))
         && wall_grms(n) < g_param[P_GRM_HARD]
         && n->m->money >= cost_of(n, UNIT_GRM, ORDER_STAND)) {
         /* (session 100) a GRM-34A sees 128 px, a TAX-52 64: one unit
@@ -9640,7 +9668,7 @@ static void avoid_jet(Nm *n)
     const HzMech *m = n->m;
     if (n->s->task == NM_TASK_DOGFIGHT || m->form == HZ_FORM_ROBOT
         || (e->flags & MECH_DESTROYED) || e->form == HZ_FORM_ROBOT
-        || (menu_open(m) && cpu_rule(n, P_MENU_STILL))) {
+        || (menu_open(m) && pad_rule(n, P_MENU_STILL))) {
         /* (session 103) with the order menu open the pad moves its cursor,
          * not the jet: turned aside, every press down was one right, and
          * with the CPU's jet hovering 17 px off it (STADT, TYPE D, as P1)
